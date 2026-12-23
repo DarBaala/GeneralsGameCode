@@ -32,6 +32,13 @@
 
 #include <Utility/algorithm_adapter.h>
 
+// The chunks of a command are sent again every few seconds until they are acknowledged, so the chunks of one command never arrive
+// this far apart. And it takes much longer than this until the 16 bit command ID of a player comes around again.
+static const UnsignedInt MAX_CHUNK_GAP_TIME = 120 * 1000;
+
+// Larger than any map file that can be transferred.
+static const UnsignedInt MAX_WRAPPED_DATA_LENGTH = 64 * 1024 * 1024;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////// NetCommandWrapperListNode ///////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -42,6 +49,7 @@ NetCommandWrapperListNode::NetCommandWrapperListNode(NetWrapperCommandMsg *msg)
 	m_numChunks = msg->getNumChunks();
 	m_chunksPresent = NEW Bool[m_numChunks];	// pool[]ify
 	m_numChunksPresent = 0;
+	m_lastChunkTime = timeGetTime();
 
 	for (UnsignedInt i = 0; i < m_numChunks; ++i) {
 		m_chunksPresent[i] = FALSE;
@@ -50,6 +58,7 @@ NetCommandWrapperListNode::NetCommandWrapperListNode(NetWrapperCommandMsg *msg)
 	m_totalDataLength = msg->getTotalDataLength();
 	m_data = NEW UnsignedByte[m_totalDataLength];	// pool[]ify
 
+	m_playerID = msg->getPlayerID();
 	m_commandID = msg->getWrappedCommandID();
 }
 
@@ -76,6 +85,10 @@ UnsignedShort NetCommandWrapperListNode::getCommandID() {
 	return m_commandID;
 }
 
+Bool NetCommandWrapperListNode::canTakeChunk(const NetWrapperCommandMsg *msg) const {
+	return m_numChunks == msg->getNumChunks() && m_totalDataLength == msg->getTotalDataLength() && timeGetTime() - m_lastChunkTime < MAX_CHUNK_GAP_TIME;
+}
+
 UnsignedInt NetCommandWrapperListNode::getRawDataLength() {
 	return m_totalDataLength;
 }
@@ -85,6 +98,8 @@ void NetCommandWrapperListNode::copyChunkData(NetWrapperCommandMsg *msg) {
 		DEBUG_CRASH(("Trying to copy data from a non-existent wrapper command message"));
 		return;
 	}
+
+	m_lastChunkTime = timeGetTime();
 
 	UnsignedInt chunkNumber = msg->getChunkNumber();
 
@@ -159,13 +174,20 @@ void NetCommandWrapperList::reset() {
 	}
 }
 
-Int NetCommandWrapperList::getPercentComplete(UnsignedShort wrappedCommandID)
+NetCommandWrapperListNode *NetCommandWrapperList::findNode(UnsignedByte playerID, UnsignedShort wrappedCommandID)
 {
 	NetCommandWrapperListNode *temp = m_list;
 
-	while ((temp != nullptr) && (temp->getCommandID() != wrappedCommandID)) {
+	while ((temp != nullptr) && ((temp->getPlayerID() != playerID) || (temp->getCommandID() != wrappedCommandID))) {
 		temp = temp->m_next;
 	}
+
+	return temp;
+}
+
+Int NetCommandWrapperList::getPercentComplete(UnsignedByte playerID, UnsignedShort wrappedCommandID)
+{
+	NetCommandWrapperListNode *temp = findNode(playerID, wrappedCommandID);
 
 	if (!temp)
 		return 0;
@@ -174,11 +196,24 @@ Int NetCommandWrapperList::getPercentComplete(UnsignedShort wrappedCommandID)
 }
 
 void NetCommandWrapperList::processWrapper(NetCommandRef *ref) {
-	NetCommandWrapperListNode *temp = m_list;
 	NetWrapperCommandMsg *msg = (NetWrapperCommandMsg *)(ref->getCommand());
 
-	while ((temp != nullptr) && (temp->getCommandID() != msg->getWrappedCommandID())) {
-		temp = temp->m_next;
+	// Every chunk holds at least one byte.
+	if (msg->getNumChunks() == 0 || msg->getNumChunks() > msg->getTotalDataLength() || msg->getTotalDataLength() > MAX_WRAPPED_DATA_LENGTH) {
+		DEBUG_CRASH(("Invalid wrapper command with %u chunks and %u bytes", msg->getNumChunks(), msg->getTotalDataLength()));
+		return;
+	}
+
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 Command IDs are only unique for each player, so commands of different players must
+	// not be mixed up. A chunk of a completed command that arrives once more leaves a node behind that never completes. It must not
+	// swallow the chunks of the command that gets the same ID when the IDs come around. The lost command stalled the match.
+	// Chunks of completed commands can't be ignored, because a player can request the commands of a frame again.
+	const UnsignedByte playerID = msg->getPlayerID();
+	NetCommandWrapperListNode *temp = findNode(playerID, msg->getWrappedCommandID());
+
+	if (temp != nullptr && !temp->canTakeChunk(msg)) {
+		removeFromList(temp);
+		temp = nullptr;
 	}
 
 	if (temp == nullptr) {
@@ -202,11 +237,16 @@ NetCommandList * NetCommandWrapperList::getReadyCommands()
 		next = temp->m_next;
 		if (temp->isComplete()) {
 			NetCommandRef *msg = NetPacket::ConstructNetCommandMsgFromRawData(temp->getRawData(), temp->getRawDataLength());
-			NetCommandRef *ret = retlist->addMessage(msg->getCommand());
-			ret->setRelay(msg->getRelay());
+			// TheSuperHackers @bugfix DarBaala 23/12/2026 The data may not be a command, and the list does not take a command twice.
+			if (msg != nullptr) {
+				NetCommandRef *ret = retlist->addMessage(msg->getCommand());
+				if (ret != nullptr) {
+					ret->setRelay(msg->getRelay());
+				}
 
-			deleteInstance(msg);
-			msg = nullptr;
+				deleteInstance(msg);
+				msg = nullptr;
+			}
 
 			removeFromList(temp);
 			temp = nullptr;
@@ -225,7 +265,7 @@ void NetCommandWrapperList::removeFromList(NetCommandWrapperListNode *node) {
 	NetCommandWrapperListNode *temp = m_list;
 	NetCommandWrapperListNode *prev = nullptr;
 
-	while ((temp != nullptr) && (temp->getCommandID() != node->getCommandID())) {
+	while ((temp != nullptr) && (temp != node)) {
 		prev = temp;
 		temp = temp->m_next;
 	}
