@@ -1310,6 +1310,7 @@ static void parseShowHideSubObject(INI* ini, void *instance, void *store, const 
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::showSubObject( const AsciiString& name, Bool show )
 {
+	m_projectileObjectsValid = false;
 	if( name.isNotEmpty() )
 	{
 		Bool found = false;
@@ -1728,6 +1729,9 @@ W3DModelDraw::W3DModelDraw(Thing *thing, const ModuleData* moduleData) : DrawMod
 	m_animationMode = RenderObjClass::ANIM_MODE_LOOP;
 	m_hideHeadlights = true;
 	m_pauseAnimation = false;
+	m_projectileObjectsValid = false;
+	m_projectileShowCount = 0;
+	m_projectileMaxCount = 0;
 	m_curState = nullptr;
 	m_hexColor = 0;
 	m_renderObject = nullptr;
@@ -2348,6 +2352,7 @@ void ModelConditionInfo::WeaponBarrelInfo::setMuzzleFlashHidden(RenderObjClass *
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::doHideShowSubObjs(const std::vector<ModelConditionInfo::HideShowSubObjInfo>* vec)
 {
+	m_projectileObjectsValid = false;
 	if (!m_renderObject)
 		return;
 
@@ -2784,6 +2789,7 @@ void W3DModelDraw::setTerrainDecalOpacity(Real o)
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::nukeCurrentRender(Matrix3D* xform)
 {
+	m_projectileObjectsValid = false;
 	// this needs to be "dirtied" so that the new pausing of the animation will be triggered.
 	m_pauseAnimation = false;
 
@@ -2847,6 +2853,7 @@ void W3DModelDraw::hideGarrisonFlags(Bool hide)
 /** Hides all subobjects which are headlights.  Used to disable lights on models during the day.*/
 void W3DModelDraw::hideAllHeadlights(Bool hide)
 {
+	m_projectileObjectsValid = false;
 	if (m_renderObject)
 	{
 		for (Int subObj = 0; subObj < m_renderObject->Get_Num_Sub_Objects(); subObj++)
@@ -3926,7 +3933,18 @@ void W3DModelDraw::updateProjectileClipStatus( UnsignedInt shotsRemaining, Unsig
 	if ((getW3DModelDrawModuleData()->m_projectileBoneFeedbackEnabledSlots & (1 << slot)) == 0)
 		return; // Only if specified.
 
+	// This is called in every frame for every armed unit. Finding the sub objects by name is slow, so do it only after a change.
+	// With several enabled slots the result depends on the order of the calls, so always do it then.
+	const Int enabledSlots = getW3DModelDrawModuleData()->m_projectileBoneFeedbackEnabledSlots;
+	const Bool singleSlot = (enabledSlots & (enabledSlots - 1)) == 0;
+	if (singleSlot && m_projectileObjectsValid && m_projectileShowCount == shotsRemaining && m_projectileMaxCount == maxShots)
+		return;
+
 	doHideShowProjectileObjects( shotsRemaining, maxShots, slot );// Means effectively, show m of n.
+
+	m_projectileObjectsValid = m_renderObject != nullptr;
+	m_projectileShowCount = shotsRemaining;
+	m_projectileMaxCount = maxShots;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3979,6 +3997,7 @@ void W3DModelDraw::doHideShowProjectileObjects( UnsignedInt showCount, UnsignedI
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::updateSubObjects()
 {
+	m_projectileObjectsValid = false;
 	if (!m_renderObject)
 		return;
 

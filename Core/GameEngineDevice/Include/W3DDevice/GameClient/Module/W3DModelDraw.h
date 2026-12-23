@@ -506,6 +506,9 @@ private:
 	std::vector<ModelConditionInfo::HideShowSubObjInfo>		m_subObjectVec;
 	Bool													m_hideHeadlights;
 	Bool													m_pauseAnimation;
+	Bool													m_projectileObjectsValid;					///< true while the render object still shows m_projectileShowCount of m_projectileMaxCount.
+	UnsignedInt										m_projectileShowCount;
+	UnsignedInt										m_projectileMaxCount;
 	Int														m_animationMode;
 
 	void adjustAnimation(const ModelConditionInfo* prevState, Real prevAnimFraction);
