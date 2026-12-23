@@ -127,13 +127,17 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 				m_pingsReceived = 0;
 
 				// Send the pings
-				if (ThePinger)
+				// TheSuperHackers @bugfix DarBaala 23/12/2026 The downloaded configuration can be missing or have no ping servers.
+				AsciiStringList pingServers;
+				if (ThePinger && TheGameSpyConfig)
+				{
+					pingServers = TheGameSpyConfig->getPingServers();
+				}
+				if (!pingServers.empty())
 				{
 					//use next ping server
 					static size_t serverIndex = 0;
 					serverIndex++;
-
-					AsciiStringList pingServers = TheGameSpyConfig->getPingServers();
 
 					if( serverIndex >= pingServers.size() )
 						serverIndex = 0;  //wrap back to first ping server
