@@ -167,8 +167,9 @@ NetPacket::NetPacket() {
 NetPacket::NetPacket(const TransportMessage& msg) {
 	init();
 
-	m_packetLen = msg.length;
-	memcpy(m_packet, msg.data, MAX_PACKET_SIZE);
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 The transport accepts messages that are longer than a packet, don't read past the end of it.
+	m_packetLen = std::max<Int>(0, std::min<Int>(msg.length, MAX_PACKET_SIZE));
+	memcpy(m_packet, msg.data, m_packetLen);
 	m_numCommands = -1;
 	m_addr = msg.addr;
 	m_port = msg.port;

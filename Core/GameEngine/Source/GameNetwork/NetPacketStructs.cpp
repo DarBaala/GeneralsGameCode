@@ -1060,7 +1060,8 @@ size_t NetPacketWrapperCommandData::readMessage(NetCommandRef &ref, NetPacketBuf
 	size_t size = 0;
 	size += network::readObject(data, buf.offset(size));
 
-	NetCommandDataChunk dataChunk(data.dataLength);
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 Never allocate more than what is left in the packet.
+	NetCommandDataChunk dataChunk(static_cast<UnsignedInt>(std::min<size_t>(data.dataLength, buf.offset(size).size())));
 	size += network::readBytes(dataChunk.data(), dataChunk.size(), buf.offset(size));
 
 	cmdMsg->setWrappedCommandID(data.wrappedCommandId);
@@ -1122,7 +1123,8 @@ size_t NetPacketFileCommandData::readMessage(NetCommandRef &ref, NetPacketBuf bu
 	size += network::readStringWithNull(filename, _MAX_PATH, buf.offset(size));
 	size += network::readObject(dataLength, buf.offset(size));
 
-	NetCommandDataChunk dataChunk(dataLength);
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 Never allocate more than what is left in the packet.
+	NetCommandDataChunk dataChunk(static_cast<UnsignedInt>(std::min<size_t>(dataLength, buf.offset(size).size())));
 	size += network::readBytes(dataChunk.data(), dataChunk.size(), buf.offset(size));
 
 	cmdMsg->setPortableFilename(filename);
