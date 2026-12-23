@@ -201,11 +201,20 @@ void LANAPI::OnGameStart()
 
 	if (m_currentGame)
 	{
+		// TheSuperHackers @bugfix DarBaala 23/12/2026 The host can start the match while it is removing us from the slot list.
+		// Without a slot of our own there is no match to take part in.
+		const LANGameSlot *localSlot = m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() );
+		if (localSlot == nullptr)
+		{
+			DEBUG_LOG(("LANAPI::OnGameStart - the local player has no slot, not starting"));
+			return;
+		}
+
 		LANPreferences pref;
 		AsciiString option;
-		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getPlayerTemplate());
+		option.format("%d", localSlot->getPlayerTemplate());
 		pref["PlayerTemplate"] = option;
-		option.format("%d", m_currentGame->getLANSlot( m_currentGame->getLocalSlotNum() )->getColor());
+		option.format("%d", localSlot->getColor());
 		pref["Color"] = option;
 		if (m_currentGame->amIHost())
     {
