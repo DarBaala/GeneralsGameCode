@@ -1201,6 +1201,7 @@ PartitionCell::PartitionCell()
 {
 	m_cellX = m_cellY = 0;
 	m_firstCoiInCell = nullptr;
+	m_occupiedFlag = nullptr;
 	m_coiCount = 0;
 #ifdef PM_CACHE_TERRAIN_HEIGHT
 	m_loTerrainZ = HUGE_DIST;		// huge positive
@@ -1438,6 +1439,7 @@ void PartitionCell::friend_addToCellList(CellAndObjectIntersection *coi)
 	{
 		coi->friend_addToCellList(&m_firstCoiInCell);
 		++m_coiCount;
+		updateOccupiedFlag();
 	}
 }
 
@@ -1448,6 +1450,7 @@ void PartitionCell::friend_removeFromCellList(CellAndObjectIntersection *coi)
 	{
 		coi->friend_removeFromCellList(&m_firstCoiInCell);
 		--m_coiCount;
+		updateOccupiedFlag();
 	}
 }
 
@@ -2666,6 +2669,9 @@ void PartitionManager::init()
 		m_cellCountY = REAL_TO_INT_CEIL(m_worldExtents.height() * m_cellSizeInv);
 		m_totalCellCount = m_cellCountX * m_cellCountY;
 		m_cells = MSGNEW("PartitionManager_Cells") PartitionCell[m_totalCellCount];
+		m_cellOccupied.assign(m_totalCellCount, 0);
+		for (Int i = 0; i < m_totalCellCount; ++i)
+			m_cells[i].friend_setOccupiedFlag(&m_cellOccupied[i]);
 		for (Int x = 0; x < m_cellCountX; x++)
 		{
 			for (Int y = 0; y < m_cellCountY; y++)
@@ -2754,6 +2760,7 @@ void PartitionManager::shutdown()
 
 	delete [] m_cells;
 	m_cells = nullptr;
+	m_cellOccupied.clear();
 
 	m_cellSize = m_cellSizeInv = 0.0f;
 	m_cellCountX = 0;
@@ -3362,10 +3369,17 @@ Object *PartitionManager::getClosestObjects(
 			continue;
     for (OffsetVec::const_iterator it = offsets.begin(); it != offsets.end(); ++it)
 		{
-			PartitionCell* thisCell = getCellAt(cellCenterX + it->x, cellCenterY + it->y);
-			if (thisCell == nullptr)
+			const Int cellX = cellCenterX + it->x;
+			const Int cellY = cellCenterY + it->y;
+			if (cellX < 0 || cellY < 0 || cellX >= m_cellCountX || cellY >= m_cellCountY)
 				continue;
 
+			// Most cells are empty. The table is small enough to stay in the cache, unlike the cells.
+			const Int cellIndex = cellY * m_cellCountX + cellX;
+			if (!m_cellOccupied[cellIndex])
+				continue;
+
+			PartitionCell* thisCell = &m_cells[cellIndex];
 			for (CellAndObjectIntersection *thisCoi = thisCell->getFirstCoiInCell(); thisCoi; thisCoi = thisCoi->getNextCoi())
 			{
 				PartitionData *thisMod = thisCoi->getModule();

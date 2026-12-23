@@ -305,6 +305,9 @@ private:
 	Short													m_coiCount;					///< number of COIs in this cell.
 	Short													m_cellX;						///< x-coord of this cell within the Partition Mgr coords (NOT in world coords)
 	Short													m_cellY;						///< y-coord of this cell within the Partition Mgr coords (NOT in world coords)
+	UnsignedByte*									m_occupiedFlag;			///< entry of this cell in the table of occupied cells of the Partition Mgr (may be null).
+
+	void updateOccupiedFlag() { if (m_occupiedFlag) *m_occupiedFlag = m_firstCoiInCell != nullptr; }
 
 public:
 
@@ -355,6 +358,9 @@ public:
 	#ifdef RTS_DEBUG
 	void validateCoiList();
 	#endif
+
+	// intended only for PartitionManager.
+	void friend_setOccupiedFlag(UnsignedByte *flag) { m_occupiedFlag = flag; updateOccupiedFlag(); }
 
 	// intended only for CellAndObjectIntersection.
 	void friend_addToCellList(CellAndObjectIntersection *coi);
@@ -1250,6 +1256,7 @@ private:
 	Int							m_cellCountY;			///< number of cells, y
 	Int							m_totalCellCount;	///< x * y
 	PartitionCell*	m_cells;					///< array of cells
+	std::vector<UnsignedByte> m_cellOccupied;	///< one byte per cell, nonzero if the cell has COIs. Range searches skip empty cells without reading the big cell structures.
 	PartitionData*	m_dirtyModules;
 	Bool						m_updatedSinceLastReset;	///< Used to force a return of OBJECTSHROUD_INVALID before update has been called.
 
