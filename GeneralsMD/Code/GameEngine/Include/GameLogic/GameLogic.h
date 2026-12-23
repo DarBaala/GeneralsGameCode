@@ -412,7 +412,15 @@ private:
 	// never modify it directly; please use the proper access methods.
 	// (for an excellent discussion of priority queues, please see:
 	// http://dogma.net/markn/articles/pq_stl/priority.htm)
-	std::vector<UpdateModulePtr> m_sleepyUpdates;
+	/// The heap keeps a copy of the priority of each module, so that ordering it does not need to read the modules,
+	/// which are scattered in memory. The copy must be refreshed whenever the priority of a module in the heap changes.
+	struct SleepyUpdateEntry
+	{
+		SleepyUpdateEntry(UpdateModulePtr u, UnsignedInt pri) : update(u), priority(pri) {}
+		UpdateModulePtr update;
+		UnsignedInt priority;
+	};
+	std::vector<SleepyUpdateEntry> m_sleepyUpdates;
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	// this is a plain old list, not a pq.
