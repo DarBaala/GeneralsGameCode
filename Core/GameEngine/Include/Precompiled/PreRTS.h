@@ -44,7 +44,6 @@ class STLSpecialAlloc;
 #if defined(__GNUC__) && defined(_WIN32)
     #include <Utility/atl_compat.h>
 #endif
-#include <atlbase.h>
 #include <windows.h>
 
 #include <assert.h>
