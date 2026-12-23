@@ -255,10 +255,13 @@ protected:
 
 	UpgradeTemplate *findNonConstUpgradeByKey( NameKeyType key );		///< find upgrade by name key
 
+	void restoreOriginalUpgrades();										///< undo what the settings file of the map changed
 	void linkUpgrade( UpgradeTemplate *upgrade );			///< link upgrade to list
 	void unlinkUpgrade( UpgradeTemplate *upgrade );		///< remove upgrade from list
 
 	UpgradeTemplate *m_upgradeList;										///< list of all upgrades we can have
+	std::vector<UpgradeTemplate *> m_mapUpgrades;							///< upgrades that only the current map defines
+	std::vector< std::pair<UpgradeTemplate *, UpgradeTemplate *> > m_originalUpgrades;	///< upgrades changed by the current map, with a copy of the original
 	Int m_nextTemplateMaskBit;												///< Each instantiated UpgradeTemplate will be given a Int64 bit as an identifier
 	Bool buttonImagesCached;
 

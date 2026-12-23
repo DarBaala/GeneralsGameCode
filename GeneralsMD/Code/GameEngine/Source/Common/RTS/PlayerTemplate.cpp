@@ -271,6 +271,7 @@ PlayerTemplateStore::~PlayerTemplateStore()
 void PlayerTemplateStore::init()
 {
 	m_playerTemplates.clear();
+	m_originalTemplates.clear();
 }
 
 //-----------------------------------------------------------------------------
@@ -278,6 +279,14 @@ void PlayerTemplateStore::reset()
 {
 // don't reset this list here; we want to retain this info.
 //	m_playerTemplates.clear();
+
+	// TheSuperHackers @bugfix The settings file of a map (map.ini) no longer changes this data until the game is closed.
+	// The assignment keeps the addresses of the templates, because the vector does not grow.
+	if (!m_originalTemplates.empty())
+	{
+		m_playerTemplates = m_originalTemplates;
+		m_originalTemplates.clear();
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -388,6 +397,9 @@ void PlayerTemplateStore::getAllSideStrings(AsciiStringList *outStringList)
 {
 	const char* c = ini->getNextToken();
 	NameKeyType namekey = NAMEKEY(c);
+
+	if (ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES && ThePlayerTemplateStore->m_originalTemplates.empty())
+		ThePlayerTemplateStore->m_originalTemplates = ThePlayerTemplateStore->m_playerTemplates;
 
 	PlayerTemplate* pt = const_cast<PlayerTemplate*>(ThePlayerTemplateStore->findPlayerTemplate(namekey));
 	if (pt)

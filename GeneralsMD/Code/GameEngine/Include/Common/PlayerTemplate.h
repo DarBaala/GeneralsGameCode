@@ -226,6 +226,7 @@ private:
 	typedef std::vector<PlayerTemplate> PlayerTemplateVector;
 
 	PlayerTemplateVector m_playerTemplates;
+	PlayerTemplateVector m_originalTemplates;	///< all templates as they were before the current map changed them, empty if it did not
 };
 
 // ----------------------------------------------------------------------------------------------

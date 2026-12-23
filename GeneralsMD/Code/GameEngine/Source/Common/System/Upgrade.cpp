@@ -234,6 +234,8 @@ UpgradeCenter::UpgradeCenter()
 UpgradeCenter::~UpgradeCenter()
 {
 
+	restoreOriginalUpgrades();
+
 	// delete all the upgrades loaded from the INI database
 	UpgradeTemplate *next;
 	while( m_upgradeList )
@@ -281,6 +283,8 @@ void UpgradeCenter::init()
 //-------------------------------------------------------------------------------------------------
 void UpgradeCenter::reset()
 {
+	restoreOriginalUpgrades();
+
 	if( TheMappedImageCollection && !buttonImagesCached )
 	{
 		UpgradeTemplate *upgrade;
@@ -290,6 +294,37 @@ void UpgradeCenter::reset()
 		}
 		buttonImagesCached = TRUE;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Undo what the settings file of the current map changed */
+//-------------------------------------------------------------------------------------------------
+void UpgradeCenter::restoreOriginalUpgrades()
+{
+	// TheSuperHackers @bugfix The settings file of a map (map.ini) no longer changes this data until the game is closed.
+	// The upgrades are restored in place, because command buttons and modules point to them.
+	size_t i;
+	for( i = 0; i < m_originalUpgrades.size(); ++i )
+	{
+		UpgradeTemplate *upgrade = m_originalUpgrades[i].first;
+		UpgradeTemplate *original = m_originalUpgrades[i].second;
+		UpgradeTemplate *next = upgrade->friend_getNext();
+		UpgradeTemplate *prev = upgrade->friend_getPrev();
+		*upgrade = *original;
+		upgrade->friend_setNext( next );
+		upgrade->friend_setPrev( prev );
+		deleteInstance(original);
+	}
+	m_originalUpgrades.clear();
+
+	// The bits of the new upgrades are the last ones that were given out, so they are free again.
+	for( i = 0; i < m_mapUpgrades.size(); ++i )
+	{
+		unlinkUpgrade( m_mapUpgrades[i] );
+		deleteInstance(m_mapUpgrades[i]);
+		--m_nextTemplateMaskBit;
+	}
+	m_mapUpgrades.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -488,6 +523,26 @@ void UpgradeCenter::parseUpgradeDefinition( INI *ini )
 
 		// allocate a new item
 		upgrade = TheUpgradeCenter->newUpgrade( name );
+
+		if( ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES )
+			TheUpgradeCenter->m_mapUpgrades.push_back( upgrade );
+
+	}
+	else if( ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES )
+	{
+
+		// keep a copy of the original, unless there is one already or the upgrade belongs to the map
+		UpgradeCenter *center = TheUpgradeCenter;
+		Bool keep = std::find( center->m_mapUpgrades.begin(), center->m_mapUpgrades.end(), upgrade ) == center->m_mapUpgrades.end();
+		for( size_t i = 0; keep && i < center->m_originalUpgrades.size(); ++i )
+			keep = center->m_originalUpgrades[i].first != upgrade;
+
+		if( keep )
+		{
+			UpgradeTemplate *original = newInstance(UpgradeTemplate);
+			*original = *upgrade;
+			center->m_originalUpgrades.push_back( std::make_pair( upgrade, original ) );
+		}
 
 	}
 

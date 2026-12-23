@@ -142,6 +142,24 @@ const ArmorTemplate* ArmorStore::findArmorTemplate(const char* name) const
 }
 
 //-------------------------------------------------------------------------------------------------
+void ArmorStore::reset()
+{
+	// TheSuperHackers @bugfix The settings file of a map (map.ini) no longer changes this data until the game is closed.
+	// The templates are restored in place, because thing templates point to them.
+	for (ArmorTemplateMap::const_iterator it = m_originalTemplates.begin(); it != m_originalTemplates.end(); ++it)
+	{
+		m_armorTemplates[it->first] = it->second;
+	}
+	m_originalTemplates.clear();
+
+	for (size_t i = 0; i < m_mapTemplates.size(); ++i)
+	{
+		m_armorTemplates.erase(m_mapTemplates[i]);
+	}
+	m_mapTemplates.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static */ void ArmorStore::parseArmorDefinition(INI *ini)
 {
 	static const FieldParse myFieldParse[] =
@@ -152,6 +170,16 @@ const ArmorTemplate* ArmorStore::findArmorTemplate(const char* name) const
 
 	const char *c = ini->getNextToken();
 	NameKeyType key = TheNameKeyGenerator->nameToKey(c);
+
+	if (ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES)
+	{
+		ArmorTemplateMap::const_iterator it = TheArmorStore->m_armorTemplates.find(key);
+		if (it == TheArmorStore->m_armorTemplates.end())
+			TheArmorStore->m_mapTemplates.push_back(key);
+		else if (std::find(TheArmorStore->m_mapTemplates.begin(), TheArmorStore->m_mapTemplates.end(), key) == TheArmorStore->m_mapTemplates.end())
+			TheArmorStore->m_originalTemplates.insert(*it);	// keeps the first copy
+	}
+
 	ArmorTemplate& armorTmpl = TheArmorStore->m_armorTemplates[key];
 	armorTmpl.clear();
 	ini->initFromINI(&armorTmpl, myFieldParse);

@@ -190,7 +190,7 @@ public:
 	virtual ~ObjectCreationListStore() override;
 
 	virtual void init() override { }
-	virtual void reset() override { }
+	virtual void reset() override;
 	virtual void update() override { }
 
 	/**
@@ -207,6 +207,8 @@ private:
 
 	typedef std::map< NameKeyType, ObjectCreationList, std::less<NameKeyType>/**/> ObjectCreationListMap;
 	ObjectCreationListMap m_ocls;
+	ObjectCreationListMap m_originalOcls;		///< lists as they were before the current map changed them
+	std::vector<NameKeyType> m_mapOcls;		///< lists that only the current map defines
 
 	// note, this list doesn't own the nuggets; all nuggets are owned by the Store.
 	typedef std::vector<ObjectCreationNugget*> ObjectCreationNuggetVector;

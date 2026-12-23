@@ -1755,6 +1755,19 @@ void WeaponStore::reset()
 	}
 
 	deleteAllDelayedDamage();
+
+	// TheSuperHackers @bugfix The settings file of a map (map.ini) no longer changes this data until the game is closed.
+	// These weapons were added last, so they are at the end of the list.
+	while (!m_mapWeaponTemplates.empty())
+	{
+		WeaponTemplate *wt = m_mapWeaponTemplates.back();
+		DEBUG_ASSERTCRASH(wt == m_weaponTemplateVector.back(), ("Weapons of the map are expected at the end of the list"));
+		m_mapWeaponTemplates.pop_back();
+		m_weaponTemplateVector.pop_back();
+		m_weaponTemplateHashMap.erase(wt->getNameKey());
+		deleteInstance(wt);
+	}
+
 	resetWeaponTemplates();
 }
 
@@ -1815,6 +1828,9 @@ void WeaponStore::postProcessLoad()
 	{
 		// no item is present, create a new one
 		weapon = TheWeaponStore->newWeaponTemplate(name);
+
+		if (weapon != nullptr && ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES)
+			TheWeaponStore->m_mapWeaponTemplates.push_back(weapon);
 	}
 
 	// parse the ini weapon definition

@@ -1632,11 +1632,40 @@ void ObjectCreationListStore::addObjectCreationNugget(ObjectCreationNugget* nugg
 }
 
 //-------------------------------------------------------------------------------------------------
+void ObjectCreationListStore::reset()
+{
+	// TheSuperHackers @bugfix The settings file of a map (map.ini) no longer changes this data until the game is closed.
+	// The lists are restored in place, because module data points to them. The nuggets stay with the store as before.
+	for (ObjectCreationListMap::const_iterator it = m_originalOcls.begin(); it != m_originalOcls.end(); ++it)
+	{
+		m_ocls[it->first] = it->second;
+	}
+	m_originalOcls.clear();
+
+	for (size_t i = 0; i < m_mapOcls.size(); ++i)
+	{
+		m_ocls.erase(m_mapOcls[i]);
+	}
+	m_mapOcls.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
 /*static */ void ObjectCreationListStore::parseObjectCreationListDefinition(INI *ini)
 {
 	// read the ObjectCreationList name
 	const char *c = ini->getNextToken();
 	NameKeyType key = TheNameKeyGenerator->nameToKey(c);
+
+	if (ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES)
+	{
+		ObjectCreationListStore *store = TheObjectCreationListStore;
+		ObjectCreationListMap::const_iterator it = store->m_ocls.find(key);
+		if (it == store->m_ocls.end())
+			store->m_mapOcls.push_back(key);
+		else if (std::find(store->m_mapOcls.begin(), store->m_mapOcls.end(), key) == store->m_mapOcls.end())
+			store->m_originalOcls.insert(*it);	// keeps the first copy
+	}
+
 	ObjectCreationList& ocl = TheObjectCreationListStore->m_ocls[key];
 	ocl.clear();
 	ini->initFromINI(&ocl, TheObjectCreationListFieldParse);

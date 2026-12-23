@@ -102,7 +102,7 @@ public:
 	virtual ~ArmorStore() override;
 
 	virtual void init() override { }
-	virtual void reset() override { }
+	virtual void reset() override;
 	virtual void update() override { }
 
 	const ArmorTemplate* findArmorTemplate(NameKeyType namekey) const;
@@ -123,6 +123,8 @@ private:
 
 	typedef std::hash_map< NameKeyType, ArmorTemplate, rts::hash<NameKeyType>, rts::equal_to<NameKeyType>/**/> ArmorTemplateMap;
 	ArmorTemplateMap m_armorTemplates;
+	ArmorTemplateMap m_originalTemplates;		///< templates as they were before the current map changed them
+	std::vector<NameKeyType> m_mapTemplates;	///< templates that only the current map defines
 
 };
 
