@@ -45,6 +45,17 @@
 
 #if USE_DETERMINISTIC_MATH
 #include "gmath.h"
+
+// The software square root of GameMath is rounded correctly, and so are the square root instructions of SSE2.
+// Both give the same bits for every input, which allows to use the much faster instructions in the simulation.
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+WWINLINE float WWMath_Deterministic_Sqrt(float x) { return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); }
+WWINLINE double WWMath_Deterministic_Sqrt(double x) { const __m128d v = _mm_set_sd(x); return _mm_cvtsd_f64(_mm_sqrt_sd(v, v)); }
+#else
+WWINLINE float WWMath_Deterministic_Sqrt(float x) { return gm_sqrtf(x); }
+WWINLINE double WWMath_Deterministic_Sqrt(double x) { return gm_sqrt(x); }
+#endif
 #endif
 
 /*
@@ -236,7 +247,7 @@ WWINLINE float WWMath::Powf(float x, float y)
 WWINLINE float WWMath::Sqrt(float x)
 {
 #if USE_DETERMINISTIC_MATH
-	return gm_sqrtf(x);
+	return WWMath_Deterministic_Sqrt(x);
 #else
 	return sqrtf(x);
 #endif
@@ -245,7 +256,7 @@ WWINLINE float WWMath::Sqrt(float x)
 WWINLINE double WWMath::Sqrt(double x)
 {
 #if USE_DETERMINISTIC_MATH
-	return gm_sqrt(x);
+	return WWMath_Deterministic_Sqrt(x);
 #else
 	return sqrt(x);
 #endif
@@ -254,7 +265,7 @@ WWINLINE double WWMath::Sqrt(double x)
 WWINLINE float WWMath::Sqrtf(float x)
 {
 #if USE_DETERMINISTIC_MATH
-	return gm_sqrtf(x);
+	return WWMath_Deterministic_Sqrt(x);
 #else
 	return sqrtf(x);
 #endif
@@ -263,7 +274,7 @@ WWINLINE float WWMath::Sqrtf(float x)
 WWINLINE float WWMath::Inv_Sqrt_Legacy(float a)
 {
 #if USE_DETERMINISTIC_MATH
-	return 1.0f / gm_sqrtf(a);
+	return 1.0f / WWMath_Deterministic_Sqrt(a);
 
 #elif defined(_MSC_VER) && defined(_M_IX86)
 	// Some 30% faster inverse square root than regular C++ compiled, from Intel's math library

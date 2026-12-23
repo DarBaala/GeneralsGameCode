@@ -34,6 +34,9 @@
 
 #if USE_DETERMINISTIC_MATH
 #include "gmath.h"
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #endif
 
 Real Sin(Real x)
@@ -83,7 +86,9 @@ Real ASin(Real x)
 
 Real Sqrt(Real x)
 {
-#if USE_DETERMINISTIC_MATH
+#if USE_DETERMINISTIC_MATH && (defined(_M_X64) || defined(__x86_64__))
+	return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x))); // Same bits as gm_sqrtf
+#elif USE_DETERMINISTIC_MATH
 	return gm_sqrtf(x);
 #else
 	return (Real)sqrt((double)x);
@@ -92,7 +97,10 @@ Real Sqrt(Real x)
 
 double Sqrt(double x)
 {
-#if USE_DETERMINISTIC_MATH
+#if USE_DETERMINISTIC_MATH && (defined(_M_X64) || defined(__x86_64__))
+	const __m128d v = _mm_set_sd(x);
+	return _mm_cvtsd_f64(_mm_sqrt_sd(v, v)); // Same bits as gm_sqrt
+#elif USE_DETERMINISTIC_MATH
 	return gm_sqrt(x);
 #else
 	return sqrt(x);
