@@ -372,6 +372,18 @@ public:
 	static unsigned Allocate_DSV_Slot();
 	static void Free_DSV_Slot(unsigned slot);
 	static void Release_When_Idle(ID3D12Resource * resource);
+	// Reuse of small short-lived resources. Text that changes every frame needs new textures and upload
+	// buffers all the time, and creating and destroying committed resources is far more expensive than
+	// filling them. Resources come back once the GPU is done with them. Any thread.
+	// An upload buffer of at least size bytes, or null when a new one has to be created. Round_Upload_Size
+	// gives the size to create it with.
+	static unsigned long long Round_Upload_Size(unsigned long long size);
+	static ID3D12Resource * Acquire_Upload_Buffer(unsigned long long size);
+	static void Recycle_Upload_Buffer(ID3D12Resource * resource);
+	// A single level A4R4G4B4 texture (the format of rendered text) with the state it was left in, or
+	// null. Its old texels are still there.
+	static ID3D12Resource * Acquire_Text_Texture(unsigned width, unsigned height, unsigned & state);
+	static void Recycle_Text_Texture(ID3D12Resource * resource, unsigned width, unsigned height, unsigned state);
 	// Keeps a reference to a texture with dirty levels (DX12TextureClass::Unlock on the main thread)
 	// and uploads them with the next recorded uploads. Main thread only.
 	static void Queue_Dirty_Texture(DX12TextureClass * texture);

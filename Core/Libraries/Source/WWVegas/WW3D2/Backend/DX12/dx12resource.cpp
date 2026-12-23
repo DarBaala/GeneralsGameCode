@@ -337,10 +337,12 @@ DX12TextureClass::DX12TextureClass() :
 DX12TextureClass::~DX12TextureClass()
 {
 	if (Resource) {
-		if (DX12Device::Is_Active()) {
-			DX12Device::Release_When_Idle(Resource);
-		} else {
+		if (!DX12Device::Is_Active()) {
 			Resource->Release();
+		} else if (Usage == USAGE_TEXTURE && Format == WW3D_FORMAT_A4R4G4B4 && LevelCount == 1) {
+			DX12Device::Recycle_Text_Texture(Resource, Width, Height, State);
+		} else {
+			DX12Device::Release_When_Idle(Resource);
 		}
 		Resource = nullptr;
 	}
@@ -412,14 +414,20 @@ bool DX12TextureClass::Init(unsigned width, unsigned height, WW3DFormat format, 
 	D3D12_RESOURCE_DESC desc;
 	Build_Texture_Desc(desc, Width, Height, LevelCount, Format);
 
-	HRESULT hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-		D3D12_RESOURCE_STATE_COPY_DEST, nullptr, __uuidof(ID3D12Resource), (void **)&Resource);
+	State = D3D12_RESOURCE_STATE_COPY_DEST;
+	if (Format == WW3D_FORMAT_A4R4G4B4 && LevelCount == 1) {
+		Resource = DX12Device::Acquire_Text_Texture(Width, Height, State);
+	}
+	HRESULT hr = S_OK;
+	if (Resource == nullptr) {
+		hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+			D3D12_RESOURCE_STATE_COPY_DEST, nullptr, __uuidof(ID3D12Resource), (void **)&Resource);
+	}
 	if (FAILED(hr)) {
 		WWDEBUG_SAY(("DX12: failed to create texture %ux%u format %d levels %u (0x%08X)", Width, Height, (int)Format, LevelCount, (unsigned)hr));
 		Resource = nullptr;
 		return false;
 	}
-	State = D3D12_RESOURCE_STATE_COPY_DEST;
 
 	// Slot 0 holds the white texture, so 0 means no slot was available.
 	SRVSlot = DX12Device::Allocate_SRV_Slot();
@@ -690,7 +698,10 @@ void DX12TextureClass::Upload_Level(unsigned level)
 		return;
 	}
 
-	ID3D12Resource * upload = Create_Upload_Buffer(device, total_bytes);
+	ID3D12Resource * upload = DX12Device::Acquire_Upload_Buffer(total_bytes);
+	if (upload == nullptr) {
+		upload = Create_Upload_Buffer(device, DX12Device::Round_Upload_Size(total_bytes));
+	}
 	if (upload == nullptr) {
 		return;
 	}

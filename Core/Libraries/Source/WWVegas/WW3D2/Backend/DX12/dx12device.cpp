@@ -190,6 +190,16 @@ struct DeferredRelease
 {
 	UINT64 FenceValue;
 	ID3D12Resource * Resource;
+	UINT64 PoolKey;		// 0 releases the resource, otherwise it goes to ResourcePool
+	UINT64 Bytes;
+	unsigned State;
+};
+
+struct PooledResource
+{
+	ID3D12Resource * Resource;
+	UINT64 Bytes;
+	unsigned State;
 };
 
 struct DeferredSlot
@@ -371,6 +381,14 @@ StageSampler StageSamplers[DX12_MAX_STAGES];
 // Guards the fence counter, deferred releases, SRV slot lists and pending uploads.
 std::mutex ResourceMutex;
 std::vector<DeferredRelease> DeferredReleases;
+// Idle resources by kind and size, see Acquire_Upload_Buffer and Acquire_Text_Texture.
+std::map<UINT64, std::vector<PooledResource> > ResourcePool;
+UINT64 ResourcePoolBytes = 0;
+const UINT64 RESOURCE_POOL_MAX_BYTES = 48 * 1024 * 1024;
+const UINT64 POOLED_UPLOAD_MIN_SIZE = 64 * 1024;	// a committed resource takes at least this much
+const UINT64 POOLED_UPLOAD_MAX_SIZE = 1024 * 1024;
+const unsigned POOLED_TEXT_TEXTURE_MAX_SIZE = 512;
+const UINT64 POOL_KEY_TEXTURE = 1ull << 63;
 std::vector<PendingUpload> PendingUploads;
 UINT64 PendingUploadBytes = 0;
 std::atomic<bool> HasPendingUploads(false);
@@ -978,7 +996,19 @@ void Process_Deferred()
 		for (size_t i = 0; i < DeferredReleases.size(); ++i)
 		{
 			if (DeferredReleases[i].FenceValue <= completed)
-				release.push_back(DeferredReleases[i].Resource);
+			{
+				const DeferredRelease & idle = DeferredReleases[i];
+				if (idle.PoolKey != 0 && ResourcePoolBytes + idle.Bytes <= RESOURCE_POOL_MAX_BYTES)
+				{
+					PooledResource pooled = { idle.Resource, idle.Bytes, idle.State };
+					ResourcePool[idle.PoolKey].push_back(pooled);
+					ResourcePoolBytes += idle.Bytes;
+				}
+				else
+				{
+					release.push_back(idle.Resource);
+				}
+			}
 			else
 				DeferredReleases[keep++] = DeferredReleases[i];
 		}
@@ -1134,7 +1164,7 @@ void Record_Uploads(ID3D12GraphicsCommandList * list)
 			}
 		}
 
-		DX12Device::Release_When_Idle(uploads[i].Upload);
+		DX12Device::Recycle_Upload_Buffer(uploads[i].Upload);
 		texture->Release_Ref();
 	}
 }
@@ -3316,6 +3346,16 @@ void Release_All()
 		std::lock_guard<std::mutex> lock(ResourceMutex);
 		uploads.swap(PendingUploads);
 		releases.swap(DeferredReleases);
+		for (std::map<UINT64, std::vector<PooledResource> >::iterator it = ResourcePool.begin(); it != ResourcePool.end(); ++it)
+		{
+			for (size_t i = 0; i < it->second.size(); ++i)
+			{
+				DeferredRelease idle = { 0, it->second[i].Resource, 0, 0, 0 };
+				releases.push_back(idle);
+			}
+		}
+		ResourcePool.clear();
+		ResourcePoolBytes = 0;
 		DeferredSRVFrees.clear();
 		FreeSRVSlots.clear();
 		NextSRVSlot = 1;
@@ -5075,22 +5115,86 @@ DX12TextureClass * DX12Device::Read_Back_Buffer()
 	return texture;
 }
 
-void DX12Device::Release_When_Idle(ID3D12Resource * resource)
+static void Defer_Resource(ID3D12Resource * resource, UINT64 pool_key, UINT64 bytes, unsigned state)
 {
 	if (!resource)
 	{
 		return;
 	}
-	if (!Device)
+	if (!DX12Device::Is_Active())
 	{
 		resource->Release();
 		return;
 	}
 	std::lock_guard<std::mutex> lock(ResourceMutex);
-	DeferredRelease deferred;
-	deferred.FenceValue = NextFenceValue;
-	deferred.Resource = resource;
+	DeferredRelease deferred = { NextFenceValue, resource, pool_key, bytes, state };
 	DeferredReleases.push_back(deferred);
+}
+
+static ID3D12Resource * Take_From_Pool(UINT64 pool_key, unsigned * state)
+{
+	std::lock_guard<std::mutex> lock(ResourceMutex);
+	std::map<UINT64, std::vector<PooledResource> >::iterator it = ResourcePool.find(pool_key);
+	if (it == ResourcePool.end() || it->second.empty())
+	{
+		return nullptr;
+	}
+	const PooledResource pooled = it->second.back();
+	it->second.pop_back();
+	ResourcePoolBytes -= pooled.Bytes;
+	if (state)
+	{
+		*state = pooled.State;
+	}
+	return pooled.Resource;
+}
+
+void DX12Device::Release_When_Idle(ID3D12Resource * resource)
+{
+	Defer_Resource(resource, 0, 0, 0);
+}
+
+unsigned long long DX12Device::Round_Upload_Size(unsigned long long size)
+{
+	if (size > POOLED_UPLOAD_MAX_SIZE)
+	{
+		return size;
+	}
+	UINT64 rounded = POOLED_UPLOAD_MIN_SIZE;
+	while (rounded < size)
+	{
+		rounded *= 2;
+	}
+	return rounded;
+}
+
+ID3D12Resource * DX12Device::Acquire_Upload_Buffer(unsigned long long size)
+{
+	return size > POOLED_UPLOAD_MAX_SIZE ? nullptr : Take_From_Pool(Round_Upload_Size(size), nullptr);
+}
+
+void DX12Device::Recycle_Upload_Buffer(ID3D12Resource * resource)
+{
+	const UINT64 size = resource ? resource->GetDesc().Width : 0;
+	const bool pooled = size >= POOLED_UPLOAD_MIN_SIZE && size <= POOLED_UPLOAD_MAX_SIZE && Round_Upload_Size(size) == size;
+	Defer_Resource(resource, pooled ? size : 0, size, 0);
+}
+
+static UINT64 Text_Texture_Key(unsigned width, unsigned height)
+{
+	return POOL_KEY_TEXTURE | ((UINT64)width << 32) | height;
+}
+
+ID3D12Resource * DX12Device::Acquire_Text_Texture(unsigned width, unsigned height, unsigned & state)
+{
+	return Take_From_Pool(Text_Texture_Key(width, height), &state);
+}
+
+void DX12Device::Recycle_Text_Texture(ID3D12Resource * resource, unsigned width, unsigned height, unsigned state)
+{
+	const bool pooled = width <= POOLED_TEXT_TEXTURE_MAX_SIZE && height <= POOLED_TEXT_TEXTURE_MAX_SIZE;
+	const UINT64 bytes = (UINT64)width * height * 4;
+	Defer_Resource(resource, pooled ? Text_Texture_Key(width, height) : 0, bytes < 65536 ? 65536 : bytes, state);
 }
 
 void DX12Device::Queue_Dirty_Texture(DX12TextureClass * texture)
