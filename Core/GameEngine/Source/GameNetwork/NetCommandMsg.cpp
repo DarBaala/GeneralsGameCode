@@ -155,7 +155,13 @@ GameMessage *NetGameCommandMsg::constructGameMessage() const
 {
 	GameMessage *retval = newInstance(GameMessage)(m_type);
 
-	retval->friend_setPlayerIndex(ThePlayerList->getPlayerFromSlotIndex(getPlayerID())->getPlayerIndex());
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 The message is also constructed to measure and relay it. The packet router can do that
+	// for a player that is already in the match while its own player list is not populated yet. The player index is not sent.
+	const Player *player = ThePlayerList->getPlayerFromSlotIndex(getPlayerID());
+	if (player != nullptr)
+	{
+		retval->friend_setPlayerIndex(player->getPlayerIndex());
+	}
 
 	for (size_t i = 0; i < m_argList.size(); ++i) {
 		const GameMessageArgument* arg = m_argList[i];
