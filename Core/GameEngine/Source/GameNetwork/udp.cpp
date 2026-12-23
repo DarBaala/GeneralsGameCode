@@ -261,14 +261,42 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
   return(retval);
 }
 
+#ifdef _WIN32
+// TheSuperHackers @bugfix DarBaala 23/12/2026 Windows reports an ICMP port unreachable of an earlier send, and a datagram that
+// does not fit, as an error of the next receive. These errors say nothing about the packets that wait behind them.
+// Every packet that was sent to a player whose game crashed or closed produces one, and each of them ended the
+// reading for the current update, so that the packets of all other players were stuck and the game stalled.
+static int receiveSkippingErrors(Int fd, char *msg, int len, sockaddr_in *from)
+{
+  // Limits the time spent here. There can be at most one error for each packet that we sent.
+  const Int maxSkips = 1024;
+
+  for (Int i = 0; ; ++i)
+  {
+    int alen = sizeof(sockaddr_in);
+    const int retval = recvfrom(fd, msg, len, 0, (struct sockaddr *)from, from ? &alen : nullptr);
+    if (retval != SOCKET_ERROR || i >= maxSkips)
+      return retval;
+
+    const int error = WSAGetLastError();
+    if (error != WSAECONNRESET && error != WSAENETRESET && error != WSAEMSGSIZE)
+      return retval;
+  }
+}
+#endif
+
 Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
 {
   Int retval;
-  int    alen=sizeof(sockaddr_in);
 
   if (from!=nullptr)
   {
+    #ifdef _WIN32
+    retval=receiveSkippingErrors(fd,(char *)msg,len,from);
+    #else
+    int    alen=sizeof(sockaddr_in);
     retval=recvfrom(fd,(char *)msg,len,0,(struct sockaddr *)from,&alen);
+    #endif
     #ifdef _WIN32
     if (retval == SOCKET_ERROR)
 		{
@@ -289,7 +317,11 @@ Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
   }
   else
   {
+    #ifdef _WIN32
+    retval=receiveSkippingErrors(fd,(char *)msg,len,nullptr);
+    #else
     retval=recvfrom(fd,(char *)msg,len,0,nullptr,nullptr);
+    #endif
     #ifdef _WIN32
     if (retval==SOCKET_ERROR)
 		{
