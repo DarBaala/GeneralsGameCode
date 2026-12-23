@@ -331,7 +331,10 @@ UnicodeString Version::getUnicodeProductVersion() const
 
 UnicodeString Version::getUnicodeProductAuthor() const
 {
-	return getUnicodeBuildUserOrGitCommitAuthorName();
+	// Shows the author of this patch build with a contact link instead of the last git commit author.
+	UnicodeString str;
+	str.format(TheGameText->fetch("Version:BuildUser").str(), L"NMTEG (t.me/nmteg)");
+	return str;
 }
 
 UnicodeString Version::getUnicodeProductString() const
