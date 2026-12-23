@@ -29,6 +29,7 @@
 #include "Common/CommandLine.h"
 #include "Common/CRCDebug.h"
 #include "Common/FrameRateLimit.h"
+#include "Common/FrameProfile.h"
 #include "Common/FrameShots.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/version.h"
@@ -427,6 +428,22 @@ Int parseUserDataDir(char *args[], int num)
 Int parseNoShaderCache(char *args[], int)
 {
 	DX12Device_NoShaderCache = true;
+
+	return 1;
+}
+
+// Write the time of the frame stages to perf.csv, see FrameProfile.
+Int parsePerfLog(char *[], int)
+{
+	FrameProfile::enable();
+
+	return 1;
+}
+
+// Allow this copy to run next to another one, for tests on one computer.
+Int parseMultiInstance(char *[], int)
+{
+	rts::ClientInstance::setMultiInstance(TRUE);
 
 	return 1;
 }
@@ -1629,6 +1646,8 @@ static CommandLineParam paramsForStartup[] =
 
 	// TheSuperHackers @feature 2026 Write the Direct3D 12 performance counters to dx12stats.log.
 	{ "-dx12stats", parseDX12Stats },
+	{ "-perfLog", parsePerfLog },
+	{ "-multiInstance", parseMultiInstance },
 
 	// TheSuperHackers @feature 2026 Use another user data folder (settings, replays, saves, logs).
 	{ "-userDataDir", parseUserDataDir },

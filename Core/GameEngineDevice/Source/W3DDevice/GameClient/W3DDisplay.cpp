@@ -43,6 +43,7 @@ static void drawFramerateBar();
 #include <time.h>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
+#include "Common/FrameProfile.h"
 #include "Common/FramePacer.h"
 #include "Common/FrameShots.h"
 #include "Common/ThingFactory.h"
@@ -2096,6 +2097,8 @@ AGAIN:
 		if (!viewsUpdated)
 			updateViews();
 
+		{
+			FrameProfile::Scope profile(FrameProfile::STAGE_PARTICLE_DRAW);
 		TheParticleSystemManager->DRAW();
 
 		if (TheWaterRenderObj && TheGlobalData->m_waterType == 2)
@@ -2105,6 +2108,7 @@ AGAIN:
 		//before we enter main rendering loop.
 		if (TheW3DProjectedShadowManager)
 			TheW3DProjectedShadowManager->updateRenderTargetTextures();
+		}
 
 		viewsUpdated = FALSE;
 
@@ -2140,10 +2144,10 @@ AGAIN:
 					Debug_Statistics::Record_DX8_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
 				// draw all views of the world
-				drawViews();
+				{ FrameProfile::Scope profile(FrameProfile::STAGE_VIEWS); drawViews(); }
 
 				// draw the user interface
-				TheInGameUI->DRAW();
+				{ FrameProfile::Scope profile(FrameProfile::STAGE_UI); TheInGameUI->DRAW(); }
 
 				TheGameClient->DRAW();
 
@@ -2225,7 +2229,7 @@ AGAIN:
 				}
 #endif
 				// render is all done!
-				WW3D::End_Render();
+				{ FrameProfile::Scope profile(FrameProfile::STAGE_PRESENT); WW3D::End_Render(); }
 			}
 			else
 			{

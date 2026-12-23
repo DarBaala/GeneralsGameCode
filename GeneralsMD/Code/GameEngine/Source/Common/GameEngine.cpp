@@ -98,6 +98,7 @@
 #include "GameClient/MetaEvent.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/GameWindowManager.h"
+#include "Common/FrameProfile.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GUICallbacks.h"
@@ -891,6 +892,7 @@ DECLARE_PERF_TIMER(GameEngine_update)
 void GameEngine::update()
 {
 	USE_PERF_TIMER(GameEngine_update)
+	FrameProfile::onFrame();
 	{
 		{
 			// VERIFY CRC needs to be in this code block.  Please to not pull TheGameLogic->update() inside this block.
@@ -901,7 +903,10 @@ void GameEngine::update()
 			/// @todo Move audio init, update, etc, into GameClient update
 
 			TheAudio->UPDATE();
-			TheGameClient->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_CLIENT);
+				TheGameClient->UPDATE();
+			}
 
 			// TheSuperHackers @feature Save frame shots after the client update has drawn the frame.
 			FrameShots::onClientUpdated();
@@ -917,7 +922,10 @@ void GameEngine::update()
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{
-			TheGameLogic->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_LOGIC);
+				TheGameLogic->UPDATE();
+			}
 
 			FrameShots::onLogicUpdated();
 

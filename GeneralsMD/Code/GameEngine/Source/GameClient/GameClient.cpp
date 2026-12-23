@@ -29,6 +29,7 @@
 
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/FrameProfile.h"
 #include "Common/FrameShots.h"
 #include "GameClient/GameClient.h"
 
@@ -634,6 +635,7 @@ void GameClient::update()
 
 
 		// call the update for all client drawables
+		FrameProfile::Scope profile(FrameProfile::STAGE_DRAWABLES);
 		const Real timeScale = TheFramePacer->getActualLogicTimeScaleOverFpsRatio();
 		Drawable* draw = firstDrawable();
 		while (draw)
@@ -712,6 +714,7 @@ void GameClient::update()
 	if( !freezeTime && TheGameLogic->hasUpdated() )
 	{
 		TheParticleSystemManager->setLocalPlayerIndex(localPlayerIndex);
+		FrameProfile::Scope profile(FrameProfile::STAGE_PARTICLES);
 		TheParticleSystemManager->UPDATE();
 	}
 
