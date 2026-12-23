@@ -390,12 +390,35 @@ void StartPressed()
 
 void LANEnableStartButton(Bool enabled)
 {
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 The controls do not exist anymore when the match is starting.
+	if (buttonStart == nullptr || buttonSelectMap == nullptr)
+		return;
+
 	buttonStart->winEnable(enabled);
 	buttonSelectMap->winEnable(enabled);
+
+	if (enabled)
+	{
+		// The countdown was cancelled, so undo LANDisableButtons. The slot controls are updated with the slot list.
+		buttonBack->winEnable(TRUE);
+		checkboxLimitSuperweapons->winEnable(TRUE);
+		comboBoxStartingCash->winEnable(TRUE);
+	}
+}
+
+// TheSuperHackers @bugfix DarBaala 23/12/2026 Events of the room controls can still arrive after the match has started
+// or after the room is gone, for the host and for the other players. Then the controls and the game info are not valid.
+static Bool canChangeGameOptions()
+{
+	const LANGameInfo *game = TheLAN ? TheLAN->GetMyGame() : nullptr;
+	return parentLanGameOptions != nullptr && game != nullptr && !game->isGameInProgress();
 }
 
 void LANDisableButtons()
 {
+	if (parentLanGameOptions == nullptr)
+		return;
+
 	buttonStart->winEnable(false);
 	buttonBack->winEnable(false);
 	buttonSelectMap->winEnable(false);
@@ -1169,7 +1192,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 		//-------------------------------------------------------------------------------------------------
 		case GCM_SELECTED:
 			{
-				if (LANbuttonPushed)
+				if (LANbuttonPushed || !canChangeGameOptions())
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
@@ -1241,6 +1264,9 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
+
+				if ( controlID != buttonBackID && !canChangeGameOptions() )
+					break;
 
 				if ( controlID == buttonBackID )
 				{
@@ -1348,7 +1374,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 		//-------------------------------------------------------------------------------------------------
 		case GBM_SELECTED_RIGHT:
 		{
-			if (LANbuttonPushed)
+			if (LANbuttonPushed || !canChangeGameOptions())
 				break;
 
 			GameWindow *control = (GameWindow *)mData1;
@@ -1384,7 +1410,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 		//-------------------------------------------------------------------------------------------------
 		case GEM_EDIT_DONE:
 			{
-				if (LANbuttonPushed)
+				if (LANbuttonPushed || !canChangeGameOptions())
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
