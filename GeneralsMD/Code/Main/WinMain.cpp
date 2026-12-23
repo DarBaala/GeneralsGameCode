@@ -288,6 +288,41 @@ static const char *messageToString(unsigned int message)
 }
 #endif
 
+// The renderer presents fullscreen as a borderless topmost window, which Windows does not minimize by itself like it
+// did with exclusive fullscreen. Without this the game stays above everything after Alt+Tab or the Windows key.
+// A display mode set for the game is taken back while the game is in the background.
+static void updateFullscreenActivation( HWND hWnd, Bool active )
+{
+	static DEVMODE gameMode;
+	static Bool hasGameMode = false;
+
+	if( gInitializing || TheGlobalData == nullptr || TheGlobalData->m_windowed || TheGlobalData->m_headless )
+		return;
+
+	if( active )
+	{
+		if( hasGameMode )
+		{
+			hasGameMode = false;
+			ChangeDisplaySettings( &gameMode, CDS_FULLSCREEN );
+		}
+		return;
+	}
+
+	DEVMODE desktopMode = { 0 };
+	desktopMode.dmSize = sizeof(desktopMode);
+	gameMode = desktopMode;
+	if( EnumDisplaySettings( nullptr, ENUM_CURRENT_SETTINGS, &gameMode )
+		&& EnumDisplaySettings( nullptr, ENUM_REGISTRY_SETTINGS, &desktopMode )
+		&& (gameMode.dmPelsWidth != desktopMode.dmPelsWidth || gameMode.dmPelsHeight != desktopMode.dmPelsHeight) )
+	{
+		hasGameMode = true;
+		ChangeDisplaySettings( nullptr, 0 );
+	}
+
+	ShowWindow( hWnd, SW_SHOWMINNOACTIVE );
+}
+
 // WndProc ====================================================================
 /** Window Procedure */
 //=============================================================================
@@ -489,6 +524,8 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 
 					if (TheGameEngine)
 						TheGameEngine->setIsActive(isWinMainActive);
+
+					updateFullscreenActivation( hWnd, isWinMainActive );
 
 					if (isWinMainActive)
 					{
