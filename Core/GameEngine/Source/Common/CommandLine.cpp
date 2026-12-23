@@ -1158,6 +1158,16 @@ Int parseSaveFrames(char *args[], int num)
 	return 1;
 }
 
+Int parseReloadFrame(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setReloadFrame((UnsignedInt)atoi(args[1]));
+		return 2;
+	}
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -1711,6 +1721,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-loadreplay", parseLoadReplay },
 	{ "-shotFrames", parseShotFrames },
 	{ "-saveFrames", parseSaveFrames },
+	{ "-reloadFrame", parseReloadFrame },
 	{ "-shotDir", parseShotDir },
 	{ "-shotExit", parseShotExit },
 	{ "-fps", parseFPSLimit },

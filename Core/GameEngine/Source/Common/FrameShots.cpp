@@ -24,6 +24,7 @@
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/RandomValue.h"
 #include "Common/Recorder.h"
 
 #include "GameClient/Display.h"
@@ -47,6 +48,7 @@ namespace
 	std::vector<UnsignedInt> s_frames; ///< Listed logic frames, ascending and unique.
 	std::vector<UnsignedInt> s_saveFrames; ///< Logic frames of the test saves (-saveFrames), ascending and unique.
 	size_t s_nextSaveIndex = 0; ///< First listed save frame that the logic has not reached yet.
+	UnsignedInt s_reloadFrame = 0; ///< Logic frame of the test reload (-reloadFrame), 0 when there is none.
 	FILE *s_savesCsv = nullptr;
 	size_t s_nextFrameIndex = 0; ///< First listed frame that the logic has not reached yet.
 	std::vector<UnsignedInt> s_pendingFrames; ///< Listed frames reached by the logic, waiting for the next render.
@@ -146,9 +148,15 @@ void FrameShots::setSaveFrames(const char *commaSeparatedFrames)
 	updateEnabled();
 }
 
+void FrameShots::setReloadFrame(UnsignedInt frame)
+{
+	s_reloadFrame = frame;
+	updateEnabled();
+}
+
 void FrameShots::updateEnabled()
 {
-	s_enabled = !s_frames.empty() || !s_saveFrames.empty();
+	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || s_reloadFrame != 0;
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -366,6 +374,38 @@ void FrameShots::onLogicUpdated()
 			DEBUG_LOG(("FrameShots: save frame %u skipped, the game is at frame %u", saveFrame, frame));
 		}
 	}
+
+	if (s_reloadFrame != 0 && s_reloadFrame == frame)
+	{
+		s_reloadFrame = 0;
+		reloadSave(frame);
+	}
+}
+
+void FrameShots::reloadSave(UnsignedInt frame)
+{
+	const Int64 startTicks = queryTicks();
+	writeSave(frame);
+	const Int64 savedTicks = queryTicks();
+
+	AvailableGameInfo gameInfo;
+	gameInfo.filename.format("frame_%08u.sav", frame);
+	gameInfo.next = nullptr;
+	gameInfo.prev = nullptr;
+	TheGameState->getSaveGameInfoFromFile(gameInfo.filename, &gameInfo.saveGameInfo);
+
+	if (TheGlobalData->m_fixedSeed >= 0)
+		InitRandom(TheGlobalData->m_fixedSeed);
+
+	const SaveCode code = TheGameState->loadGame(gameInfo);
+	const Int64 loadedTicks = queryTicks();
+
+	LARGE_INTEGER frequency;
+	QueryPerformanceFrequency(&frequency);
+	printf("Reload at frame %u: code %d, save %.0f ms, load %.0f ms\n", frame, (Int)code,
+		1000.0 * (double)(savedTicks - startTicks) / (double)frequency.QuadPart,
+		1000.0 * (double)(loadedTicks - savedTicks) / (double)frequency.QuadPart);
+	fflush(stdout);
 }
 
 void FrameShots::writeSave(UnsignedInt frame)

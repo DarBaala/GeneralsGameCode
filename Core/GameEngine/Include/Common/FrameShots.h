@@ -36,6 +36,10 @@ public:
 	/// Load a save without the menus with the existing -loadsave <file>.
 	static void setSaveFrames(const char *commaSeparatedFrames);
 
+	/// -reloadFrame <n>: saves the running battle at logic frame n and loads that save again in the same process, with the
+	/// random seed of -seed. Together with -loadsave this checks that a battle continues identically on every computer.
+	static void setReloadFrame(UnsignedInt frame);
+
 	/// Test input: -testInput "<kind>:<arg>@<from>-<to>[;...]" injects the raw messages a device would create while the logic frame
 	/// is in [from,to). Kinds: key:left|right|up|down, rmb:<dx>,<dy> (right button drag from the screen center), edge:left|right|up|down.
 	static void setTestInput(const char *specs);
@@ -59,6 +63,7 @@ private:
 	static Bool prepareOutput();
 	static void exitGame();
 	static void writeSave(UnsignedInt frame);
+	static void reloadSave(UnsignedInt frame);
 	static void updateEnabled();
 
 	static Bool s_enabled;
