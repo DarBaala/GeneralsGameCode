@@ -27,6 +27,13 @@ if(MSVC)
     target_link_options(z_generals PRIVATE "/NODEFAULTLIB:libci.lib")
 endif()
 
+# Allow the 32 bit game to use 4 GB instead of 2 GB of address space on 64 bit Windows
+if(MSVC)
+    target_link_options(z_generals PRIVATE "/LARGEADDRESSAWARE")
+elseif(MINGW)
+    target_link_options(z_generals PRIVATE "-Wl,--large-address-aware")
+endif()
+
 target_include_directories(z_generals PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
