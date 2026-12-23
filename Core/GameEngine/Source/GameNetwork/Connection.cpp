@@ -39,6 +39,7 @@ Connection::Connection() {
 	m_user = nullptr;
 	m_netCommandList = nullptr;
 	m_retryTime = 2000; // set the longest retry time to 2 seconds.
+	m_bulkTransfer = FALSE;
 	m_lastTimeSent = 0;
 	m_frameGrouping = 1;
 	m_isQuitting = false;
@@ -240,12 +241,22 @@ UnsignedInt Connection::doSend() {
 		return 0;
 	}
 
-	if ((curtime - m_lastTimeSent) < m_frameGrouping) {
+	if (!m_bulkTransfer && (curtime - m_lastTimeSent) < m_frameGrouping) {
 //		DEBUG_LOG(("not sending packet, time = %d, m_lastFrameSent = %d, m_frameGrouping = %d", curtime, m_lastTimeSent, m_frameGrouping));
 		return 0;
 	}
 
+	// Too many chunks at once overflow the receive buffer of the other computer, and lost chunks are only sent again after a while.
+	const Int maxChunksInFlight = 48;
 	const time_t retryTime = getRetryTime();
+	Int chunksInFlight = 0;
+	if (m_bulkTransfer) {
+		for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = ref->getNext()) {
+			if (ref->getCommand()->getNetCommandType() == NETCOMMANDTYPE_WRAPPER && ref->getTimeLastSent() != -1) {
+				++chunksInFlight;
+			}
+		}
+	}
 
 	// iterate through all the messages and put them into a packet(s).
 	NetCommandRef *msg = m_netCommandList->getFirstMessage();
@@ -264,9 +275,18 @@ UnsignedInt Connection::doSend() {
 
 			time_t timeLastSent = msg->getTimeLastSent();
 
+			const Bool isNewChunk = m_bulkTransfer && timeLastSent == -1 && msg->getCommand()->getNetCommandType() == NETCOMMANDTYPE_WRAPPER;
+			if (isNewChunk && chunksInFlight >= maxChunksInFlight) {
+				msg = next;
+				continue;
+			}
+
 			if (((curtime - timeLastSent) > retryTime) || (timeLastSent == -1)) {
 				notDone = packet.addCommand(msg);
 				if (notDone) {
+					if (isNewChunk) {
+						++chunksInFlight;
+					}
 					// the msg command was added to the packet.
 					if (CommandRequiresAck(msg->getCommand())) {
 						if (timeLastSent != -1) {
@@ -367,6 +387,9 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 // TheSuperHackers @tweak A lost packet stops the match for everyone until it is sent again, and that always took 2 seconds.
 // The time now follows the measured latency.
 time_t Connection::getRetryTime() const {
+	if (m_bulkTransfer) {
+		return 700;
+	}
 	const time_t retryTime = (time_t)(m_averageLatency * 4.0f) + m_frameGrouping * 2;
 	return std::max<time_t>(500, std::min<time_t>(retryTime, m_retryTime));
 }
@@ -374,6 +397,10 @@ time_t Connection::getRetryTime() const {
 void Connection::setFrameGrouping(time_t frameGrouping) {
 	m_frameGrouping = frameGrouping;
 //	m_retryTime = frameGrouping * 4;
+}
+
+void Connection::setBulkTransfer(Bool bulkTransfer) {
+	m_bulkTransfer = bulkTransfer;
 }
 
 void Connection::doRetryMetrics() {

@@ -63,7 +63,8 @@ static Bool hasValidTransferFileExtension(const AsciiString& filePath)
 		"str",
 		"wak",
 		"tga",
-		"txt"
+		"txt",
+		"rsy"
 	};
 
 	const char* fileExt = strrchr(filePath.str(), '.');
@@ -95,6 +96,7 @@ enum TransferFileType
 	TransferFileType_Txt,
 	TransferFileType_Tga,
 	TransferFileType_Wak,
+	TransferFileType_Rsy,
 	TransferFileType_Count
 };
 
@@ -112,8 +114,15 @@ static const TransferFileRule transferFileRules[] =
 	{ ".txt", 1 * 1024 * 1024 },
 	{ ".tga", 2 * 1024 * 1024 },
 	{ ".wak", 128 * 1024 },
+	{ ".rsy", 16 * 1024 * 1024 },
 };
 static_assert(ARRAY_SIZE(transferFileRules) == TransferFileType_Count, "Incorrect array size");
+
+// The save of the packet router that replaces a match after a mismatch.
+static Bool isResyncFile(const AsciiString& filePath)
+{
+	return filePath.endsWithNoCase(".rsy");
+}
 
 static TransferFileType getTransferFileType(const char* extension)
 {
@@ -262,6 +271,7 @@ ConnectionManager::ConnectionManager()
 	m_netCommandWrapperList = nullptr;
 	m_localUser = nullptr;
 	m_localUser = newInstance(User);
+	m_resyncFrame = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 	}
@@ -321,6 +331,7 @@ void ConnectionManager::init()
 	m_smallestPacketArrivalCushion = -1;
 
 	m_frameMetrics.init();
+	m_resyncFrame = 0;
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -565,7 +576,7 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 	// executed, then a command for that old frame would be added to the
 	// FrameData for that frame + 256, and would screw up the command count.
 	if (IsCommandSynchronized(cmdType)) {
-		if (ref->getCommand()->getExecutionFrame() < TheGameLogic->getFrame()) {
+		if (ref->getCommand()->getExecutionFrame() < getMatchFrame()) {
 			return TRUE;
 		}
 	}
@@ -813,6 +824,17 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 		return;
 	}
 
+	if (isResyncFile(realFileName))
+	{
+		// Only the packet router can replace the match, and only a match that is running.
+		if (msg->getPlayerID() != m_packetRouterSlot || !(m_resyncFrame != 0 || TheGameLogic->isInMultiplayerGame()))
+		{
+			DEBUG_LOG(("Unexpected resync file from player %d", msg->getPlayerID()));
+			return;
+		}
+		s_fileCommandMap[msg->getID()] = realFileName;	// the announcement can be late
+	}
+
 	if (TheFileSystem->doesFileExist(realFileName.str()))
 	{
 		DEBUG_LOG(("File exists already!"));
@@ -908,6 +930,11 @@ void ConnectionManager::processFileAnnounce(NetFileAnnounceCommandMsg *msg)
 	DEBUG_LOG(("ConnectionManager::processFileAnnounce() - expecting '%s' (%s) in command %d", msg->getPortableFilename().str(), msg->getRealFilename().str(), msg->getFileID()));
 	s_fileCommandMap[msg->getFileID()] = msg->getRealFilename();
 	s_fileRecipientMaskMap[msg->getFileID()] = msg->getPlayerMask();
+
+	// The progress of other players with a resync file can arrive before the announcement and must not be lost.
+	if (isResyncFile(msg->getRealFilename()))
+		return;
+
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
 		if ( (1<<i) & msg->getPlayerMask() )
@@ -1291,7 +1318,7 @@ void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
 	if (IsCommandSynchronized(msg->getCommand()->getNetCommandType())) {
 //		DEBUG_LOG(("ConnectionManager::sendRemoteCommand - about to call allCommandsReady"));
 		if (allCommandsReady(msg->getCommand()->getExecutionFrame(), TRUE)) {
-			UnsignedInt cushion = msg->getCommand()->getExecutionFrame() - TheGameLogic->getFrame();
+			UnsignedInt cushion = msg->getCommand()->getExecutionFrame() - getMatchFrame();
 			if ((cushion < m_smallestPacketArrivalCushion) || (m_smallestPacketArrivalCushion == -1)) {
 				m_smallestPacketArrivalCushion = cushion;
 			}
@@ -1323,7 +1350,9 @@ void ConnectionManager::update(Bool isInGame) {
 
 	m_transport->doRecv();
 
-	if (isInGame) {
+	// TheSuperHackers @bugfix During a resync the players that are still behind must get the frames they miss, and a lost player
+	// must be removed, or the others wait for each other for ever.
+	if (isInGame || m_resyncFrame != 0) {
 		m_disconnectManager->update(this);
 	}
 
@@ -1352,7 +1381,7 @@ void ConnectionManager::update(Bool isInGame) {
 		}
 
 		if ((m_frameData[i] != nullptr) && (m_frameData[i]->getIsQuitting() == TRUE)) {
-			if (m_frameData[i]->getQuitFrame() == TheGameLogic->getFrame()) {
+			if (m_frameData[i]->getQuitFrame() == getMatchFrame()) {
 				DEBUG_LOG(("ConnectionManager::update - deleting frame data for slot %d on quitting frame %d", i, m_frameData[i]->getQuitFrame()));
 				deleteInstance(m_frameData[i]);
 				m_frameData[i] = nullptr;
@@ -2394,6 +2423,36 @@ Int ConnectionManager::getFileTransferProgress(Int playerID, AsciiString path)
 }
 
 
+UnsignedInt ConnectionManager::getMatchFrame() const
+{
+	return m_resyncFrame != 0 ? m_resyncFrame : TheGameLogic->getFrame();
+}
+
+void ConnectionManager::beginResync(UnsignedInt frame)
+{
+	m_resyncFrame = frame;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		// The packets of the other clients come through the packet router, so their silence is only measured from now on.
+		// A player with a direct link that is silent already, perhaps lost, is not waited for again.
+		if (!hasDirectLink(i) || m_lastPacketTime[i] == 0)
+			m_lastPacketTime[i] = timeGetTime();
+		if (m_connections[i] != nullptr)
+			m_connections[i]->setBulkTransfer(TRUE);
+	}
+}
+
+void ConnectionManager::endResync()
+{
+	m_resyncFrame = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_connections[i] != nullptr)
+			m_connections[i]->setBulkTransfer(FALSE);
+	}
+	m_frameMetrics.restartPendingLatencies();
+}
+
 Bool ConnectionManager::hasDirectLink(Int slot) const
 {
 	return m_localSlot == m_packetRouterSlot || slot == m_packetRouterSlot;
@@ -2402,6 +2461,48 @@ Bool ConnectionManager::hasDirectLink(Int slot) const
 UnsignedInt ConnectionManager::getLastPacketTime(Int slot) const
 {
 	return (slot >= 0 && slot < MAX_SLOTS) ? m_lastPacketTime[slot] : 0;
+}
+
+UnsignedByte ConnectionManager::getConnectedPlayerMask()
+{
+	UnsignedByte mask = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i != m_localSlot && m_connections[i] != nullptr && !m_connections[i]->isQuitting())
+			mask |= 1 << i;
+	}
+	return mask;
+}
+
+void ConnectionManager::setFileProgress(const AsciiString &path, Int progress)
+{
+	for (FileCommandMap::const_iterator it = s_fileCommandMap.begin(); it != s_fileCommandMap.end(); ++it)
+	{
+		if (it->second != path)
+			continue;
+
+		NetFileProgressCommandMsg *msg = newInstance(NetFileProgressCommandMsg);
+		msg->setPlayerID(m_localSlot);
+		msg->setID(GenerateNextCommandID());
+		msg->setFileID(it->first);
+		msg->setProgress(progress);
+		processFileProgress(msg);
+		sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+		msg->detach();
+		return;
+	}
+}
+
+Bool ConnectionManager::isEveryoneAtFileProgress(const AsciiString &path, Int progress, UnsignedInt silenceTime)
+{
+	const UnsignedByte mask = getConnectedPlayerMask();
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if ((mask & (1 << i)) && now - m_lastPacketTime[i] < silenceTime && getFileTransferProgress(i, path) < progress)
+			return FALSE;
+	}
+	return TRUE;
 }
 
 void ConnectionManager::voteForPlayerDisconnect(Int slot) {
@@ -2542,14 +2643,14 @@ void ConnectionManager::notifyOthersOfNewFrame(UnsignedInt frame) {
 
 void ConnectionManager::sendFrameDataToPlayer(UnsignedInt playerID, UnsignedInt startingFrame) {
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending frame data to player %d starting with frame %d", playerID, startingFrame));
-	for (UnsignedInt frame = startingFrame; frame < TheGameLogic->getFrame(); ++frame) {
+	for (UnsignedInt frame = startingFrame; frame < getMatchFrame(); ++frame) {
 		sendSingleFrameToPlayer(playerID, frame);
 	}
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - done sending commands to player %d", playerID));
 }
 
 void ConnectionManager::sendSingleFrameToPlayer(UnsignedInt playerID, UnsignedInt frame) {
-	if ((TheGameLogic->getFrame() - FRAMES_TO_KEEP) > frame) {
+	if ((getMatchFrame() - FRAMES_TO_KEEP) > frame) {
 		DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendSingleFrameToPlayer - player %d requested frame %d when we are on frame %d, this is too far in the past.", playerID, frame, TheGameLogic->getFrame()));
 		return;
 	}

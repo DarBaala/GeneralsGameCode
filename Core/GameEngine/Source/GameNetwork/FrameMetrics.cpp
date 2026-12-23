@@ -101,6 +101,14 @@ void FrameMetrics::doPerFrameMetrics(UnsignedInt frame) {
 
 }
 
+void FrameMetrics::restartPendingLatencies() {
+	const time_t curTime = timeGetTime();
+	for (Int i = 0; i < MAX_FRAMES_AHEAD; ++i) {
+		m_pendingLatencies[i] = curTime;
+	}
+	m_lastFpsTimeThing = curTime;
+}
+
 void FrameMetrics::processLatencyResponse(UnsignedInt frame) {
 	time_t curTime = timeGetTime();
 	Int pendingIndex = frame % MAX_FRAMES_AHEAD;

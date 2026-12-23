@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/Object.h"
+#include "GameNetwork/NetworkInterface.h"
 
 GhostObjectManager *TheGhostObjectManager = nullptr;
 
@@ -145,7 +146,8 @@ GhostObjectManager::~GhostObjectManager()
 // ------------------------------------------------------------------------------------------------
 void GhostObjectManager::reset()
 {
-	m_trackAllPlayers = TheGlobalData->m_enablePlayerObserver;
+	// In network matches the save of one player must hold what every player remembers of the fogged areas, see Network::performResync.
+	m_trackAllPlayers = TheGlobalData->m_enablePlayerObserver || TheNetwork != nullptr;
 }
 
 // ------------------------------------------------------------------------------------------------

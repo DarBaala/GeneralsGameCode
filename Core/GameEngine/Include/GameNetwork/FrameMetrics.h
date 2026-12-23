@@ -38,6 +38,7 @@ public:
 
 	void doPerFrameMetrics(UnsignedInt frame);
 	void processLatencyResponse(UnsignedInt frame);
+	void restartPendingLatencies();	///< The match was paused, so the time until now is not network latency.
 	void addCushion(Int cushion);
 
 	Real getAverageLatency();

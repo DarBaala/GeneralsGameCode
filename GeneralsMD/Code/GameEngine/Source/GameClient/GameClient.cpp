@@ -615,17 +615,20 @@ void GameClient::update()
 		if (true)
 #endif
 		{
+			// The other players only matter after a logic update, not for every rendered frame.
+			const Bool updateOtherPlayers = TheGhostObjectManager->trackAllPlayers() && (TheGameLogic->hasUpdated() || TheGlobalData->m_enablePlayerObserver);
 			if (TheGhostObjectManager->trackAllPlayers())
 			{
 				//Find indices of all active players
 				for (Int i=0; i < numPlayers; i++)
 				{
 					Player *player = ThePlayerList->getNthPlayer(i);
-					if (player->getPlayerTemplate() != nullptr && player->getPlayerIndex() != localPlayerIndex)
+					if (updateOtherPlayers && player->getPlayerTemplate() != nullptr && player->getPlayerIndex() != localPlayerIndex)
 						nonLocalPlayerIndices[numNonLocalPlayers++] = player->getPlayerIndex();
 				}
 				//update ghost objects which don't have drawables or objects.
-				TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices, numNonLocalPlayers);
+				if (updateOtherPlayers)
+					TheGhostObjectManager->updateOrphanedObjects(nonLocalPlayerIndices, numNonLocalPlayers);
 			}
 			else
 			{

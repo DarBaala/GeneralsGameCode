@@ -62,6 +62,7 @@ public:
 	void setUser(User *user);
 	User *getUser();
 	void setFrameGrouping(time_t frameGrouping);
+	void setBulkTransfer(Bool bulkTransfer);	///< Sends at once, with a limited number of unacknowledged chunks. For large files while the match is paused.
 
 	void sendNetCommandMsg(NetCommandMsg *msg, UnsignedByte relay);
 
@@ -96,6 +97,7 @@ protected:
 	Real m_latencies[CONNECTION_LATENCY_HISTORY_LENGTH];	///< List of the last 100 latencies.
 
 	time_t m_frameGrouping;				///< The minimum time between packet sends.
+	Bool m_bulkTransfer;
 	time_t m_lastTimeSent;				///< The time of the last packet send.
 	Int m_numRetries;							///< The number of retries for the last second.
 	time_t m_retryMetricsTime;		///< The start time of the current retry metrics thing.

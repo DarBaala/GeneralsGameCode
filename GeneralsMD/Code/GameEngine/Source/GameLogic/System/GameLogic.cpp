@@ -2227,7 +2227,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	updateLoadProgress(LOAD_PROGRESS_END);
 
-	if(isInMultiplayerGame() && TheNetwork)
+	// During a resync the network waits for the other players after the whole save is loaded.
+	if(isInMultiplayerGame() && TheNetwork && !TheNetwork->isResyncing())
 	{
 		TheNetwork->loadProgressComplete();
 		TheNetwork->liteupdate();
@@ -4592,7 +4593,7 @@ void GameLogic::processProgressComplete(Int playerId)
 Bool GameLogic::isProgressComplete()
 {
 	//If we're not in a network game, always return true
-	if(!isInMultiplayerGame() || !TheNetwork || m_forceGameStartByTimeOut)
+	if(!isInMultiplayerGame() || !TheNetwork || TheNetwork->isResyncing() || m_forceGameStartByTimeOut)
 		return TRUE;
 
 	// Only loop on the Number of players we got in here

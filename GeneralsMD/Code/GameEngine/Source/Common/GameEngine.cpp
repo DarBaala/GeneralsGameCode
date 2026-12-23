@@ -775,7 +775,7 @@ void GameEngine::reset()
 	background->bringForward();
 	background->getFirstWindow()->winClearStatus(WIN_STATUS_IMAGE);
 	Bool deleteNetwork = false;
-	if (TheGameLogic->isInMultiplayerGame())
+	if (TheGameLogic->isInMultiplayerGame() && !(TheNetwork && TheNetwork->isResyncing()))	// a resync loads a save into the running match
 		deleteNetwork = true;
 
 	resetSubsystems();
@@ -925,6 +925,14 @@ void GameEngine::update()
 			{
 				FrameProfile::Scope profile(FrameProfile::STAGE_LOGIC);
 				TheGameLogic->UPDATE();
+			}
+
+			if (TheNetwork != nullptr && TheNetwork->isResyncRequested() && !TheNetwork->performResync())
+			{
+				// The save of the host did not load and there is no match to go back to.
+				delete TheNetwork;
+				TheNetwork = nullptr;
+				TheShell->showShell(TRUE);
 			}
 
 			FrameShots::onLogicUpdated();

@@ -85,6 +85,12 @@ public:
 	Int getFileTransferProgress(Int playerID, AsciiString path);
 	Bool areAllQueuesEmpty();
 
+	// The match is paused and replaced by the save of the packet router, see Network::performResync.
+	void beginResync(UnsignedInt frame);
+	void endResync();
+	void setFileProgress(const AsciiString &path, Int progress);			///< Tells everyone about our own progress with this file.
+	Bool isEveryoneAtFileProgress(const AsciiString &path, Int progress, UnsignedInt silenceTime);	///< Players that are gone or silent for this long don't count.
+	UnsignedByte getConnectedPlayerMask();														///< The other players.
 	Bool hasDirectLink(Int slot) const;																///< Packets of this player come straight from it, not through the packet router.
 	UnsignedInt getLastPacketTime(Int slot) const;										///< 0 when nothing came in yet.
 
@@ -219,6 +225,8 @@ private:
 	FileMaskMap s_fileRecipientMaskMap;
 	FileProgressMap s_fileProgressMap[MAX_SLOTS];
 
+	UnsignedInt getMatchFrame() const;					///< The logic frame of the match, also while a save is being loaded.
+	UnsignedInt m_resyncFrame;									///< The frame of the match during a resync, else 0.
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	// -----------------------------------------------------------------------------
 };

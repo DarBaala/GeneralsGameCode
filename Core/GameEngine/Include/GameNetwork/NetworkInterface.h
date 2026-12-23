@@ -106,6 +106,11 @@ public:
 	virtual Bool sawCRCMismatch() = 0;
 	virtual void setSawCRCMismatch() = 0;
 
+	// TheSuperHackers @feature After a mismatch the match continues from a save of the packet router instead of ending.
+	virtual Bool isResyncRequested() const = 0;									///< A mismatch was found in this logic update.
+	virtual Bool isResyncing() const = 0;												///< The match is being replaced by the save of the packet router.
+	virtual Bool performResync() = 0;														///< Call between two logic updates. Returns FALSE when the match is gone.
+
 	virtual Bool isPlayerConnected(Int playerID) = 0;
 
 	virtual void notifyOthersOfCurrentFrame() = 0;					///< Tells all the other players what frame we are on.

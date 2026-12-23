@@ -51,6 +51,18 @@
 #include "GameLogic/ScriptEngine.h"
 #include "Common/Recorder.h"
 #include "GameClient/MessageBox.h"
+#include "Common/crc.h"
+#include "Common/FramePacer.h"
+#include "Common/GameState.h"
+#include "Common/GameUtility.h"
+#include "Compression.h"
+#include "GameClient/Display.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/GameText.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/View.h"
+#include "GameLogic/Object.h"
+#include "GameNetwork/GameInfo.h"
 
 
 #if defined(DEBUG_CRC) && !RETAIL_COMPATIBLE_NETWORKING
@@ -166,6 +178,9 @@ public:
 
 	virtual void setSawCRCMismatch() override;
 	virtual Bool sawCRCMismatch() override { return m_sawCRCMismatch; }
+	virtual Bool isResyncRequested() const override { return m_resyncRequested; }
+	virtual Bool isResyncing() const override { return m_isResyncing; }
+	virtual Bool performResync() override;
 	virtual Bool isPlayerConnected( Int playerID ) override;
 
 	virtual void notifyOthersOfCurrentFrame() override;														///< Tells all the other players what frame we are on.
@@ -191,6 +206,15 @@ protected:
 	void endOfGameCheck();																				///< Checks to see if its ok to leave this game.  If it is, send the apropriate command to the game logic.
 	Bool timeForNewFrame();
 
+	Bool requestResync();
+	Bool serviceResync();
+	Bool sendResyncFile(const AsciiString &path);
+	Bool receiveResyncFile(const AsciiString &path);
+	Bool unpackResyncFile(const AsciiString &path);
+	Bool loadResyncSave();
+	void deleteResyncFiles();
+	void endMatchByCRCMismatch();
+
 	ConnectionManager *m_conMgr;																	///< The connection manager object
 
 	UnsignedInt m_lastFrame;																			///< The last game logic frame that was processed.
@@ -212,6 +236,14 @@ protected:
 	// CRC info
 	Bool m_checkCRCsThisFrame;
 	Bool m_sawCRCMismatch;
+	Bool m_resyncRequested;
+	Bool m_isResyncing;
+	Bool m_resyncGameLost;						///< The old match was given up and the save did not load.
+	Bool m_resyncHostLost;						///< The packet router was lost before its save arrived, the match goes on as it is.
+	Int m_resyncBytes;
+	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
+	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
+	UnsignedInt m_lastResyncFrame;
 	std::vector<UnsignedInt> m_CRC[MAX_SLOTS];
 	std::list<Int> m_playersToDisconnect;
 	GameWindow *m_messageWindow;
@@ -270,6 +302,14 @@ Network::Network()
 	m_frameDataReady = FALSE;
 	m_isStalling = FALSE;
 	m_sawCRCMismatch = FALSE;
+	m_resyncRequested = FALSE;
+	m_isResyncing = FALSE;
+	m_resyncGameLost = FALSE;
+	m_resyncHostLost = FALSE;
+	m_resyncBytes = 0;
+	m_resyncCount = 0;
+	m_resyncFailures = 0;
+	m_lastResyncFrame = 0;
 	m_conMgr = nullptr;
 	m_messageWindow = nullptr;
 
@@ -342,6 +382,13 @@ void Network::init()
 	m_sawCRCMismatch = FALSE;
 	m_checkCRCsThisFrame = FALSE;
 
+	deleteResyncFiles();	// of an earlier match that was not closed normally
+	m_resyncRequested = FALSE;
+	m_isResyncing = FALSE;
+	m_resyncCount = 0;
+	m_resyncFailures = 0;
+	m_lastResyncFrame = 0;
+
 	DEBUG_LOG(("Network timing values:"));
 	DEBUG_LOG(("NetworkFPSHistoryLength: %d", TheGlobalData->m_networkFPSHistoryLength));
 	DEBUG_LOG(("NetworkLatencyHistoryLength: %d", TheGlobalData->m_networkLatencyHistoryLength));
@@ -362,7 +409,355 @@ void Network::init()
 #endif
 }
 
+
+////////////////////////////////////////////////////////////////////////////////
+// TheSuperHackers @feature Resync. All players find a mismatch in the same logic update, because it is found with commands that
+// every player executes on the same frame. The match then pauses for everyone: the packet router saves it and sends the save,
+// everyone loads it, the packet router too, and the match goes on from the same frame when everyone is ready. The commands
+// for the following frames are kept by the connection manager, so no order is lost.
+////////////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+	enum
+	{
+		RESYNC_MAGIC = 0x3153524E,							// "NRS1"
+		RESYNC_MAX_FAILURES = 3,								// this many mismatches right after a resync end the match the old way
+		RESYNC_FILE_RECEIVED = 100,							// file progress values
+		RESYNC_LOADED = 200,
+		RESYNC_FILE_TIMEOUT = 60 * 1000,
+		RESYNC_LOAD_TIMEOUT = 180 * 1000,
+		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
+		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024
+	};
+
+	struct ResyncFileHeader
+	{
+		UnsignedInt magic;
+		Int gameSeed;
+		UnsignedInt number;
+		UnsignedInt frame;
+		UnsignedInt compressedSize;
+		UnsignedInt saveSize;
+		UnsignedInt saveCRC;
+	};
+
+	const char *const RESYNC_SAVE_NAME = "resync.tmp";
+
+	AsciiString getResyncFilePath(UnsignedInt number)
+	{
+		AsciiString name;
+		name.format("resync_%u.rsy", number);
+		// The transfer uses lower case paths.
+		AsciiString path = TheGameState->getFilePathInSaveDirectory(name);
+		path.toLower();
+		return path;
+	}
+
+	Bool readWholeFile(const AsciiString &path, std::vector<UnsignedByte> &data)
+	{
+		data.clear();
+		FILE *fp = fopen(path.str(), "rb");
+		if (fp == nullptr)
+			return FALSE;
+		fseek(fp, 0, SEEK_END);
+		const long size = ftell(fp);
+		fseek(fp, 0, SEEK_SET);
+		Bool ok = size > 0 && size <= RESYNC_MAX_SAVE_SIZE;
+		if (ok)
+		{
+			data.resize(size);
+			ok = fread(&data[0], 1, size, fp) == (size_t)size;
+		}
+		fclose(fp);
+		return ok;
+	}
+
+	Bool writeWholeFile(const AsciiString &path, const void *first, size_t firstSize, const void *second, size_t secondSize)
+	{
+		FILE *fp = fopen(path.str(), "wb");
+		if (fp == nullptr)
+			return FALSE;
+		Bool ok = fwrite(first, 1, firstSize, fp) == firstSize;
+		if (ok && secondSize > 0)
+			ok = fwrite(second, 1, secondSize, fp) == secondSize;
+		if (fclose(fp) != 0)
+			ok = FALSE;
+		return ok;
+	}
+
+	UnsignedInt computeCRC(const std::vector<UnsignedByte> &data)
+	{
+		CRC crc;
+		crc.computeCRC(&data[0], (Int)data.size());
+		return crc.get();
+	}
+}
+
+void Network::deleteResyncFiles()
+{
+	for (UnsignedInt i = 1; i <= max(m_resyncCount, (UnsignedInt)32); ++i)
+	{
+		DeleteFile(getResyncFilePath(i).str());
+	}
+	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+}
+
+Bool Network::requestResync()
+{
+	if (m_conMgr == nullptr || m_sawCRCMismatch || !TheGameLogic->isInMultiplayerGame())
+		return FALSE;
+	if (m_localStatus != NETLOCALSTATUS_INGAME && m_localStatus != NETLOCALSTATUS_LEAVING)
+		return FALSE;
+
+	// This is the same on every computer: only the frames of the match are used.
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (m_resyncCount > 0)
+	{
+		if (frame < m_lastResyncFrame + MAX_FRAMES_AHEAD)
+			return TRUE;	// these checksums were made before the last resync
+
+		if (frame < m_lastResyncFrame + 2 * NET_CRC_INTERVAL + MAX_FRAMES_AHEAD)
+			++m_resyncFailures;
+		else
+			m_resyncFailures = 0;
+
+		if (m_resyncFailures >= RESYNC_MAX_FAILURES)
+			return FALSE;
+	}
+
+	m_resyncRequested = TRUE;
+	return TRUE;
+}
+
+/**
+ * Keeps the connections alive while the match is paused. Returns FALSE when the game is being closed.
+ */
+Bool Network::serviceResync()
+{
+	TheGameEngine->serviceWindowsOS();
+	liteupdate();
+	Sleep(1);
+	return !TheGameEngine->getQuitting();
+}
+
+Bool Network::sendResyncFile(const AsciiString &path)
+{
+	const AsciiString savePath = TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME);
+	const SaveResult result = TheGameState->saveGame(RESYNC_SAVE_NAME, L"Resync", SAVE_FILE_TYPE_NORMAL);
+	std::vector<UnsignedByte> save;
+	if (result.saveCode != SC_OK || !readWholeFile(savePath, save))
+		return FALSE;
+
+	const Int maxSize = CompressionManager::getMaxCompressedSize((Int)save.size(), COMPRESSION_ZLIB5);
+	std::vector<UnsignedByte> compressed(maxSize);
+	const Int size = CompressionManager::compressData(COMPRESSION_ZLIB5, &save[0], (Int)save.size(), &compressed[0], maxSize);
+	if (size <= 0)
+		return FALSE;
+
+	ResyncFileHeader header;
+	header.magic = RESYNC_MAGIC;
+	header.gameSeed = TheGameInfo ? TheGameInfo->getSeed() : 0;
+	header.number = m_resyncCount;
+	header.frame = m_lastResyncFrame;
+	header.compressedSize = size;
+	header.saveSize = (UnsignedInt)save.size();
+	header.saveCRC = computeCRC(save);
+	if (!writeWholeFile(path, &header, sizeof(header), &compressed[0], size))
+		return FALSE;
+
+	const UnsignedByte mask = m_conMgr->getConnectedPlayerMask();
+	const UnsignedShort fileID = m_conMgr->sendFileAnnounce(path, mask);
+	if (fileID == 0)
+		return FALSE;
+	if (mask != 0)
+		m_conMgr->sendFile(path, mask, fileID);
+
+	const UnsignedInt startTime = timeGetTime();
+	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_FILE_RECEIVED, RESYNC_SILENCE_TIMEOUT))
+	{
+		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT)
+			break;	// whoever has no save by now is handled like a player with a lost connection
+		if (!serviceResync())
+			return FALSE;
+	}
+	m_resyncBytes = size;
+	return TRUE;
+}
+
+Bool Network::receiveResyncFile(const AsciiString &path)
+{
+	// The packet router can still be behind, because it misses the commands of a lost player that this computer got. It comes to
+	// the resync when the disconnect handling has given it these frames, so it is waited for as long as it is there.
+	const Int host = (Int)m_conMgr->getPacketRouterSlot();
+	const UnsignedInt startTime = timeGetTime();
+	while (m_conMgr->getFileTransferProgress(getLocalPlayerID(), path) < RESYNC_FILE_RECEIVED)
+	{
+		if (timeGetTime() - startTime > RESYNC_LOAD_TIMEOUT)
+			return FALSE;
+		if ((Int)m_conMgr->getPacketRouterSlot() != host || !m_conMgr->isPlayerConnected(host)
+				|| timeGetTime() - m_conMgr->getLastPacketTime(host) > RESYNC_SILENCE_TIMEOUT)
+		{
+			m_resyncHostLost = TRUE;
+			return FALSE;
+		}
+		if (!serviceResync())
+			return FALSE;
+	}
+
+	// Let the packet router know before this computer is busy with loading.
+	const UnsignedInt receivedTime = timeGetTime();
+	while (!m_conMgr->areAllQueuesEmpty() && timeGetTime() - receivedTime < 300)
+	{
+		if (!serviceResync())
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/**
+ * Checks the file completely before the running match is given up for it.
+ */
+Bool Network::unpackResyncFile(const AsciiString &path)
+{
+	std::vector<UnsignedByte> file;
+	if (!readWholeFile(path, file) || file.size() <= sizeof(ResyncFileHeader))
+		return FALSE;
+
+	ResyncFileHeader header;
+	memcpy(&header, &file[0], sizeof(header));
+	if (header.magic != RESYNC_MAGIC || header.number != m_resyncCount || header.frame != m_lastResyncFrame
+			|| header.gameSeed != (TheGameInfo ? TheGameInfo->getSeed() : 0)
+			|| header.compressedSize != file.size() - sizeof(header)
+			|| header.saveSize == 0 || header.saveSize > RESYNC_MAX_SAVE_SIZE)
+		return FALSE;
+
+	UnsignedByte *compressed = &file[sizeof(header)];
+	if (CompressionManager::getUncompressedSize(compressed, header.compressedSize) != (Int)header.saveSize)
+		return FALSE;
+
+	std::vector<UnsignedByte> save(header.saveSize);
+	if (CompressionManager::decompressData(compressed, header.compressedSize, &save[0], header.saveSize) != (Int)header.saveSize)
+		return FALSE;
+	if (computeCRC(save) != header.saveCRC)
+		return FALSE;
+
+	return writeWholeFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME), &save[0], save.size(), nullptr, 0);
+}
+
+Bool Network::loadResyncSave()
+{
+	AvailableGameInfo gameInfo;
+	gameInfo.filename = RESYNC_SAVE_NAME;
+	gameInfo.next = nullptr;
+	gameInfo.prev = nullptr;
+	try
+	{
+		TheGameState->getSaveGameInfoFromFile(gameInfo.filename, &gameInfo.saveGameInfo);
+	}
+	catch (...)
+	{
+		return FALSE;
+	}
+
+	// The save shows the match as the packet router sees it. Keep what belongs to this player.
+	ViewLocation viewLocation;
+	TheTacticalView->getLocation(&viewLocation);
+	std::vector<ObjectID> selection;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+	{
+		if ((*it)->getObject() != nullptr)
+			selection.push_back((*it)->getObject()->getID());
+	}
+	const Int logicTimeScaleFps = TheFramePacer->getLogicTimeScaleFps();
+	const Bool logicTimeScaleEnabled = TheFramePacer->isLogicTimeScaleEnabled();
+
+	const SaveCode code = TheGameState->loadGame(gameInfo);
+
+	TheFramePacer->setLogicTimeScaleFps(logicTimeScaleFps);
+	TheFramePacer->enableLogicTimeScale(logicTimeScaleEnabled);
+
+	if (code != SC_OK || !TheGameLogic->isInMultiplayerGame() || TheGameLogic->getFrame() != m_lastResyncFrame)
+	{
+		m_resyncGameLost = TRUE;
+		return FALSE;
+	}
+
+	// The save has no random seed. Every computer continues with the same new one.
+	InitRandom((UnsignedInt)(TheGameInfo ? TheGameInfo->getSeed() : 0) + m_lastResyncFrame * 2654435761u + m_resyncCount);
+
+	rts::changeLocalPlayer(ThePlayerList->getLocalPlayer());
+	TheTacticalView->setLocation(&viewLocation);
+	for (size_t i = 0; i < selection.size(); ++i)
+	{
+		Object *object = TheGameLogic->findObjectByID(selection[i]);
+		if (object != nullptr && object->getDrawable() != nullptr && object->isLocallyControlled())
+			TheInGameUI->selectDrawable(object->getDrawable());
+	}
+	return TRUE;
+}
+
+Bool Network::performResync()
+{
+	m_resyncRequested = FALSE;
+	++m_resyncCount;
+	m_lastResyncFrame = TheGameLogic->getFrame();
+	m_resyncGameLost = FALSE;
+	m_resyncHostLost = FALSE;
+	m_resyncBytes = 0;
+	m_isResyncing = TRUE;
+	m_conMgr->beginResync(m_lastResyncFrame);
+
+	TheInGameUI->message(TheGameText->FETCH_OR_SUBSTITUTE("GUI:Resync", L"The players are out of sync. Synchronizing with the host..."));
+	TheDisplay->draw();
+
+	const Bool isHost = isPacketRouter();
+	const AsciiString path = getResyncFilePath(m_resyncCount);
+	const UnsignedInt startTime = timeGetTime();
+	Bool ok = isHost ? sendResyncFile(path) : receiveResyncFile(path);
+	const UnsignedInt transferTime = timeGetTime();
+	ok = ok && unpackResyncFile(path) && loadResyncSave();
+	const UnsignedInt loadTime = timeGetTime();
+
+	// A player who could not load the save doesn't hold up the others.
+	m_conMgr->setFileProgress(path, RESYNC_LOADED);
+	while (ok && !m_conMgr->isEveryoneAtFileProgress(path, RESYNC_LOADED, RESYNC_SILENCE_TIMEOUT))
+	{
+		if (timeGetTime() - loadTime > RESYNC_LOAD_TIMEOUT || !serviceResync())
+			break;
+	}
+
+	DeleteFile(path.str());
+	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+	m_conMgr->endResync();
+	m_isResyncing = FALSE;
+	m_nextFrameTime = 0;
+
+	if (TheGlobalData->m_headless)
+	{
+		printf("Resync %u at frame %u as %s: %s, transfer %u ms (%d bytes), load %u ms, wait %u ms\n", m_resyncCount, m_lastResyncFrame,
+			isHost ? "host" : "client", ok ? "ok" : (m_resyncHostLost ? "HOST LOST, match goes on" : "FAILED"), transferTime - startTime, m_resyncBytes, loadTime - transferTime, timeGetTime() - loadTime);
+		fflush(stdout);
+	}
+
+	if (m_resyncGameLost)
+		return FALSE;
+
+	// Without the packet router the match goes on unchanged. The lost player is removed by the disconnect handling, and the next
+	// checksum mismatch starts a resync from the new packet router.
+	if (!ok && !m_resyncHostLost && !TheGameEngine->getQuitting())
+		endMatchByCRCMismatch();
+	return TRUE;
+}
+
 void Network::setSawCRCMismatch()
+{
+	if (!requestResync())
+		endMatchByCRCMismatch();
+}
+
+void Network::endMatchByCRCMismatch()
 {
 	m_sawCRCMismatch = TRUE;
 
@@ -745,7 +1140,7 @@ void Network::liteupdate() {
 #endif
 
 	if (m_conMgr != nullptr) {
-		if (m_localStatus == NETLOCALSTATUS_PREGAME) {
+		if (m_localStatus == NETLOCALSTATUS_PREGAME || m_isResyncing) {
 			m_conMgr->update(FALSE);
 		} else {
 			m_conMgr->update(TRUE);
