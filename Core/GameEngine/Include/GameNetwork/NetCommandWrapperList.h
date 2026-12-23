@@ -38,6 +38,8 @@ public:
 
 	Bool isComplete();
 	UnsignedShort getCommandID();
+	UnsignedByte getPlayerID() const { return m_playerID; }
+	Bool canTakeChunk(const NetWrapperCommandMsg *msg) const; ///< Is this a chunk of the command that is collected here?
 	UnsignedInt getRawDataLength();
 	void copyChunkData(NetWrapperCommandMsg *msg);
 	UnsignedByte * getRawData();
@@ -47,12 +49,14 @@ public:
 	NetCommandWrapperListNode *m_next;
 
 protected:
+	UnsignedByte m_playerID;
 	UnsignedShort m_commandID;
 	UnsignedByte *m_data;
 	UnsignedInt m_totalDataLength;
 	Bool *m_chunksPresent;
 	UnsignedInt m_numChunks;
 	UnsignedInt m_numChunksPresent;
+	UnsignedInt m_lastChunkTime;	///< The time when the last chunk arrived, including repeated ones.
 
 };
 
@@ -69,10 +73,12 @@ public:
 	void processWrapper(NetCommandRef *ref);
 	NetCommandList * getReadyCommands();
 
-	Int getPercentComplete(UnsignedShort wrappedCommandID);
+	Int getPercentComplete(UnsignedByte playerID, UnsignedShort wrappedCommandID);
 
 protected:
+
 	void removeFromList(NetCommandWrapperListNode *node);
+	NetCommandWrapperListNode *findNode(UnsignedByte playerID, UnsignedShort wrappedCommandID);
 
 	NetCommandWrapperListNode *m_list;
 };
