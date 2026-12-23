@@ -602,7 +602,8 @@ void LANAPI::handleSetAccept( LANMessage *msg, UnsignedInt senderIP )
 
 void LANAPI::handleHasMap( LANMessage *msg, UnsignedInt senderIP )
 {
-	if (!m_inLobby && m_currentGame)
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 Ignore late map messages when the match has already started, like the other handlers do.
+	if (!m_inLobby && m_currentGame && !m_currentGame->isGameInProgress())
 	{
 		CRC mapNameCRC;
 //	mapNameCRC.computeCRC(m_currentGame->getMap().str(), m_currentGame->getMap().getLength());
