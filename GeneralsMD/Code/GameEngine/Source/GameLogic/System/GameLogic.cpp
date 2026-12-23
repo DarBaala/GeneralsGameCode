@@ -4679,7 +4679,9 @@ void GameLogic::initTimeOutValues()
 {
 	if (!TheNetwork)
 		return;
-	for(Int i = 0; i < TheNetwork->getNumPlayers(); ++i)
+	// TheSuperHackers @bugfix DarBaala 23/12/2026 Initialize all slots, because the slots of the players are not always the first ones.
+	// A player in a later slot counted as timed out at once, which could start the match while that player was still loading.
+	for(Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		m_progressCompleteTimeout[i] = timeGetTime();
 	}
