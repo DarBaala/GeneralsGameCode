@@ -148,7 +148,8 @@ void LANAPI::handleGameAnnounce( LANMessage *msg, UnsignedInt senderIP )
 		game->setGameInProgress(msg->GameInfo.inProgress);
 		game->setIsDirectConnect(msg->GameInfo.isDirectConnect);
 		game->setLastHeard(timeGetTime());
-		if (!success)
+		// TheSuperHackers @bugfix DarBaala 23/12/2026 Never delete the game we are in because of a bad announcement. m_currentGame was left dangling.
+		if (!success && game != m_currentGame)
 		{
 			// remove from list
 			removeGame(game);
