@@ -26,6 +26,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/crc.h"
+#include "Common/FrameShots.h"
 #include "GameNetwork/Transport.h"
 #include "GameNetwork/NetworkInterface.h"
 
@@ -312,6 +313,9 @@ Bool Transport::doRecv()
 			}
 		}
 #endif
+
+		if (FrameShots::isTestPacketLost())
+			continue;
 
 //		DEBUG_LOG(("Transport::doRecv - Got something! len = %d", len));
 		// Decrypt the packet

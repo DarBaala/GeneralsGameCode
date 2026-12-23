@@ -33,6 +33,7 @@
 
 #include "Common/BattleHonors.h"
 #include "Common/FileSystem.h"
+#include "Common/FrameShots.h"
 #include "Common/GameEngine.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/QuotedPrintable.h"
@@ -56,6 +57,7 @@
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/MapUtil.h"
+#include "GameNetwork/LANAPICallbacks.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
@@ -479,11 +481,79 @@ static Int findPlayerTemplateIndex(const char *name)
 	return PLAYERTEMPLATE_RANDOM;
 }
 
+enum { COMMAND_LINE_SKIRMISH_SEED = 0x5EED };
+static const char *const factions[] = { "FactionAmerica", "FactionChina", "FactionGLA" };
+static const SlotState levels[] = { SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI };
+
+//-------------------------------------------------------------------------------------------------
+/** A network match between copies of the game on this computer, see FrameShots::setLanTest. Every copy fills in the same slots
+		itself, so the lobby is not needed. */
+//-------------------------------------------------------------------------------------------------
+static void startCommandLineLanTest()
+{
+	const UnsignedInt firstIP = 0x7F000001 + (FrameShots::getLanTestNet() << 8);
+	const Int players = FrameShots::getLanTestPlayers();
+	const Int localSlot = FrameShots::getLanTestSlot();
+
+	TheLAN = NEW LANAPI;
+	TheLAN->init();
+	UnicodeString name;
+	name.format(L"Player%d", localSlot);
+	TheLAN->RequestSetName(name);
+	TheLAN->SetLocalIP(firstIP + localSlot);
+	TheLAN->RequestGameCreate(L"", TRUE);
+	LANGameInfo *game = TheLAN->GetMyGame();
+
+	AsciiString mapName = TheGlobalData->m_initialFile;
+	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapName) : nullptr;
+	if (game == nullptr || md == nullptr)
+	{
+		FrameShots::failStartup("The network test could not be started.", 7);
+		return;
+	}
+	mapName.toLower();
+
+	const Int slots = min((Int)MAX_SLOTS, min(md->m_numPlayers, players + TheGlobalData->m_skirmishAICount));
+	const Int level = clamp(0, TheGlobalData->m_skirmishAILevel, (Int)ARRAY_SIZE(levels) - 1);
+	for (Int i = 0; i < slots; ++i)
+	{
+		LANGameSlot slot;
+		if (i < players)
+		{
+			name.format(L"Player%d", i);
+			slot.setState(SLOT_PLAYER, name);
+			slot.setIP(firstIP + i);
+			slot.setPort(NETWORK_BASE_PORT_NUMBER);
+			slot.setAccept();
+			slot.setMapAvailability(TRUE);
+		}
+		else
+		{
+			slot.setState(levels[level]);
+		}
+		slot.setPlayerTemplate(findPlayerTemplateIndex(factions[i % ARRAY_SIZE(factions)]));
+		slot.setColor(i);
+		slot.setStartPos(i);
+		slot.setTeamNumber(-1);
+		game->setSlot(i, slot);
+	}
+	game->setSeed(COMMAND_LINE_SKIRMISH_SEED);
+	game->setStartingCash(TheMultiplayerSettings->getDefaultStartingMoney());
+	game->setSuperweaponRestriction(0);
+	game->setMap(mapName);
+	game->setMapCRC(md->m_CRC);
+	game->setMapSize(md->m_filesize);
+
+	TheLAN->OnGameStart();
+}
+
 void StartCommandLineSkirmish()
 {
-	enum { COMMAND_LINE_SKIRMISH_SEED = 0x5EED };
-	static const char *const factions[] = { "FactionAmerica", "FactionChina", "FactionGLA" };
-	static const SlotState levels[] = { SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI };
+	if (FrameShots::getLanTestSlot() >= 0)
+	{
+		startCommandLineLanTest();
+		return;
+	}
 
 	if (!TheSkirmishGameInfo)
 		TheSkirmishGameInfo = NEW SkirmishGameInfo;

@@ -399,6 +399,19 @@ void Connection::setFrameGrouping(time_t frameGrouping) {
 //	m_retryTime = frameGrouping * 4;
 }
 
+void Connection::printQueue() {
+	Int count = 0;
+	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = ref->getNext()) {
+		if (++count <= 12) {
+			const NetCommandMsg *msg = ref->getCommand();
+			printf("    unsent or not acknowledged: %s from %d id %d frame %d relay %x, sent %d ms ago\n", GetNetCommandTypeAsString(msg->getNetCommandType()),
+				(Int)msg->getPlayerID(), (Int)msg->getID(), (Int)msg->getExecutionFrame(), (Int)ref->getRelay(), ref->getTimeLastSent() == -1 ? -1 : (Int)(timeGetTime() - ref->getTimeLastSent()));
+		}
+	}
+	printf("    %d messages in the queue, retry time %d, latency %.1f, last send %d ms ago, room %d, retries %d\n", count, (Int)getRetryTime(), m_averageLatency,
+		(Int)(timeGetTime() - m_lastTimeSent), (Int)m_transport->hasSendRoom(), m_numRetries);
+}
+
 void Connection::setBulkTransfer(Bool bulkTransfer) {
 	m_bulkTransfer = bulkTransfer;
 }

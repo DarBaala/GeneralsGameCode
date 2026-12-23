@@ -62,6 +62,7 @@ public:
 	void setUser(User *user);
 	User *getUser();
 	void setFrameGrouping(time_t frameGrouping);
+	void printQueue();
 	void setBulkTransfer(Bool bulkTransfer);	///< Sends at once, with a limited number of unacknowledged chunks. For large files while the match is paused.
 
 	void sendNetCommandMsg(NetCommandMsg *msg, UnsignedByte relay);

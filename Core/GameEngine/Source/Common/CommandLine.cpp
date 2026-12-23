@@ -1168,6 +1168,36 @@ Int parseReloadFrame(char *args[], int num)
 	return 1;
 }
 
+Int parseLanTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setLanTest(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseDesyncFrames(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setDesyncFrames(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseLanLoss(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setTestPacketLoss(atoi(args[1]));
+		return 2;
+	}
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -1722,6 +1752,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-shotFrames", parseShotFrames },
 	{ "-saveFrames", parseSaveFrames },
 	{ "-reloadFrame", parseReloadFrame },
+	{ "-lanTest", parseLanTest },
+	{ "-desyncFrames", parseDesyncFrames },
+	{ "-lanLoss", parseLanLoss },
 	{ "-shotDir", parseShotDir },
 	{ "-shotExit", parseShotExit },
 	{ "-fps", parseFPSLimit },

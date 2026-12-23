@@ -44,6 +44,7 @@ class DisconnectManager
 {
 public:
 	DisconnectManager();
+	void printStall(ConnectionManager *conMgr);
 	virtual ~DisconnectManager();
 
 	void init();

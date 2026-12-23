@@ -2442,6 +2442,25 @@ void ConnectionManager::beginResync(UnsignedInt frame)
 	}
 }
 
+void ConnectionManager::printStall()
+{
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	printf("Stall at frame %u, %u ms\n", frame, timeGetTime());
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_frameData[i] == nullptr)
+			continue;
+		printf("  player %d:", i);
+		for (UnsignedInt f = frame; f < frame + 8; ++f)
+			printf(" %d/%d", (Int)m_frameData[i]->getCommandCount(f), (Int)m_frameData[i]->getFrameCommandCount(f));
+		printf(", quitting %d\n", (Int)m_frameData[i]->getIsQuitting());
+		if (m_connections[i] != nullptr)
+			m_connections[i]->printQueue();
+	}
+	m_disconnectManager->printStall(this);
+	fflush(stdout);
+}
+
 void ConnectionManager::endResync()
 {
 	m_resyncFrame = 0;

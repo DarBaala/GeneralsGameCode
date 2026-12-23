@@ -87,6 +87,7 @@ public:
 
 	// The match is paused and replaced by the save of the packet router, see Network::performResync.
 	void beginResync(UnsignedInt frame);
+	void printStall();																								///< Test output: what this computer is waiting for.
 	void endResync();
 	void setFileProgress(const AsciiString &path, Int progress);			///< Tells everyone about our own progress with this file.
 	Bool isEveryoneAtFileProgress(const AsciiString &path, Int progress, UnsignedInt silenceTime);	///< Players that are gone or silent for this long don't count.

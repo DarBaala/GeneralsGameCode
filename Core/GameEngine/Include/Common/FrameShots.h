@@ -44,7 +44,22 @@ public:
 	/// is in [from,to). Kinds: key:left|right|up|down, rmb:<dx>,<dy> (right button drag from the screen center), edge:left|right|up|down.
 	static void setTestInput(const char *specs);
 	static void setTestLogicFps(Int fps); ///< -testLogicFps: forces the logic time scale fps while a game runs (1000000 = as fast as possible). Test only.
+	static Bool isUnlimitedSpeedTest(); ///< -testLogicFps asks for more than a match can ever need: network matches don't wait for the clock then.
 	static void injectTestInput(); ///< Call once per client update after the device messages were appended to the stream.
+
+	/// Network matches between copies of the game on this computer: "-skirmish <map> -skirmishAI <n> -lanTest <slot>/<players>[/<net>]" joins
+	/// such a match without the menus. Copy <slot> has the address 127.0.<net>.<slot + 1>. The copies order their first unit around.
+	static void setLanTest(const char *slotAndPlayers);
+	static Int getLanTestSlot() { return s_lanTestSlot; } ///< -1 without -lanTest.
+	static Int getLanTestPlayers() { return s_lanTestPlayers; }
+	static Int getLanTestNet() { return s_lanTestNet; }
+
+	/// -desyncFrames <list>: damages the match of this copy only at the listed logic frames, so that a mismatch follows.
+	static void setDesyncFrames(const char *commaSeparatedFrames);
+
+	/// -lanLoss <percent>: loses this share of the received packets.
+	static void setTestPacketLoss(Int percent);
+	static Bool isTestPacketLost();
 
 	static Bool isEnabled() { return s_enabled; }
 
@@ -65,7 +80,12 @@ private:
 	static void writeSave(UnsignedInt frame);
 	static void reloadSave(UnsignedInt frame);
 	static void updateEnabled();
+	static void breakSync(UnsignedInt frame);
+	static void giveLanTestOrders();
 
 	static Bool s_enabled;
 	static Int s_failureExitCode;
+	static Int s_lanTestSlot;
+	static Int s_lanTestPlayers;
+	static Int s_lanTestNet;
 };

@@ -53,6 +53,7 @@
 #include "GameClient/MessageBox.h"
 #include "Common/crc.h"
 #include "Common/FramePacer.h"
+#include "Common/FrameShots.h"
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
 #include "Compression.h"
@@ -715,10 +716,13 @@ Bool Network::performResync()
 	const Bool isHost = isPacketRouter();
 	const AsciiString path = getResyncFilePath(m_resyncCount);
 	const UnsignedInt startTime = timeGetTime();
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: resync %u begins at frame %u as %s\n", startTime, m_resyncCount, m_lastResyncFrame, isHost ? "host" : "client"); fflush(stdout); }
 	Bool ok = isHost ? sendResyncFile(path) : receiveResyncFile(path);
 	const UnsignedInt transferTime = timeGetTime();
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: transfer %s\n", transferTime, ok ? "ok" : "failed"); fflush(stdout); }
 	ok = ok && unpackResyncFile(path) && loadResyncSave();
 	const UnsignedInt loadTime = timeGetTime();
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: load %s\n", loadTime, ok ? "ok" : "failed"); fflush(stdout); }
 
 	// A player who could not load the save doesn't hold up the others.
 	m_conMgr->setFileProgress(path, RESYNC_LOADED);
@@ -1049,6 +1053,9 @@ void Network::processRunAheadCommand(NetRunAheadCommandMsg *msg) {
 	if (frameGrouping > 500) {
 		frameGrouping = 500; // Max of a half a second.
 	}
+	if (FrameShots::isUnlimitedSpeedTest()) {
+		frameGrouping = 1;
+	}
 	m_conMgr->setFrameGrouping(frameGrouping);
 }
 
@@ -1128,6 +1135,18 @@ void Network::update()
 		__int64 curTime;
 		QueryPerformanceCounter((LARGE_INTEGER *)&curTime);
 		m_isStalling = curTime >= m_nextFrameTime;
+
+		if (FrameShots::getLanTestSlot() >= 0 && m_localStatus == NETLOCALSTATUS_INGAME && TheGameLogic->getFrame() > 0) {
+			static UnsignedInt stallFrame = 0;
+			static UnsignedInt stallTime = 0;
+			if (stallFrame != TheGameLogic->getFrame()) {
+				stallFrame = TheGameLogic->getFrame();
+				stallTime = timeGetTime();
+			} else if (timeGetTime() - stallTime > 3000 && m_conMgr != nullptr) {
+				stallTime = timeGetTime();
+				m_conMgr->printStall();
+			}
+		}
 	}
 }
 
@@ -1166,6 +1185,9 @@ void Network::endOfGameCheck() {
 }
 
 Bool Network::timeForNewFrame() {
+	if (FrameShots::isUnlimitedSpeedTest())
+		return TRUE;
+
 	__int64 curTime;
 	QueryPerformanceCounter((LARGE_INTEGER *)&curTime);
 	__int64 frameDelay = m_perfCountFreq / m_frameRate;

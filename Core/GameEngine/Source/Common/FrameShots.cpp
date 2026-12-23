@@ -33,8 +33,12 @@
 #include "GameClient/View.h"
 
 #include "Common/MessageStream.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "GameNetwork/NetworkDefs.h"
 
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
 
 #include <algorithm>
 #include <vector>
@@ -42,12 +46,19 @@
 
 Bool FrameShots::s_enabled = FALSE;
 Int FrameShots::s_failureExitCode = 0;
+Int FrameShots::s_lanTestSlot = -1;
+Int FrameShots::s_lanTestPlayers = 0;
+Int FrameShots::s_lanTestNet = 0;
 
 namespace
 {
 	std::vector<UnsignedInt> s_frames; ///< Listed logic frames, ascending and unique.
 	std::vector<UnsignedInt> s_saveFrames; ///< Logic frames of the test saves (-saveFrames), ascending and unique.
 	size_t s_nextSaveIndex = 0; ///< First listed save frame that the logic has not reached yet.
+	std::vector<UnsignedInt> s_desyncFrames; ///< Logic frames at which this copy damages its match (-desyncFrames), ascending and unique.
+	size_t s_nextDesyncIndex = 0;
+	Int s_testPacketLoss = 0; ///< Percent (-lanLoss).
+	UnsignedInt s_lastOrderFrame = 0; ///< Logic frame of the last -lanTest order.
 	UnsignedInt s_reloadFrame = 0; ///< Logic frame of the test reload (-reloadFrame), 0 when there is none.
 	FILE *s_savesCsv = nullptr;
 	size_t s_nextFrameIndex = 0; ///< First listed frame that the logic has not reached yet.
@@ -154,9 +165,89 @@ void FrameShots::setReloadFrame(UnsignedInt frame)
 	updateEnabled();
 }
 
+void FrameShots::setDesyncFrames(const char *commaSeparatedFrames)
+{
+	parseFrameList(commaSeparatedFrames, s_desyncFrames);
+	s_nextDesyncIndex = 0;
+	updateEnabled();
+}
+
+void FrameShots::setLanTest(const char *slotAndPlayers)
+{
+	int slot = 0;
+	int players = 2;
+	int net = 0;
+	sscanf(slotAndPlayers, "%d/%d/%d", &slot, &players, &net);
+	s_lanTestNet = clamp(0, (Int)net, 255);
+	s_lanTestPlayers = clamp(1, (Int)players, (Int)MAX_SLOTS);
+	s_lanTestSlot = clamp(0, (Int)slot, s_lanTestPlayers - 1);
+}
+
+void FrameShots::setTestPacketLoss(Int percent)
+{
+	s_testPacketLoss = percent;
+}
+
+Bool FrameShots::isTestPacketLost()
+{
+	if (s_testPacketLoss <= 0)
+		return FALSE;
+	static UnsignedInt value = 12345 + 7919 * s_lanTestSlot; // not a random number of the game
+	value = value * 1664525 + 1013904223;
+	return (Int)((value >> 16) % 100) < s_testPacketLoss;
+}
+
+Bool FrameShots::isUnlimitedSpeedTest()
+{
+	return s_testLogicFps > 10000;
+}
+
+// Kills a unit, changes the money and uses up a random number.
+void FrameShots::breakSync(UnsignedInt frame)
+{
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+	{
+		if (obj->isKindOf(KINDOF_VEHICLE) && !obj->isEffectivelyDead() && !obj->isLocallyControlled())
+		{
+			printf("Desync at frame %u: killed object %d\n", frame, (Int)obj->getID());
+			obj->kill();
+			break;
+		}
+	}
+	ThePlayerList->getLocalPlayer()->getMoney()->deposit(777, FALSE);
+	GameLogicRandomValue(0, 1000);
+	fflush(stdout);
+}
+
+// Selects the first unit of the local player and sends it to changing places, through the network like the orders of a person.
+void FrameShots::giveLanTestOrders()
+{
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	if (frame < 60 || (frame >= s_lastOrderFrame && frame < s_lastOrderFrame + 7))
+		return;
+	s_lastOrderFrame = frame;
+
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+	{
+		if (!obj->isLocallyControlled() || obj->isEffectivelyDead() || !obj->isKindOf(KINDOF_VEHICLE))
+			continue;
+
+		GameMessage *select = TheMessageStream->appendMessage(GameMessage::MSG_CREATE_SELECTED_GROUP);
+		select->appendBooleanArgument(TRUE);
+		select->appendObjectIDArgument(obj->getID());
+
+		Coord3D pos = *obj->getPosition();
+		pos.x += (Real)((Int)(frame * 37 % 241) - 120);
+		pos.y += (Real)((Int)(frame * 53 % 241) - 120);
+		GameMessage *move = TheMessageStream->appendMessage(GameMessage::MSG_DO_MOVETO);
+		move->appendLocationArgument(pos);
+		return;
+	}
+}
+
 void FrameShots::updateEnabled()
 {
-	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || s_reloadFrame != 0;
+	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0;
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -226,6 +317,9 @@ void FrameShots::injectTestInput()
 {
 	if (s_testLogicFps > 0 && TheGameLogic != nullptr && TheGameLogic->isInGame() && TheFramePacer != nullptr)
 		TheFramePacer->setLogicTimeScaleFps(s_testLogicFps);
+
+	if (s_lanTestSlot >= 0 && TheGameLogic != nullptr && TheGameLogic->isInMultiplayerGame() && TheMessageStream != nullptr)
+		giveLanTestOrders();
 
 	if (s_testInputs.empty() || TheGameLogic == nullptr || !TheGameLogic->isInGame() || TheMessageStream == nullptr)
 		return;
@@ -373,6 +467,12 @@ void FrameShots::onLogicUpdated()
 		{
 			DEBUG_LOG(("FrameShots: save frame %u skipped, the game is at frame %u", saveFrame, frame));
 		}
+	}
+
+	while (s_nextDesyncIndex < s_desyncFrames.size() && s_desyncFrames[s_nextDesyncIndex] <= frame)
+	{
+		++s_nextDesyncIndex;
+		breakSync(frame);
 	}
 
 	if (s_reloadFrame != 0 && s_reloadFrame == frame)

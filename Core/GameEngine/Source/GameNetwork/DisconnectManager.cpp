@@ -37,6 +37,8 @@
 
 #if !RETAIL_COMPATIBLE_NETWORKING
 static const UnsignedInt LEAVE_NOTICE_FRAME = 0xFFFFFFFF;
+#include "Common/FrameShots.h"
+#define DM_TRACE(x) do { if (FrameShots::getLanTestSlot() >= 0) { printf("DM %u f%u: ", (UnsignedInt)timeGetTime(), TheGameLogic->getFrame()); printf x; printf("\n"); fflush(stdout); } } while (0)
 
 static const time_t LEFT_PLAYER_SCREEN_WAIT_TIME = 200;
 
@@ -90,6 +92,37 @@ DisconnectManager::DisconnectManager()
 }
 
 DisconnectManager::~DisconnectManager() {
+}
+
+void DisconnectManager::printStall(ConnectionManager *conMgr) {
+	const time_t now = timeGetTime();
+#if !RETAIL_COMPATIBLE_NETWORKING
+	const Int actingRouter = getActingPacketRouterSlot(conMgr, -1);
+#else
+	const Int actingRouter = -1;
+#endif
+	printf("  disconnect state %d, last frame %u, stalled %d ms, screen on %d ms ago, notified %d, router %d, acting router %d, times %d/%d/%d",
+		(Int)m_disconnectState, m_lastFrame, (Int)(now - m_lastFrameTime), m_timeOfDisconnectScreenOn ? (Int)(now - m_timeOfDisconnectScreenOn) : -1,
+		(Int)m_haveNotifiedOtherPlayersOfCurrentFrame, (Int)conMgr->getPacketRouterSlot(), actingRouter,
+		TheGlobalData->m_networkDisconnectTime, TheGlobalData->m_networkPlayerTimeoutTime, TheGlobalData->m_networkDisconnectScreenNotifyTime);
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		const Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
+		if (!m_disconnectFramesReceived[i] && m_disconnectFrames[i] == 0 && (slot == -1 || !conMgr->isPlayerConnected(i)))
+			continue;
+		printf("\n    player %d: frame %u%s, connected %d", i, m_disconnectFrames[i], m_disconnectFramesReceived[i] ? " (stalled)" : "", (Int)conMgr->isPlayerConnected(i));
+		if (slot != -1) {
+			printf(", timeout in %d ms, in game %d, votes %d, voted out %d", (Int)(TheGlobalData->m_networkPlayerTimeoutTime - (now - m_playerTimeouts[slot])),
+				(Int)isPlayerInGame(slot, conMgr), countVotesForPlayer(i), (Int)isPlayerVotedOut(slot, conMgr));
+#if !RETAIL_COMPATIBLE_NETWORKING
+			printf(", left %d/%d, held removal from %d", (Int)m_playerLeft[slot], (Int)m_ownLeaveReceived[slot], m_heldRemovalFrom[i]);
+#endif
+		}
+	}
+	printf("\n   ");
+#if !RETAIL_COMPATIBLE_NETWORKING
+	printf(", left player hold %d", (Int)m_leftPlayerHold);
+#endif
+	printf("\n");
 }
 
 void DisconnectManager::init() {
@@ -388,6 +421,7 @@ void DisconnectManager::processDisconnectKeepAlive(NetCommandMsg *msg, Connectio
 void DisconnectManager::processDisconnectPlayer(NetCommandMsg *msg, ConnectionManager *conMgr) {
 	NetDisconnectPlayerCommandMsg *cmdMsg = (NetDisconnectPlayerCommandMsg *)msg;
 	DEBUG_LOG(("DisconnectManager::processDisconnectPlayer - Got disconnect player command from player %d.  Disconnecting player %d on frame %d", msg->getPlayerID(), cmdMsg->getDisconnectSlot(), cmdMsg->getDisconnectFrame()));
+	DM_TRACE(("disconnect player command from %d for %d on frame %u", (Int)msg->getPlayerID(), (Int)cmdMsg->getDisconnectSlot(), cmdMsg->getDisconnectFrame()));
 	const Int slot = cmdMsg->getDisconnectSlot();
 	if ((slot < MAX_SLOTS) && (slot != (Int)conMgr->getLocalPlayerID()) && (conMgr->isPlayerConnected(slot) == FALSE)) {
 		DEBUG_LOG(("DisconnectManager::processDisconnectPlayer - player %d is already disconnected", slot));
@@ -566,6 +600,7 @@ void DisconnectManager::processDisconnectFrame(NetCommandMsg *msg, ConnectionMan
 		return;
 	}
 
+	DM_TRACE(("disconnect frame %u from player %d, known %u", cmdMsg->getDisconnectFrame(), (Int)playerID, m_disconnectFrames[playerID]));
 	if (m_disconnectFrames[playerID] >= cmdMsg->getDisconnectFrame()) {
 		// this message isn't valid, we have a disconnect frame that is later than this already.
 		return;
@@ -616,6 +651,7 @@ void DisconnectManager::processDisconnectScreenOff(NetCommandMsg *msg, Connectio
 	UnsignedInt newFrame = cmdMsg->getNewFrame();
 	if (newFrame >= m_disconnectFrames[playerID]) {
 		DEBUG_LOG(("DisconnectManager::processDisconnectScreenOff - resetting the disconnect screen status for player %d", playerID));
+		DM_TRACE(("screen off from player %d, frame %u", (Int)playerID, newFrame));
 		m_disconnectFramesReceived[playerID] = FALSE;
 		m_disconnectFrames[playerID] = newFrame; // just in case we get packets out of order and the disconnect screen off message gets here before the disconnect frame message.
 
@@ -651,6 +687,7 @@ void DisconnectManager::allCommandsReady(UnsignedInt frame, ConnectionManager *c
 #endif
 		if (m_disconnectState != DISCONNECTSTATETYPE_SCREENOFF) {
 			DEBUG_LOG(("DisconnectManager::allCommandsReady - setting screen state to off."));
+			DM_TRACE(("screen off, frame %u", frame));
 
 			TheDisconnectMenu->hideScreen();
 			m_disconnectState = DISCONNECTSTATETYPE_SCREENOFF;
@@ -760,6 +797,7 @@ void DisconnectManager::resetPacketRouterTimeout() {
 void DisconnectManager::turnOnScreen(ConnectionManager *conMgr) {
 	TheDisconnectMenu->showScreen();
 	DEBUG_LOG(("DisconnectManager::turnOnScreen - turning on screen on frame %d", TheGameLogic->getFrame()));
+	DM_TRACE(("screen on"));
 	m_disconnectState = DISCONNECTSTATETYPE_SCREENON;
 	m_lastKeepAliveSendTime = -1;
 	populateDisconnectScreen(conMgr);
@@ -774,6 +812,7 @@ void DisconnectManager::turnOnScreen(ConnectionManager *conMgr) {
 
 void DisconnectManager::disconnectPlayer(Int slot, ConnectionManager *conMgr) {
 	DEBUG_LOG(("DisconnectManager::disconnectPlayer - Disconnecting slot number %d on frame %d", slot, TheGameLogic->getFrame()));
+	DM_TRACE(("disconnect player %d", slot));
 	DEBUG_ASSERTCRASH((slot >= 0) && (slot < MAX_SLOTS), ("Attempting to disconnect an invalid slot number"));
 	if ((slot < 0) || (slot >= (MAX_SLOTS))) {
 		return;
@@ -830,6 +869,7 @@ void DisconnectManager::sendDisconnectCommand(Int slot, ConnectionManager *conMg
 	conMgr->sendLocalCommand(msg);
 
 	DEBUG_LOG(("DisconnectManager::sendDisconnectCommand - Sending disconnect command for slot number %d for frame %d", slot, disconnectFrame));
+	DM_TRACE(("sent disconnect command for %d on frame %u", slot, disconnectFrame));
 
 	msg->detach();
 }
