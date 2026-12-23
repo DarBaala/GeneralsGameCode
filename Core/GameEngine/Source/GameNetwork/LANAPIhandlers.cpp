@@ -288,7 +288,8 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 			if (TheGlobalData->m_netMinPlayers > 0) {
 #endif
 // TheSuperHackers @todo Enable CRC checks!
-#if !RTS_ZEROHOUR
+// A build that is not compatible with the retail game only plays with itself, so it always checks.
+#if !RTS_ZEROHOUR || !RETAIL_COMPATIBLE_CRC
 			if (msg->GameToJoin.iniCRC != TheGlobalData->m_iniCRC ||
 					msg->GameToJoin.exeCRC != TheGlobalData->m_exeCRC)
 			{
