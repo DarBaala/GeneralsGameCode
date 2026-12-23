@@ -38,7 +38,7 @@ Connection::Connection() {
 	m_transport = nullptr;
 	m_user = nullptr;
 	m_netCommandList = nullptr;
-	m_retryTime = 2000; // set retry time to 2 seconds.
+	m_retryTime = 2000; // set the longest retry time to 2 seconds.
 	m_lastTimeSent = 0;
 	m_frameGrouping = 1;
 	m_isQuitting = false;
@@ -245,10 +245,14 @@ UnsignedInt Connection::doSend() {
 		return 0;
 	}
 
+	const time_t retryTime = getRetryTime();
+
 	// iterate through all the messages and put them into a packet(s).
 	NetCommandRef *msg = m_netCommandList->getFirstMessage();
 
-	while ((msg != nullptr) && couldQueue) {
+	// TheSuperHackers @bugfix Commands are only taken when their packet can be queued. They counted as sent before, and were missing
+	// at the receiver until the retry.
+	while ((msg != nullptr) && couldQueue && m_transport->hasSendRoom()) {
 		NetPacket packet;
 		packet.setAddress(m_user->GetIPAddr(), m_user->GetPort());
 
@@ -260,7 +264,7 @@ UnsignedInt Connection::doSend() {
 
 			time_t timeLastSent = msg->getTimeLastSent();
 
-			if (((curtime - timeLastSent) > m_retryTime) || (timeLastSent == -1)) {
+			if (((curtime - timeLastSent) > retryTime) || (timeLastSent == -1)) {
 				notDone = packet.addCommand(msg);
 				if (notDone) {
 					// the msg command was added to the packet.
@@ -274,6 +278,9 @@ UnsignedInt Connection::doSend() {
 						m_netCommandList->removeMessage(msg);
 						deleteInstance(msg);
 					}
+				} else if (packet.getNumCommands() > 0) {
+					// TheSuperHackers @bugfix The packet is full. This command starts the next one, it was left out until the next send before.
+					break;
 				}
 			}
 			msg = next;
@@ -355,6 +362,13 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 #endif
 	m_netCommandList->removeMessage(temp);
 	return temp;
+}
+
+// TheSuperHackers @tweak A lost packet stops the match for everyone until it is sent again, and that always took 2 seconds.
+// The time now follows the measured latency.
+time_t Connection::getRetryTime() const {
+	const time_t retryTime = (time_t)(m_averageLatency * 4.0f) + m_frameGrouping * 2;
+	return std::max<time_t>(500, std::min<time_t>(retryTime, m_retryTime));
 }
 
 void Connection::setFrameGrouping(time_t frameGrouping) {

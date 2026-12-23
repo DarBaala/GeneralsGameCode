@@ -328,6 +328,12 @@ Bool NetPacket::isFrameRepeat(NetCommandRef *msg) {
 	if (framemsg->getID() != (lastmsg->getID() + 1)) {
 		return FALSE;
 	}
+	// TheSuperHackers @bugfix The packet router relays the frame infos of all players. The command ids of two players can be
+	// consecutive by chance. A repeat then gave the frame info to the wrong player: the match stopped for 2 seconds until the frame
+	// info was sent again, and the command count of the other player for that frame could be overwritten.
+	if (framemsg->getPlayerID() != lastmsg->getPlayerID()) {
+		return FALSE;
+	}
 	return TRUE;
 }
 
@@ -336,6 +342,9 @@ Bool NetPacket::isAckRepeat(NetCommandRef *msg) {
 		return FALSE;
 	}
 	if (m_lastCommand->getCommand()->getNetCommandType() != msg->getCommand()->getNetCommandType()) {
+		return FALSE;
+	}
+	if (m_lastCommand->getCommand()->getPlayerID() != msg->getCommand()->getPlayerID()) {
 		return FALSE;
 	}
 	if (msg->getCommand()->getNetCommandType() == NETCOMMANDTYPE_ACKBOTH) {

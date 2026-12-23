@@ -124,6 +124,10 @@ Bool Transport::init( UnsignedInt ip, UnsignedShort port )
 		return false;
 	}
 
+	// TheSuperHackers @tweak The default of 64 KB overflows when several packets arrive while the game is busy with a slow frame.
+	m_udpsock->SetInputBuffer(512 * 1024);
+	m_udpsock->SetOutputBuffer(512 * 1024);
+
 	// ------- Clear buffers --------
 	int i=0;
 	for (; i<MAX_MESSAGES; ++i)
@@ -383,6 +387,16 @@ Bool Transport::doRecv()
 	}
 
 	return retval;
+}
+
+Bool Transport::hasSendRoom() const
+{
+	for (size_t i = 0; i < ARRAY_SIZE(m_outBuffer); ++i)
+	{
+		if (m_outBuffer[i].length <= 0)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 Bool Transport::queueSend(UnsignedInt addr, UnsignedShort port, const UnsignedByte *buf, Int len /*,

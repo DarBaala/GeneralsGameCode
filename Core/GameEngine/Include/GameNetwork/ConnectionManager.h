@@ -85,6 +85,9 @@ public:
 	Int getFileTransferProgress(Int playerID, AsciiString path);
 	Bool areAllQueuesEmpty();
 
+	Bool hasDirectLink(Int slot) const;																///< Packets of this player come straight from it, not through the packet router.
+	UnsignedInt getLastPacketTime(Int slot) const;										///< 0 when nothing came in yet.
+
 	UnsignedInt getLocalPlayerID();
 	UnicodeString getPlayerName(Int playerNum);
 	Int getNumPlayers();
@@ -215,5 +218,7 @@ private:
 	FileCommandMap s_fileCommandMap;
 	FileMaskMap s_fileRecipientMaskMap;
 	FileProgressMap s_fileProgressMap[MAX_SLOTS];
+
+	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	// -----------------------------------------------------------------------------
 };

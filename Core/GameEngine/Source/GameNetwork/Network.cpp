@@ -466,7 +466,9 @@ void Network::GetCommandsFromCommandList() {
 			TheCommandList->removeMessage(msg); // This does not destroy msg's prev and next pointers, so they should still be valid.
 			deleteInstance(msg);
 		} else {
-			if (processCommand(msg)) {
+			// TheSuperHackers @performance The client adds a frame tick on every update, but the list is emptied by the logic update
+			// only. The ticks have no use after this point, and while the network waits they would make every update slower.
+			if (processCommand(msg) || msg->getType() == GameMessage::MSG_FRAME_TICK) {
 				TheCommandList->removeMessage(msg);
 				deleteInstance(msg);
 			}

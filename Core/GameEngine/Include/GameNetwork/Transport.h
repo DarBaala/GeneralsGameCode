@@ -70,6 +70,8 @@ public:
 	Real getUnknownBytesPerSecond();
 	Real getUnknownPacketsPerSecond();
 
+	Bool hasSendRoom() const;						///< Can another packet be queued?
+
 	TransportMessage m_outBuffer[MAX_MESSAGES];
 	TransportMessage m_inBuffer[MAX_MESSAGES];
 

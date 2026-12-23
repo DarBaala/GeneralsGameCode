@@ -82,6 +82,7 @@ public:
 
 protected:
 	void doRetryMetrics();
+	time_t getRetryTime() const;
 
 	Bool m_isQuitting;
 	UnsignedInt m_quitTime;

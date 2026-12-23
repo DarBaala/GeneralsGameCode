@@ -732,11 +732,19 @@ Int DisconnectManager::untranslatedSlotPosition(Int slot, Int localSlot) {
 }
 
 void DisconnectManager::resetPlayerTimeouts(ConnectionManager *conMgr) {
-	// reset the player timeouts.
+	// TheSuperHackers @bugfix The timeout of a player started again on every frame and when the disconnect screen came up. The players
+	// left behind by a lost player often stand on different frames, and their catching up started the timeout of the lost player
+	// again, so it was removed much later or not at all. A player with a direct link is now timed from its last packet.
+	const UnsignedInt now = timeGetTime();
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
 		if (slot != -1) {
-			resetPlayerTimeout(slot);
+			const UnsignedInt lastPacketTime = conMgr->getLastPacketTime(i);
+			if (conMgr->hasDirectLink(i) && lastPacketTime != 0 && lastPacketTime <= now) {
+				m_playerTimeouts[slot] = lastPacketTime;
+			} else {
+				resetPlayerTimeout(slot);
+			}
 		}
 	}
 }

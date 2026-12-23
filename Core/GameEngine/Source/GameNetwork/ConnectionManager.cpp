@@ -262,6 +262,9 @@ ConnectionManager::ConnectionManager()
 	m_netCommandWrapperList = nullptr;
 	m_localUser = nullptr;
 	m_localUser = newInstance(User);
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		m_lastPacketTime[i] = 0;
+	}
 }
 
 /**
@@ -474,6 +477,9 @@ void ConnectionManager::doRelay() {
 			// Get the command list from the packet.
 			NetCommandList *cmdList = packet.getCommandList();
 			m_currentSenderSlot = getSlotOfAddress(m_transport->m_inBuffer[i].addr, m_transport->m_inBuffer[i].port);
+			if (m_currentSenderSlot >= 0 && m_currentSenderSlot < MAX_SLOTS) {
+				m_lastPacketTime[m_currentSenderSlot] = timeGetTime();
+			}
 
 			// Iterate through the commands in this packet and send them to the proper connections.
 			for (NetCommandRef* cmd = cmdList->getFirstMessage(); cmd; cmd = cmd->getNext()) {
@@ -1893,6 +1899,10 @@ PlayerLeaveCode ConnectionManager::disconnectPlayer(Int slot) {
 		++index;
 		m_packetRouterSlot = m_packetRouterFallback[index];
 		DEBUG_LOG(("Packet router left.  New packet router is slot %d", m_packetRouterSlot));
+		// The links to the new packet router become direct, their silence is measured from now on.
+		for (Int i = 0; i < MAX_SLOTS; ++i) {
+			m_lastPacketTime[i] = timeGetTime();
+		}
 		retval = PLAYERLEAVECODE_PACKETROUTER;
 	}
 	if (m_localSlot == slot) {
@@ -2383,6 +2393,16 @@ Int ConnectionManager::getFileTransferProgress(Int playerID, AsciiString path)
 	return 0;
 }
 
+
+Bool ConnectionManager::hasDirectLink(Int slot) const
+{
+	return m_localSlot == m_packetRouterSlot || slot == m_packetRouterSlot;
+}
+
+UnsignedInt ConnectionManager::getLastPacketTime(Int slot) const
+{
+	return (slot >= 0 && slot < MAX_SLOTS) ? m_lastPacketTime[slot] : 0;
+}
 
 void ConnectionManager::voteForPlayerDisconnect(Int slot) {
 	if (m_disconnectManager != nullptr) {
