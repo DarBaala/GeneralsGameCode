@@ -78,6 +78,9 @@ enum
 
 };
 
+/// Scales a size that was made for the 800x600 menus to the display resolution, keeping the proportions.
+extern Int GadgetScaleToDisplay( Int size );
+
 enum
 {
 	LISTBOX_TEXT	= 1,

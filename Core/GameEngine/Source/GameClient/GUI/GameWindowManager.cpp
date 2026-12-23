@@ -58,6 +58,22 @@
 GameWindowManager *TheWindowManager = nullptr;
 UnsignedInt WindowLayoutCurrentVersion = 2;
 
+//-------------------------------------------------------------------------------------------------
+/** The windows of the menus are scaled from 800x600 to the display resolution. Parts of gadgets
+	* that are created in code must grow with them, otherwise they look squashed. */
+//-------------------------------------------------------------------------------------------------
+Int GadgetScaleToDisplay( Int size )
+{
+	if( TheDisplay == nullptr )
+		return size;
+
+	const Real xScale = (Real)TheDisplay->getWidth() / 800.0f;
+	const Real yScale = (Real)TheDisplay->getHeight() / 600.0f;
+	const Real scale = xScale < yScale ? xScale : yScale;
+
+	return scale > 1.0f ? (Int)(size * scale + 0.5f) : size;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS //////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2304,7 +2320,7 @@ GameWindow *GameWindowManager::gogoGadgetSlider( GameWindow *parent,
 													 (float)(sliderData->maxVal - sliderData->minVal);
 	} else
 	{
-		sliderData->numTicks = (float)(height - GADGET_SIZE) /
+		sliderData->numTicks = (float)(height - GadgetScaleToDisplay( GADGET_SIZE )) /
 													 (float)(sliderData->maxVal - sliderData->minVal);
 	}
 
@@ -2410,8 +2426,8 @@ GameWindow *GameWindowManager::gogoGadgetComboBox( GameWindow *parent,
 	winInstData.init();
 
 	// size of button
-	buttonWidth = 21;
-	buttonHeight = 22;
+	buttonWidth = GadgetScaleToDisplay( 21 );
+	buttonHeight = GadgetScaleToDisplay( 22 );
 
 	// ----------------------------------------------------------------------
 	// Create Drop Down Button

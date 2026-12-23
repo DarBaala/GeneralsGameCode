@@ -2335,8 +2335,8 @@ void GadgetListboxCreateScrollbar( GameWindow *listbox )
 	winInstData.init();
 
 	// size of button
-	buttonWidth = 21;//GADGET_SIZE;
-	buttonHeight = 22;//GADGET_SIZE;
+	buttonWidth = GadgetScaleToDisplay( 21 );//GADGET_SIZE;
+	buttonHeight = GadgetScaleToDisplay( 22 );//GADGET_SIZE;
 
 	// ----------------------------------------------------------------------
 	// Create Top Button
