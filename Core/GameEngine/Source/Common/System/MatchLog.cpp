@@ -47,6 +47,7 @@ namespace
 	struct Line
 	{
 		char text[LINE_SIZE];
+		ULONGLONG queuedAt;
 	};
 
 	CRITICAL_SECTION s_lock;
@@ -93,6 +94,7 @@ namespace
 	volatile LONG64 s_replayBytes = 0;
 	volatile LONG s_recordWrites = 0;
 	volatile LONG s_longestDiskMs = 0;
+	volatile LONG s_longestLineWaitMs = 0;	///< longest time from queueing a line to the end of its flush
 
 	void timeText(char *dest, size_t size)
 	{
@@ -122,6 +124,7 @@ namespace
 		{
 			Line &line = s_queue[(s_head + s_count) % QUEUE_LINES];
 			strlcpy(line.text, text, sizeof(line.text));
+			line.queuedAt = GetTickCount64();
 			++s_count;
 			if (isEvent)
 				InterlockedIncrement(&s_events);
@@ -208,10 +211,13 @@ namespace
 			// the lines
 			batch.clear();
 			LONG eventsInBatch = 0;
+			ULONGLONG oldestQueued = 0;
 			EnterCriticalSection(&s_lock);
 			while (s_count > 0)
 			{
 				const Line &line = s_queue[s_head];
+				if (oldestQueued == 0)
+					oldestQueued = line.queuedAt;
 				batch.insert(batch.end(), line.text, line.text + strlen(line.text));
 				s_head = (s_head + 1) % QUEUE_LINES;
 				--s_count;
@@ -232,6 +238,10 @@ namespace
 
 			if (!batch.empty())
 				writeLines(&batch[0], (DWORD)batch.size(), eventsInBatch);
+				// from the queue to the disk: the longest wait of a line
+				const LONG waited = (LONG)(GetTickCount64() - oldestQueued);
+				if (oldestQueued != 0 && waited > s_longestLineWaitMs)
+					InterlockedExchange(&s_longestLineWaitMs, waited);
 			if (record)
 			{
 				const ULONGLONG start = GetTickCount64();
@@ -454,10 +464,10 @@ void periodic(unsigned int frame, float framesPerSecond, float longestFrameMs, c
 	const DWORD gdi = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
 	const DWORD user = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
 	periodicLine("every 10 s: private %llu MB, free RAM %llu MB, free commit %llu MB, handles %lu, GDI %lu, USER %lu, %.1f fps, longest frame %.0f ms,"
-		" disk: %ld of %ld events flushed, %lld bytes in %ld flushes, replay %lld bytes in %ld flushes, %ld records, longest disk write %ld ms%s%s",
+		" disk: %ld of %ld events flushed, %lld bytes in %ld flushes, replay %lld bytes in %ld flushes, %ld records, longest disk write %ld ms, longest wait of a line for the disk %ld ms%s%s",
 		priv, freeRam, freeCommit, (unsigned long)handles, (unsigned long)gdi, (unsigned long)user, framesPerSecond, longestFrameMs,
 		(long)s_eventsFlushed, (long)s_events, (long long)s_bytesFlushed, (long)s_flushes, (long long)s_replayBytes, (long)s_replayFlushes,
-		(long)s_recordWrites, (long)s_longestDiskMs, (network != nullptr && network[0] != '\0') ? "; " : "", network != nullptr ? network : "");
+		(long)s_recordWrites, (long)s_longestDiskMs, (long)s_longestLineWaitMs, (network != nullptr && network[0] != '\0') ? "; " : "", network != nullptr ? network : "");
 }
 
 bool isPeriodicDue()
