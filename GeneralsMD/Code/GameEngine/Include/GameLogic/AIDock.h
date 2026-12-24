@@ -176,9 +176,9 @@ public:
 	Object* findMyDrone();
 
 protected:
-	// snapshot interface STUBBED.
+	// snapshot interface STUBBED, except for the spot repair.
 	virtual void crc( Xfer *xfer ) override {};
-	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override {};
 
 private:

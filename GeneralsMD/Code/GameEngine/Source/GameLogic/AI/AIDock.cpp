@@ -572,6 +572,20 @@ AIDockProcessDockState::AIDockProcessDockState( StateMachine *machine ) : State(
 
 //----------------------------------------------------------------------------------------------
 //----------------------------------------------------------------------------------------------
+void AIDockProcessDockState::xfer( Xfer *xfer )
+{
+	XferVersion cv = 1;
+	XferVersion v = cv;
+	xfer->xferVersion( &v, cv );
+
+	// TheSuperHackers @bugfix A save game leaves out the delay of the next dock action. After a spot repair had made a docked
+	// supply truck or Chinook again on one computer only, it took its next box at once there and the match went out of step.
+	if( BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferUnsignedInt( &m_nextDockActionFrame );
+}
+
+//----------------------------------------------------------------------------------------------
+//----------------------------------------------------------------------------------------------
 void AIDockProcessDockState::setNextDockActionFrame()
 {
 	// If we have a SupplyTruck Interface, then we will ask for our specific delay time
