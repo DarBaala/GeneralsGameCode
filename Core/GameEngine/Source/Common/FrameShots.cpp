@@ -127,6 +127,7 @@ namespace
 		enum Kind { KIND_KEY, KIND_RMB, KIND_EDGE };
 		Kind kind;
 		Int key; ///< KEY_* for KIND_KEY
+		Int keyState; ///< KEY_STATE_* modifiers for KIND_KEY, such as alt+s
 		Int dirX, dirY; ///< -1, 0, 1 for KIND_EDGE; the drag vector in pixels for KIND_RMB
 		UnsignedInt from, to;
 		Bool active;
@@ -860,12 +861,25 @@ void FrameShots::setTestInput(const char *specs)
 		}
 		else
 		{
-			Int dirX = 0, dirY = 0, key = KEY_NONE;
-			if (stricmp(arg, "left") == 0) { dirX = -1; key = KEY_LEFT; }
-			else if (stricmp(arg, "right") == 0) { dirX = 1; key = KEY_RIGHT; }
-			else if (stricmp(arg, "up") == 0) { dirY = -1; key = KEY_UP; }
-			else if (stricmp(arg, "down") == 0) { dirY = 1; key = KEY_DOWN; }
+			Int dirX = 0, dirY = 0, key = KEY_NONE, keyState = 0;
+			const char *name = arg;
+			for (;;)
+			{
+				if (strnicmp(name, "alt+", 4) == 0) { keyState |= KEY_STATE_LALT; name += 4; }
+				else if (strnicmp(name, "ctrl+", 5) == 0) { keyState |= KEY_STATE_LCONTROL; name += 5; }
+				else if (strnicmp(name, "shift+", 6) == 0) { keyState |= KEY_STATE_LSHIFT; name += 6; }
+				else break;
+			}
+			if (stricmp(name, "left") == 0) { dirX = -1; key = KEY_LEFT; }
+			else if (stricmp(name, "right") == 0) { dirX = 1; key = KEY_RIGHT; }
+			else if (stricmp(name, "up") == 0) { dirY = -1; key = KEY_UP; }
+			else if (stricmp(name, "down") == 0) { dirY = 1; key = KEY_DOWN; }
+			else if (stricmp(name, "w") == 0) key = KEY_W;
+			else if (stricmp(name, "a") == 0) key = KEY_A;
+			else if (stricmp(name, "s") == 0) key = KEY_S;
+			else if (stricmp(name, "d") == 0) key = KEY_D;
 			else continue;
+			in.keyState = keyState;
 			if (stricmp(kind, "key") == 0)
 				in.kind = TestInputSpec::KIND_KEY;
 			else if (stricmp(kind, "edge") == 0)
@@ -878,6 +892,53 @@ void FrameShots::setTestInput(const char *specs)
 		}
 		s_testInputs.push_back(in);
 	}
+}
+
+namespace
+{
+	// Prints what reaches its place in the translator chain, so a headless test shows what a key turned into.
+	class InputSpyTranslator : public GameMessageTranslator
+	{
+	public:
+		explicit InputSpyTranslator(const char *label) : m_label(label), m_lastCameraFrame(~0u) {}
+		virtual GameMessageDisposition translateGameMessage(const GameMessage *msg) override
+		{
+			const GameMessage::Type t = msg->getType();
+			const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;
+			if (t == GameMessage::MSG_RAW_KEY_DOWN || t == GameMessage::MSG_RAW_KEY_UP)
+			{
+				const Bool made = msg->getArgumentCount() >= 3;
+				const Bool fromCamera = made && msg->getArgument(2)->integer == CameraKeyTranslator::CAMERA_KEY_MARKER;
+				printf("input frame %u %s: %s key 0x%02X state 0x%04X%s\n", frame, m_label,
+					t == GameMessage::MSG_RAW_KEY_DOWN ? "down" : "up", (unsigned)msg->getArgument(0)->integer,
+					(unsigned)msg->getArgument(1)->integer, fromCamera ? " (from a camera key)" : (made ? " (from Alt)" : ""));
+				fflush(stdout);
+			}
+			else if (t == GameMessage::MSG_FRAME_TICK && frame % 50 == 0 && frame != m_lastCameraFrame && TheTacticalView != nullptr)
+			{
+				m_lastCameraFrame = frame;
+				const Coord3D cam = TheTacticalView->getPosition();
+				printf("input frame %u %s: camera %.1f %.1f\n", frame, m_label, (double)cam.x, (double)cam.y);
+				fflush(stdout);
+			}
+			else if (t > GameMessage::MSG_BEGIN_META_MESSAGES && t < GameMessage::MSG_END_META_MESSAGES)
+			{
+				printf("input frame %u %s: command %s\n", frame, m_label, GameMessage::getCommandTypeAsString(t));
+				fflush(stdout);
+			}
+			return KEEP_MESSAGE;
+		}
+	private:
+		const char *m_label;
+		UnsignedInt m_lastCameraFrame;
+	};
+}
+
+GameMessageTranslator *FrameShots::createInputSpy(const char *label)
+{
+	if (s_testInputs.empty())
+		return nullptr;
+	return MSGNEW("GameClientSubsystem") InputSpyTranslator(label);
 }
 
 void FrameShots::setTestLogicFps(Int fps)
@@ -915,7 +976,7 @@ void FrameShots::injectTestInput()
 			{
 				GameMessage *msg = TheMessageStream->appendMessage(wantActive ? GameMessage::MSG_RAW_KEY_DOWN : GameMessage::MSG_RAW_KEY_UP);
 				msg->appendIntegerArgument(in.key);
-				msg->appendIntegerArgument(wantActive ? KEY_STATE_DOWN : KEY_STATE_UP);
+				msg->appendIntegerArgument((wantActive ? KEY_STATE_DOWN : KEY_STATE_UP) | in.keyState);
 			}
 			break;
 

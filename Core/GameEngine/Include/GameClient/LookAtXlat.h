@@ -42,6 +42,26 @@ enum ScreenEdgeScrollMode_ CPP_11(: ScreenEdgeScrollMode)
 };
 
 //-----------------------------------------------------------------------------
+// TheSuperHackers @feature With CameraWASD = yes in Options.ini the plain keys W, A, S and D move the camera like the
+// arrow keys, by key position, so also with other keyboard layouts. They then do nothing else; Alt with one of them
+// gives its old meaning (command map action and button hotkey). With Ctrl or Shift held they work as before.
+// Text fields get the letters first, because the window translator comes before this one.
+class CameraKeyTranslator : public GameMessageTranslator
+{
+public:
+	enum { CAMERA_KEY_MARKER = 0x57415344 }; ///< Third argument of the arrow key messages made from W, A, S and D.
+	enum { PLAIN_KEY_MARKER = 0x414C5400 }; ///< Third argument of a key message made from Alt with W, A, S or D.
+
+	CameraKeyTranslator();
+	virtual GameMessageDisposition translateGameMessage(const GameMessage *msg) override;
+
+private:
+	enum { KEY_INDEX_COUNT = 4 };
+	Bool m_cameraDown[KEY_INDEX_COUNT];	///< Pressed as a camera key, so the release moves the camera key up too.
+	Bool m_altDown[KEY_INDEX_COUNT];		///< Pressed with Alt, so the release gives the old meaning too.
+};
+
+//-----------------------------------------------------------------------------
 class LookAtTranslator : public GameMessageTranslator
 {
 public:

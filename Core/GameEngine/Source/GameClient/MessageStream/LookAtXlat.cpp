@@ -64,6 +64,100 @@ enum
 };
 
 static Bool scrollDir[4] = { false, false, false, false };
+// TheSuperHackers @feature The directions held with W, A, S and D, apart from the arrow keys, so that releasing one
+// of two keys for the same direction does not stop the camera.
+static Bool wasdDir[4] = { false, false, false, false };
+
+static Bool isScrollDirHeld(Int dir)
+{
+	return scrollDir[dir] || wasdDir[dir];
+}
+
+//-----------------------------------------------------------------------------
+CameraKeyTranslator::CameraKeyTranslator()
+{
+	for (Int i = 0; i < KEY_INDEX_COUNT; ++i)
+	{
+		m_cameraDown[i] = FALSE;
+		m_altDown[i] = FALSE;
+	}
+}
+
+//-----------------------------------------------------------------------------
+GameMessageDisposition CameraKeyTranslator::translateGameMessage(const GameMessage *msg)
+{
+	const GameMessage::Type t = msg->getType();
+	if (t != GameMessage::MSG_RAW_KEY_DOWN && t != GameMessage::MSG_RAW_KEY_UP)
+		return KEEP_MESSAGE;
+
+	// The messages made here come by again, right after the one they were made from.
+	if (msg->getArgumentCount() >= 3)
+		return KEEP_MESSAGE;
+
+	const Int key = msg->getArgument(0)->integer;
+	Int index;
+	Int arrowKey;
+	switch (key)
+	{
+		case KEY_W: index = 0; arrowKey = KEY_UP; break;
+		case KEY_A: index = 1; arrowKey = KEY_LEFT; break;
+		case KEY_S: index = 2; arrowKey = KEY_DOWN; break;
+		case KEY_D: index = 3; arrowKey = KEY_RIGHT; break;
+		default: return KEEP_MESSAGE;
+	}
+
+	const Int state = msg->getArgument(1)->integer;
+	const Bool isDown = (t == GameMessage::MSG_RAW_KEY_DOWN);
+	const Bool optionOn = TheGlobalData != nullptr && TheGlobalData->m_cameraWASD
+		&& !(TheShell != nullptr && TheShell->isShellActive());
+
+	if (isDown)
+	{
+		if (!optionOn)
+			return KEEP_MESSAGE;
+		if ((state & (KEY_STATE_CONTROL | KEY_STATE_SHIFT | KEY_STATE_ALT)) == 0)
+		{
+			m_cameraDown[index] = TRUE;
+			GameMessage *arrow = TheMessageStream->insertMessage(GameMessage::MSG_RAW_KEY_DOWN, const_cast<GameMessage *>(msg));
+			arrow->appendIntegerArgument(arrowKey);
+			arrow->appendIntegerArgument(state);
+			arrow->appendIntegerArgument(CAMERA_KEY_MARKER);
+			return DESTROY_MESSAGE;
+		}
+		if ((state & (KEY_STATE_CONTROL | KEY_STATE_SHIFT)) == 0)
+		{
+			// Alt alone: the key with its old meaning, as if pressed without Alt.
+			m_altDown[index] = TRUE;
+			GameMessage *plain = TheMessageStream->insertMessage(GameMessage::MSG_RAW_KEY_DOWN, const_cast<GameMessage *>(msg));
+			plain->appendIntegerArgument(key);
+			plain->appendIntegerArgument(state & ~KEY_STATE_ALT);
+			plain->appendIntegerArgument(PLAIN_KEY_MARKER);
+			return DESTROY_MESSAGE;
+		}
+		return KEEP_MESSAGE;
+	}
+
+	// The release follows how the key was pressed, whatever modifiers are held now and also when the option changed.
+	if (m_cameraDown[index])
+	{
+		m_cameraDown[index] = FALSE;
+		GameMessage *arrow = TheMessageStream->insertMessage(GameMessage::MSG_RAW_KEY_UP, const_cast<GameMessage *>(msg));
+		arrow->appendIntegerArgument(arrowKey);
+		arrow->appendIntegerArgument(state);
+		arrow->appendIntegerArgument(CAMERA_KEY_MARKER);
+		return DESTROY_MESSAGE;
+	}
+	if (m_altDown[index])
+	{
+		m_altDown[index] = FALSE;
+		GameMessage *plain = TheMessageStream->insertMessage(GameMessage::MSG_RAW_KEY_UP, const_cast<GameMessage *>(msg));
+		plain->appendIntegerArgument(key);
+		plain->appendIntegerArgument(state & ~KEY_STATE_ALT);
+		plain->appendIntegerArgument(PLAIN_KEY_MARKER);
+		return DESTROY_MESSAGE;
+	}
+	return KEEP_MESSAGE;
+}
 
 // TheSuperHackers @tweak Introduces the SCROLL_MULTIPLIER for all scrolling to
 //
@@ -219,19 +313,23 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			if (TheShell && TheShell->isShellActive())
 				break;
 
+			Bool *dirs = scrollDir;
+			if (msg->getArgumentCount() >= 3 && msg->getArgument(2)->integer == CameraKeyTranslator::CAMERA_KEY_MARKER)
+				dirs = wasdDir;
+
 			switch (key)
 			{
 			case KEY_UP:
-				scrollDir[DIR_UP] = isPressed;
+				dirs[DIR_UP] = isPressed;
 				break;
 			case KEY_DOWN:
-				scrollDir[DIR_DOWN] = isPressed;
+				dirs[DIR_DOWN] = isPressed;
 				break;
 			case KEY_LEFT:
-				scrollDir[DIR_LEFT] = isPressed;
+				dirs[DIR_LEFT] = isPressed;
 				break;
 			case KEY_RIGHT:
-				scrollDir[DIR_RIGHT] = isPressed;
+				dirs[DIR_RIGHT] = isPressed;
 				break;
 			}
 
@@ -242,7 +340,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			Int numDirs = 0;
 			for (Int i=0; i<4; ++i)
 			{
-				if (scrollDir[i])
+				if (isScrollDirHeld(i))
 					numDirs++;
 			}
 
@@ -443,6 +541,20 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		{
 			Coord2D offset = {0, 0};
 
+			// TheSuperHackers @bugfix A camera key held while the game lost the focus sends no release, so the camera
+			// scrolled on until the key was pressed again. Keys held now count only while the game is active.
+			// Headless copies never become active.
+			if (TheGameEngine != nullptr && !TheGameEngine->isActive() && !TheGlobalData->m_headless)
+			{
+				for (Int i = 0; i < 4; ++i)
+				{
+					scrollDir[i] = false;
+					wasdDir[i] = false;
+				}
+				if (m_isScrolling && m_scrollType == SCROLL_KEY)
+					stopScrolling();
+			}
+
 			if (m_isScrolling && !TheInGameUI->isScrolling())
 			{
 				// If we've been forced to stop scrolling (script action?)
@@ -489,19 +601,19 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 					break;
 				case SCROLL_KEY:
 					{
-						if (scrollDir[DIR_UP])
+						if (isScrollDirHeld(DIR_UP))
 						{
 							offset.y -= TheGlobalData->m_verticalScrollSpeedFactor * fpsRatio * SCROLL_AMT * TheGlobalData->m_keyboardScrollFactor;
 						}
-						if (scrollDir[DIR_DOWN])
+						if (isScrollDirHeld(DIR_DOWN))
 						{
 							offset.y += TheGlobalData->m_verticalScrollSpeedFactor * fpsRatio * SCROLL_AMT * TheGlobalData->m_keyboardScrollFactor;
 						}
-						if (scrollDir[DIR_LEFT])
+						if (isScrollDirHeld(DIR_LEFT))
 						{
 							offset.x -= TheGlobalData->m_horizontalScrollSpeedFactor * fpsRatio * SCROLL_AMT * TheGlobalData->m_keyboardScrollFactor;
 						}
-						if (scrollDir[DIR_RIGHT])
+						if (isScrollDirHeld(DIR_RIGHT))
 						{
 							offset.x += TheGlobalData->m_horizontalScrollSpeedFactor * fpsRatio * SCROLL_AMT * TheGlobalData->m_keyboardScrollFactor;
 						}

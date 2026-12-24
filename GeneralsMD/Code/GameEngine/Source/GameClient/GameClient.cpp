@@ -286,7 +286,13 @@ void GameClient::init()
 
 		// since we only allocate one of each, don't bother pooling 'em
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") WindowTranslator,     10 );
+		// TheSuperHackers @feature After the windows, so text fields get the letters, and before the command map and hotkeys.
+		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") CameraKeyTranslator,	15 );
+		if (GameMessageTranslator *spy = FrameShots::createInputSpy("after camera keys"))
+			m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( spy, 16 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") MetaEventTranslator,	20 );
+		if (GameMessageTranslator *spy = FrameShots::createInputSpy("after command map"))
+			m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( spy, 21 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") HotKeyTranslator,	25 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") PlaceEventTranslator,	30 );
 		m_translators[ m_numTranslators++ ] = TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") GUICommandTranslator, 40 );

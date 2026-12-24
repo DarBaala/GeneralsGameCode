@@ -638,6 +638,7 @@ GlobalData::GlobalData()
 	m_dumpAssetUsage = FALSE;
 	m_framesPerSecondLimit = 0;
 	m_renderFpsLimit = -1;
+	m_cameraWASD = FALSE;
 	m_chipSetType = 0;
 	m_headless = FALSE;
 	m_windowed = 0;
@@ -1259,6 +1260,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional RenderFpsLimit key of Options.ini. -fps on the command line clears it later.
 	TheWritableGlobalData->m_renderFpsLimit = optionPref.getRenderFpsLimit();
+
+	// TheSuperHackers @feature Optional CameraWASD key of Options.ini.
+	TheWritableGlobalData->m_cameraWASD = optionPref.getCameraWASD();
 
 	Int xres,yres;
 	optionPref.getResolution(&xres, &yres);

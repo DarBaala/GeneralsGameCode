@@ -122,6 +122,8 @@ public:
 	Bool getFPSLimitEnabled();
 	/// TheSuperHackers @feature Optional key RenderFpsLimit: -1 if absent or not a number, 0 for no limit, else the limit clamped to 30..1000.
 	Int getRenderFpsLimit();
+	/// TheSuperHackers @feature Optional key CameraWASD: yes to move the camera with W, A, S and D. No if absent.
+	Bool getCameraWASD() const;
 	/// TheSuperHackers @feature Optional key SnowStyle: Classic or Large, SNOW_STYLE_DEFAULT if absent or unknown.
 	SnowStyle getSnowStyle() const;
 	Bool getBuildingOcclusionEnabled();

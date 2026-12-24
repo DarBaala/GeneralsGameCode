@@ -98,6 +98,9 @@ GameMessageDisposition HotKeyTranslator::translateGameMessage(const GameMessage 
 		}
 		if(newModState != 0)
 			return disp;
+		// TheSuperHackers @fix Headless copies have no keyboard; test input reaches this translator there too.
+		if (TheKeyboard == nullptr)
+			return disp;
 		WideChar key = TheKeyboard->getPrintableKey((KeyDefType)msg->getArgument(0)->integer, 0);
 		UnicodeString uKey;
 		uKey.concat(key);

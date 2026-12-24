@@ -691,6 +691,15 @@ Int OptionPreferences::getRenderFpsLimit()
 	return RenderFpsPreset::parseUserLimit(it->second.str());
 }
 
+Bool OptionPreferences::getCameraWASD() const
+{
+	OptionPreferences::const_iterator it = find("CameraWASD");
+	if (it == end())
+		return FALSE;
+
+	return stricmp(it->second.str(), "yes") == 0 || stricmp(it->second.str(), "true") == 0 || strcmp(it->second.str(), "1") == 0;
+}
+
 SnowStyle OptionPreferences::getSnowStyle() const
 {
 	OptionPreferences::const_iterator it = find("SnowStyle");

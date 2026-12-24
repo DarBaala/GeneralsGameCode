@@ -43,6 +43,8 @@ public:
 	/// Test input: -testInput "<kind>:<arg>@<from>-<to>[;...]" injects the raw messages a device would create while the logic frame
 	/// is in [from,to). Kinds: key:left|right|up|down, rmb:<dx>,<dy> (right button drag from the screen center), edge:left|right|up|down.
 	static void setTestInput(const char *specs);
+	/// Test input: a translator that prints the raw key messages and the command map messages it sees, or nullptr without -testInput.
+	static class GameMessageTranslator *createInputSpy(const char *label);
 	static void setTestLogicFps(Int fps); ///< -testLogicFps: forces the logic time scale fps while a game runs (1000000 = as fast as possible). Test only.
 	static Bool isUnlimitedSpeedTest(); ///< -testLogicFps asks for more than a match can ever need: network matches don't wait for the clock then.
 	static void injectTestInput(); ///< Call once per client update after the device messages were appended to the stream.
