@@ -876,6 +876,7 @@ GlobalData::GlobalData()
 	m_preloadAssets = FALSE;
 	m_warmFileCache = FALSE;
 	m_warmFileCacheCommandLine = -1;
+	m_preloadAssetsCommandLine = -1;
 	m_preloadEverything = FALSE;
 	m_preloadReport = FALSE;
 
@@ -1266,9 +1267,13 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	// TheSuperHackers @feature Optional CameraWASD key of Options.ini.
 	TheWritableGlobalData->m_cameraWASD = optionPref.getCameraWASD();
 
-	// TheSuperHackers @feature Optional WarmFileCache key of Options.ini; the command line wins. Off when absent.
+	// TheSuperHackers @feature Optional WarmFileCache and PreloadAssets keys of Options.ini; the command line wins. Both are off
+	// when absent. Preloading only loads models and textures for drawing, so players with it on and off stay in sync.
 	const Int warmFileCache = TheGlobalData->m_warmFileCacheCommandLine >= 0 ? TheGlobalData->m_warmFileCacheCommandLine : optionPref.getOptionalYesNo("WarmFileCache");
 	TheWritableGlobalData->m_warmFileCache = warmFileCache == 1;
+	const Int preloadAssets = TheGlobalData->m_preloadAssetsCommandLine >= 0 ? TheGlobalData->m_preloadAssetsCommandLine : optionPref.getOptionalYesNo("PreloadAssets");
+	if (preloadAssets >= 0)
+		TheWritableGlobalData->m_preloadAssets = preloadAssets == 1;
 
 	Int xres,yres;
 	optionPref.getResolution(&xres, &yres);

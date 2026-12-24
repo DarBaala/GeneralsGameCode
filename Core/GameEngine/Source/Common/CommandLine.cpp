@@ -452,6 +452,17 @@ Int parseWarmFileCache(char *args[], int num)
 	return 2;
 }
 
+// TheSuperHackers @feature -preloadAssets 0|1: load the models and textures of the map's factions on the loading screen. Wins over Options.ini.
+Int parsePreloadAssets(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_preloadAssetsCommandLine = atoi(args[1]) != 0 ? 1 : 0;
+		TheWritableGlobalData->m_preloadAssets = TheWritableGlobalData->m_preloadAssetsCommandLine == 1;
+	}
+	return 2;
+}
+
 // Test only: made-up menu clicks for freeze measurements, see FrameProfile::setTest. Turns -perfLog on.
 Int parseHitchTest(char *args[], int num)
 {
@@ -1876,6 +1887,7 @@ static CommandLineParam paramsForStartup[] =
 static CommandLineParam paramsForEngineInit[] =
 {
 	{ "-warmFileCache", parseWarmFileCache },
+	{ "-preloadAssets", parsePreloadAssets },
 	{ "-nologo", parseNoLogo }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-noshellmap", parseNoShellMap },
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.

@@ -1125,7 +1125,10 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	// first, for every drawable in the map load the assets for all states we care about
 	Drawable *draw;
 	for( draw = firstDrawable(); draw; draw = draw->getNextDrawable() )
+	{
 		draw->preloadAssets( timeOfDay );
+		TheGameLogic->keepLoadScreenAlive();
+	}
 
 	//
 	// now create a temporary drawable for each of the faction things we can create, preload
@@ -1155,6 +1158,9 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 
 		}
 
+		// TheSuperHackers @feature A long preload keeps the loading screen and the other players informed.
+		TheGameLogic->keepLoadScreenAlive();
+
 	}
 	GlobalMemoryStatus(&after);
 
@@ -1183,6 +1189,7 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 	for (; i<debrisModelNamesGlobalHack.size(); ++i)
 	{
 		TheDisplay->preloadModelAssets(debrisModelNamesGlobalHack[i]);
+		TheGameLogic->keepLoadScreenAlive();
 	}
 	GlobalMemoryStatus(&after);
 	debrisModelNamesGlobalHack.clear();
@@ -1195,6 +1202,7 @@ void GameClient::preloadAssets( TimeOfDay timeOfDay )
 		before.dwAvailVirtual, after.dwAvailVirtual, before.dwAvailVirtual - after.dwAvailVirtual));
 
 	TheControlBar->preloadAssets( timeOfDay );
+	TheGameLogic->keepLoadScreenAlive();
 
 	GlobalMemoryStatus(&before);
 	TheParticleSystemManager->preloadAssets( timeOfDay );

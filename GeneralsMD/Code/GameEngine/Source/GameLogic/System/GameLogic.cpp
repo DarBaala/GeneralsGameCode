@@ -1097,6 +1097,17 @@ void GameLogic::updateLoadProgress( Int progress )
 }
 
 // ------------------------------------------------------------------------------------------------
+void GameLogic::keepLoadScreenAlive()
+{
+	static DWORD lastTime = 0;
+	const DWORD now = timeGetTime();
+	if (now - lastTime < 250)
+		return;
+	lastTime = now;
+	updateLoadProgress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Delete the load screen */
 // ------------------------------------------------------------------------------------------------
 void GameLogic::deleteLoadScreen()
@@ -2080,8 +2091,11 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	// will build and various damage states for all the structures on the map so that we
 	// don't have big pauses when building those objects or switching to those states
 	//
-	if( TheGlobalData->m_preloadAssets )
+	// TheSuperHackers @feature Options.ini PreloadAssets / -preloadAssets turns this on in release builds. It only loads models
+	// and textures for drawing: no logic random number, no object, no logic state, so players with it on and off stay in sync.
+	if( TheGlobalData->m_preloadAssets && !TheGlobalData->m_headless )
 	{
+		const __int64 preloadStart = FrameProfile::ticks();
 		if (TheGlobalData->m_preloadEverything)
 		{
 			for (Int td = TIME_OF_DAY_FIRST; td < TIME_OF_DAY_COUNT; ++td)
@@ -2090,6 +2104,14 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		else
 		{
 			TheGameClient->preloadAssets( TheGlobalData->m_timeOfDay );
+		}
+		if (FrameProfile::isEnabled())
+		{
+			LARGE_INTEGER freq;
+			QueryPerformanceFrequency(&freq);
+			char text[64];
+			snprintf(text, sizeof(text), "preload ms=%.0f", (FrameProfile::ticks() - preloadStart) * 1000.0 / freq.QuadPart);
+			FrameProfile::note(text);
 		}
 	}
 
