@@ -64,6 +64,7 @@ Int FrameShots::s_lanTestSlot = -1;
 Int FrameShots::s_lanTestPlayers = 0;
 Int FrameShots::s_lanTestNet = 0;
 Int FrameShots::s_lanTestObserver = -1;
+Bool FrameShots::s_lanTestAI = FALSE;
 
 namespace
 {
@@ -81,6 +82,9 @@ namespace
 	Bool s_soakEnding = FALSE;
 	Bool s_soakInMatch = FALSE;
 	Bool s_soakRestartPending = FALSE;
+	Int s_soakObjectsStart = 0; ///< -soak: objects at frame 1.
+	Int s_soakObjectsMax = 0; ///< -soak: most objects so far, counted every 30 frames.
+	Int64 s_soakExitTicks = 0; ///< -soak with -lanTest: when the copy quits after the end, so the others reach the end too.
 	Int s_soakWait = 0;
 	Int64 s_soakLastTicks = 0;
 	double s_soakMaxMs = 0.0;
@@ -555,7 +559,8 @@ void FrameShots::runSpotTest(UnsignedInt frame)
 void FrameShots::giveLanTestOrders()
 {
 	const UnsignedInt frame = TheGameLogic->getFrame();
-	if (frame < 60 || (frame >= s_lastOrderFrame && frame < s_lastOrderFrame + 7))
+	const UnsignedInt pause = s_lanTestAI ? 150 : 7; // fewer orders when the computer plays the slot, so that it can play
+	if (frame < 60 || (frame >= s_lastOrderFrame && frame < s_lastOrderFrame + pause))
 		return;
 	s_lastOrderFrame = frame;
 
@@ -618,11 +623,19 @@ static double getPrivateMegabytes()
 	return counters.PrivateUsage / (1024.0 * 1024.0);
 }
 
-static void printSoakLine(const char *what, UnsignedInt frame)
+static Int countObjects()
 {
 	Int objects = 0;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
 		++objects;
+	return objects;
+}
+
+static void printSoakLine(const char *what, UnsignedInt frame)
+{
+	const Int objects = countObjects();
+	if (objects > s_soakObjectsMax)
+		s_soakObjectsMax = objects;
 	Int alive = 0;
 	AsciiString players;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -639,8 +652,8 @@ static void printSoakLine(const char *what, UnsignedInt frame)
 		players.concat(side);
 		players.concat(defeated ? "- " : " ");
 	}
-	printf("Soak match %d %s at frame %u: slowest frame %.1f ms at %u, objects %d, players alive %d (%s), memory %.0f MB\n",
-		s_soakMatch, what, frame, s_soakMaxMs, s_soakMaxFrame, objects, alive, players.str(), getPrivateMegabytes());
+	printf("Soak match %d %s at frame %u: slowest frame %.1f ms at %u, objects %d (start %d, most %d), players alive %d (%s), memory %.0f MB\n",
+		s_soakMatch, what, frame, s_soakMaxMs, s_soakMaxFrame, objects, s_soakObjectsStart, s_soakObjectsMax, alive, players.str(), getPrivateMegabytes());
 	fflush(stdout);
 }
 
@@ -658,6 +671,8 @@ static void updateSoak(UnsignedInt frame)
 		s_soakInMatch = TRUE;
 		s_soakMaxMs = 0.0;
 		s_soakMaxFrame = 0;
+		s_soakObjectsStart = countObjects();
+		s_soakObjectsMax = s_soakObjectsStart;
 		printSoakLine("starts", frame);
 	}
 	else if (s_soakLastTicks != 0)
@@ -675,6 +690,12 @@ static void updateSoak(UnsignedInt frame)
 
 	if (s_soakEnding)
 		return;
+	if (frame % 30 == 0)
+	{
+		const Int objects = countObjects();
+		if (objects > s_soakObjectsMax)
+			s_soakObjectsMax = objects;
+	}
 	if (frame % 1800 == 0)
 		printSoakLine("runs", frame);
 	const UnsignedInt endFrame = TheVictoryConditions != nullptr ? TheVictoryConditions->getEndFrame() : 0;
@@ -688,6 +709,13 @@ static void updateSoak(UnsignedInt frame)
 			TheGameLogic->exitGame();
 			s_soakRestartPending = TRUE;
 			s_soakWait = 0;
+		}
+		else if (FrameShots::getLanTestSlot() >= 0)
+		{
+			// The other copies may be a frame or two behind and need the orders of this copy to reach the end as well.
+			LARGE_INTEGER frequency;
+			QueryPerformanceFrequency(&frequency);
+			s_soakExitTicks = now + 10 * frequency.QuadPart;
 		}
 		else
 		{
@@ -1037,6 +1065,12 @@ void FrameShots::onClientUpdated()
 				s_exitRequested = TRUE;
 			}
 		}
+	}
+
+	if (s_soakExitTicks != 0 && queryTicks() >= s_soakExitTicks)
+	{
+		s_soakExitTicks = 0;
+		s_exitRequested = TRUE;
 	}
 
 	// -soak: the next match, once the last one is cleared away and the menu had a moment.

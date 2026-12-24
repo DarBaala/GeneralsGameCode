@@ -506,8 +506,11 @@ static void startCommandLineLanTest()
 
 	AsciiString mapName = TheGlobalData->m_initialFile;
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapName) : nullptr;
-	if (game == nullptr || md == nullptr)
+	if (game == nullptr || md == nullptr || players > md->m_numPlayers)
 	{
+		// Without a start position for every copy the copies past the last one would wait for ever.
+		printf("The network test could not be started: %d copies, the map has %d start positions.\n", players, md ? md->m_numPlayers : 0);
+		fflush(stdout);
 		FrameShots::failStartup("The network test could not be started.", 7);
 		return;
 	}

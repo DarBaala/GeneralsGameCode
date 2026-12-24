@@ -55,6 +55,9 @@ public:
 	static Int getLanTestPlayers() { return s_lanTestPlayers; }
 	static Int getLanTestNet() { return s_lanTestNet; }
 	static Int getLanTestObserver() { return s_lanTestObserver; } ///< The slot that watches, -1 without one.
+	/// -lanTestAI: with -lanTest the computer plays the slots of the copies too, on every copy alike, so that the match is a real fight.
+	static void setLanTestAI() { s_lanTestAI = TRUE; }
+	static Bool isLanTestAI() { return s_lanTestAI; }
 
 	/// -desyncFrames <list>: damages the match of this copy only at the listed logic frames, so that a mismatch follows.
 	static void setDesyncFrames(const char *commaSeparatedFrames);
@@ -126,4 +129,5 @@ private:
 	static Int s_lanTestPlayers;
 	static Int s_lanTestNet;
 	static Int s_lanTestObserver;
+	static Bool s_lanTestAI;
 };

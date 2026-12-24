@@ -1208,6 +1208,12 @@ Int parseSpotSetup(char *args[], int num)
 	return 1;
 }
 
+Int parseLanTestAI(char *args[], int num)
+{
+	FrameShots::setLanTestAI();
+	return 1;
+}
+
 Int parseSoak(char *args[], int num)
 {
 	if (num > 1)
@@ -1839,6 +1845,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-saveFrames", parseSaveFrames },
 	{ "-reloadFrame", parseReloadFrame },
 	{ "-lanTest", parseLanTest },
+	{ "-lanTestAI", parseLanTestAI },
 	{ "-desyncFrames", parseDesyncFrames },
 	{ "-lanLoss", parseLanLoss },
 	{ "-spotTestStop", parseSpotTestStop },

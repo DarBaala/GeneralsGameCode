@@ -1414,7 +1414,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			AsciiString playerName;
 			playerName.format("player%d", i);
 			d.setAsciiString(TheKey_playerName, playerName);
-			d.setBool(TheKey_playerIsHuman, slot->isHuman());
+			// -lanTestAI: the computer plays the slots of the test copies as well.
+			d.setBool(TheKey_playerIsHuman, slot->isHuman() && !FrameShots::isLanTestAI());
 			d.setUnicodeString(TheKey_playerDisplayName, slot->getName());
 			const PlayerTemplate* pt;
 			if (slot->getPlayerTemplate() >= 0)
