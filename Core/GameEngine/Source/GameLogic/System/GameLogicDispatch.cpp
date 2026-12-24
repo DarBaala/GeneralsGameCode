@@ -36,6 +36,9 @@
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
+#if RTS_TEST_SYNC_CHECK
+#include "GameNetwork/GameInfo.h"
+#endif
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingFactory.h"
 #include "Common/Player.h"
@@ -2422,6 +2425,13 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 	{
 		if (msgPlayer->getPlayerType() != PLAYER_HUMAN)
 		{
+#if RTS_TEST_SYNC_CHECK
+			// TheSuperHackers @test -lanTestAI: the computer plays the slots of the test copies, but the checksums of
+			// these slots are still compared, so that long matches between computer players prove that they stay in sync.
+			const Int testSlot = ThePlayerList->getSlotIndex(msgPlayer->getPlayerIndex());
+			const GameSlot *slot = (FrameShots::isLanTestAI() && TheGameInfo != nullptr && testSlot >= 0) ? TheGameInfo->getConstSlot(testSlot) : nullptr;
+			if (slot == nullptr || !slot->isHuman())
+#endif
 			return false;
 		}
 

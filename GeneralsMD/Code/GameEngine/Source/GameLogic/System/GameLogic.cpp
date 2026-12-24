@@ -2714,6 +2714,35 @@ void GameLogic::processCommandList( CommandList *list )
 			}
 		}
 
+#if RTS_TEST_SYNC_CHECK
+		// TheSuperHackers @test Prints the result of the sync check in headless test matches: every mismatch, and a line every 1800 frames.
+		if (TheGlobalData->m_headless)
+		{
+			static UnsignedInt s_checks = 0;
+			static UnsignedInt s_mismatches = 0;
+			static UnsignedInt s_lastBlock = 0xFFFFFFFF;
+			++s_checks;
+			if (sawCRCMismatch)
+			{
+				++s_mismatches;
+				printf("Sync check: checksums DIFFER at frame %u (%u players connected):", m_frame, (unsigned)numPlayers);
+				for (CachedCRCMap::const_iterator it = m_cachedCRCs.begin(); it != m_cachedCRCs.end(); ++it)
+				{
+					const Int slotIndex = ThePlayerList->getSlotIndex(it->first);
+					printf(" slot %d %8.8X", slotIndex, it->second);
+				}
+				printf("\n");
+				fflush(stdout);
+			}
+			else if (m_frame / 1800 != s_lastBlock)
+			{
+				s_lastBlock = m_frame / 1800;
+				printf("Sync check at frame %u: %u checksums agree (%u players connected), %u checks, %u mismatches so far\n",
+					m_frame, (unsigned)m_cachedCRCs.size(), (unsigned)numPlayers, s_checks, s_mismatches);
+				fflush(stdout);
+			}
+		}
+#endif
 		if (sawCRCMismatch)
 		{
 #ifdef DEBUG_LOGGING
