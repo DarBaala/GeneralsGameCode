@@ -33,6 +33,7 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
 #include "Common/CRCDebug.h"
+#include "Common/FrameProfile.h"
 #include "Common/FramePacer.h"
 #include "Common/FrameShots.h"
 #include "Common/GameAudio.h"
@@ -1134,6 +1135,7 @@ void GameLogic::setGameMode( GameMode mode )
 // ------------------------------------------------------------------------------------------------
 void GameLogic::startNewGame( Bool loadingSaveGame )
 {
+	FrameProfile::loadBegin();
 	try
 	{
 		tryStartNewGame(loadingSaveGame);
@@ -1145,6 +1147,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 			TheGameEngine->setQuitting(TRUE);
 		}
 	}
+	FrameProfile::loadEnd(m_gameMode == GAME_SHELL);
 }
 
 void GameLogic::tryStartNewGame( Bool loadingSaveGame )
@@ -2232,6 +2235,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 	}
 
 	updateLoadProgress(LOAD_PROGRESS_END);
+	FrameProfile::loadOwnDone();
 
 	// During a resync the network waits for the other players after the whole save is loaded.
 	if(isInMultiplayerGame() && TheNetwork && !TheNetwork->isResyncing())

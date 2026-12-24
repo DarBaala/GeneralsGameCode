@@ -121,6 +121,17 @@ public:
 	static bool isOutputMuted() { return s_muteOutput; }
 	static void noteMutedOutput(float peak, unsigned frames); ///< audio thread
 
+	/// A "# note" line in hitch_sum.csv; any thread.
+	static void note(const char *text);
+	/// Loading of a map (startNewGame): begin, own part done (before waiting for the others), end.
+	static void loadBegin();
+	static void loadOwnDone();
+	static void loadEnd(bool shell);
+	/// A replay checksum compared with the recorded one (local player); counted and hashed for the end line.
+	static void noteReplayCRC(unsigned ours, unsigned recorded, unsigned frame);
+	/// Set by the display: video memory in use and the budget of this process, in bytes.
+	static void setVideoMemoryQuery(void (*query)(unsigned long long &usage, unsigned long long &budget));
+
 	static __int64 ticks();
 	/// Adds the time from start (ticks()) to now to a stage; what Scope does.
 	static void add(Stage stage, __int64 start);

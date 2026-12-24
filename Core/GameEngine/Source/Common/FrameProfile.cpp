@@ -12,6 +12,7 @@
 #include "GameClient/Shell.h"
 #include "GameClient/WindowLayout.h"
 #include "GameLogic/GameLogic.h"
+#include <psapi.h>
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
@@ -75,6 +76,44 @@ namespace
 	// -muteOutput: what the mix held before it was replaced by silence (written by the audio thread)
 	std::atomic<unsigned> s_mutedPeakMilli(0);
 	std::atomic<unsigned long long> s_mutedFrames(0);
+
+	// memory, loading and replay checksums
+	void (*s_videoMemoryQuery)(unsigned long long &usage, unsigned long long &budget) = nullptr;
+	unsigned long long s_peakVideoMemory = 0;
+	__int64 s_loadStart = 0;
+	double s_loadOwnMs = 0.0;
+	unsigned s_crcChecks = 0;
+	unsigned s_crcMismatches = 0;
+	unsigned s_crcHash = 2166136261u;
+
+	struct MemoryNow
+	{
+		unsigned privateMb, workingSetMb, peakPrivateMb, peakWorkingSetMb, videoMb, videoBudgetMb;
+	};
+
+	MemoryNow memoryNow()
+	{
+		MemoryNow m = {};
+		PROCESS_MEMORY_COUNTERS_EX pmc = {};
+		pmc.cb = sizeof(pmc);
+		if (K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&pmc, sizeof(pmc)))
+		{
+			m.privateMb = (unsigned)(pmc.PrivateUsage >> 20);
+			m.workingSetMb = (unsigned)(pmc.WorkingSetSize >> 20);
+			m.peakPrivateMb = (unsigned)(pmc.PeakPagefileUsage >> 20);
+			m.peakWorkingSetMb = (unsigned)(pmc.PeakWorkingSetSize >> 20);
+		}
+		if (s_videoMemoryQuery != nullptr)
+		{
+			unsigned long long usage = 0, budget = 0;
+			s_videoMemoryQuery(usage, budget);
+			if (usage > s_peakVideoMemory)
+				s_peakVideoMemory = usage;
+			m.videoMb = (unsigned)(usage >> 20);
+			m.videoBudgetMb = (unsigned)(budget >> 20);
+		}
+		return m;
+	}
 
 	// summary
 	std::vector<float> s_sumFrames;
@@ -512,7 +551,76 @@ void FrameProfile::addEvent(Event event, const char *name, __int64 start, unsign
 
 void FrameProfile::shutdown()
 {
+	if (s_enabled)
+	{
+		const MemoryNow mem = memoryNow();
+		char text[320];
+		snprintf(text, sizeof(text), "end peak_private_mb=%u peak_working_set_mb=%u peak_vram_mb=%u vram_budget_mb=%u replay_crc_checks=%u replay_crc_mismatches=%u replay_crc_hash=%08X",
+			mem.peakPrivateMb, mem.peakWorkingSetMb, (unsigned)(s_peakVideoMemory >> 20), mem.videoBudgetMb, s_crcChecks, s_crcMismatches, s_crcHash);
+		note(text);
+	}
 	stopWriter();
+}
+
+void FrameProfile::note(const char *text)
+{
+	if (!s_enabled)
+		return;
+	char timeNow[32];
+	timeText(timeNow, sizeof(timeNow));
+	std::string line = std::string("# note ") + timeNow + " qpc=" + std::to_string((long long)ticks()) + " " + (text != nullptr ? text : "") + "\n";
+	queueLine(true, line);
+}
+
+void FrameProfile::loadBegin()
+{
+	if (!s_enabled)
+		return;
+	s_loadStart = ticks();
+	s_loadOwnMs = 0.0;
+}
+
+void FrameProfile::loadOwnDone()
+{
+	if (!s_enabled || s_loadStart == 0)
+		return;
+	LARGE_INTEGER freq;
+	QueryPerformanceFrequency(&freq);
+	s_loadOwnMs = (ticks() - s_loadStart) * 1000.0 / freq.QuadPart;
+}
+
+void FrameProfile::loadEnd(bool shell)
+{
+	if (!s_enabled || s_loadStart == 0)
+		return;
+	LARGE_INTEGER freq;
+	QueryPerformanceFrequency(&freq);
+	const double ms = (ticks() - s_loadStart) * 1000.0 / freq.QuadPart;
+	s_loadStart = 0;
+	const MemoryNow mem = memoryNow();
+	char text[256];
+	snprintf(text, sizeof(text), "load %s ms=%.0f own_ms=%.0f private_mb=%u working_set_mb=%u vram_mb=%u",
+		shell ? "shell" : "match", ms, s_loadOwnMs, mem.privateMb, mem.workingSetMb, mem.videoMb);
+	note(text);
+}
+
+void FrameProfile::noteReplayCRC(unsigned ours, unsigned recorded, unsigned frame)
+{
+	if (!s_enabled)
+		return;
+	++s_crcChecks;
+	s_crcHash = (s_crcHash ^ ours) * 16777619u;
+	if (ours != recorded && s_crcMismatches++ == 0)
+	{
+		char text[128];
+		snprintf(text, sizeof(text), "replay CRC mismatch frame=%u ours=%08X recorded=%08X", frame, ours, recorded);
+		note(text);
+	}
+}
+
+void FrameProfile::setVideoMemoryQuery(void (*query)(unsigned long long &usage, unsigned long long &budget))
+{
+	s_videoMemoryQuery = query;
 }
 
 void FrameProfile::noteMutedOutput(float peak, unsigned frames)
@@ -580,7 +688,7 @@ void FrameProfile::onFrame()
 			s_lineStart = frame;
 			return;
 		}
-		fprintf(s_file, "frame,renders,frame_ms,p99_ms,max_ms,logic_ms,client_ms,drawables_ms,particles_ms,particledraw_ms,views_ms,ui_ms,present_ms,objects,particles\n");
+		fprintf(s_file, "frame,renders,frame_ms,p99_ms,max_ms,logic_ms,client_ms,drawables_ms,particles_ms,particledraw_ms,views_ms,ui_ms,present_ms,objects,particles,private_mb,working_set_mb,vram_mb\n");
 	}
 
 	double sum = 0.0;
@@ -595,7 +703,9 @@ void FrameProfile::onFrame()
 		const int calls = i == STAGE_LOGIC ? s_calls[i] : (int)count;
 		fprintf(s_file, ",%.3f", calls > 0 ? s_ticks[i] * toMs / calls : 0.0);
 	}
-	fprintf(s_file, ",%u,%u\n", TheGameLogic->getObjectCount(), TheParticleSystemManager ? TheParticleSystemManager->getParticleCount() : 0u);
+	const MemoryNow mem = memoryNow();
+	fprintf(s_file, ",%u,%u,%u,%u,%u\n", TheGameLogic->getObjectCount(), TheParticleSystemManager ? TheParticleSystemManager->getParticleCount() : 0u,
+		mem.privateMb, mem.workingSetMb, mem.videoMb);
 	fflush(s_file);
 
 	memset(s_ticks, 0, sizeof(s_ticks));

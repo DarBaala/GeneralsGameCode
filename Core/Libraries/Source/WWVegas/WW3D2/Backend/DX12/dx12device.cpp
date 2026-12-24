@@ -3562,6 +3562,22 @@ const char * DX12Device_Get_Crash_Status()
 	return status;
 }
 
+void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget)
+{
+	usage = 0;
+	budget = 0;
+	ComPtr<IDXGIAdapter3> adapter3;
+	if (D3D && Adapter && SUCCEEDED(Adapter.As(&adapter3)))
+	{
+		DXGI_QUERY_VIDEO_MEMORY_INFO info;
+		if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+		{
+			usage = info.CurrentUsage;
+			budget = info.Budget;
+		}
+	}
+}
+
 // Used by DX12TextureClass. Descriptor writes are free threaded, so this may run on the loader
 // thread; the slot is not visible to the main thread until the texture is handed over. Bind_Texture
 // later rewrites an equivalent default view once on first use.

@@ -46,6 +46,8 @@ extern bool DX12Device_NoShaderCache;
 // Without one the shader cache is off.
 void DX12Device_Set_User_Data_Directory(const char * directory);
 const char * DX12Device_Get_Crash_Status();
+// -perfLog: local video memory in use by this process and its budget, in bytes (0 when unknown).
+void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget);
 
 // TheSuperHackers @feature -dx12stats writes the performance counter lines to <user data>\dx12stats.log
 // without the debug layer, with frame times and the main thread time of the sections below.

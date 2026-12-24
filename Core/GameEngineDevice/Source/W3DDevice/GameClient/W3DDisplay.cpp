@@ -828,7 +828,10 @@ void W3DDisplay::init()
 
 	}
 	if (FrameProfile::isEnabled())
+	{
 		WW3D_Hitch_Event_Hook = hitchLoadHook;
+		FrameProfile::setVideoMemoryQuery(DX12Device_Get_Video_Memory);
+	}
 	// Override the W3D File system
 	TheW3DFileSystem = NEW W3DFileSystem;
 
