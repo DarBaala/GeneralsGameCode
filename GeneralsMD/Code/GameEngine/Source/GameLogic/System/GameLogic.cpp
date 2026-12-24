@@ -1303,7 +1303,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 					slot->saveOriginalSetup();
 				}
 			}
-			if (slot->isAI())
+			if (slot->isAI() || FrameShots::isLanTestAI())	// -lanTestAI: computer players on the slots of the test copies
 			{
 				isSkirmishOrSkirmishReplay = TRUE;
 			}
@@ -1509,7 +1509,10 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 					case SLOT_EASY_AI : d.setInt(TheKey_skirmishDifficulty, DIFFICULTY_EASY); break;
 					case SLOT_MED_AI : d.setInt(TheKey_skirmishDifficulty, DIFFICULTY_NORMAL); break;
 					case SLOT_BRUTAL_AI : d.setInt(TheKey_skirmishDifficulty, DIFFICULTY_HARD); break;
-					default: break;	 // no setting.
+					default:
+						if (FrameShots::isLanTestAI())
+							d.setInt(TheKey_skirmishDifficulty, DIFFICULTY_HARD);
+						break;	 // no setting.
 				}
 			}
 
