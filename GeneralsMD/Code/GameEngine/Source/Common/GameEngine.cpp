@@ -997,9 +997,15 @@ void GameEngine::update()
 		if (MatchLog::isPeriodicDue())
 		{
 			char network[480];
-			network[0] = '\0';
-			if (TheNetwork != nullptr)
-				TheNetwork->describeLinks(network, sizeof(network));
+			Int used = snprintf(network, sizeof(network), "frame limit %d (set %d)%s", TheFramePacer->getActualFramesPerSecondLimit(),
+				TheFramePacer->getFramesPerSecondLimit(), TheFramePacer->isWaitingForPlayers() ? ", waiting for players" : "");
+			if (used < 0 || used >= (Int)sizeof(network))
+				used = 0;
+			if (TheNetwork != nullptr && used + 2 < (Int)sizeof(network))
+			{
+				strlcat(network, "; ", sizeof(network));
+				TheNetwork->describeLinks(network + used + 2, (Int)sizeof(network) - used - 2);
+			}
 			MatchLog::periodic(frame, TheFramePacer->getUpdateFps(), (Real)s_longestFrame, network);
 			s_longestFrame = 0;
 		}

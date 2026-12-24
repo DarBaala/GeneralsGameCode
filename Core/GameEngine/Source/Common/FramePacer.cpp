@@ -21,6 +21,8 @@
 
 #include "GameClient/View.h"
 #include "GameClient/Mouse.h"
+#include "Common/FrameShots.h"
+#include "Common/GlobalData.h"
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
@@ -64,6 +66,10 @@ void FramePacer::update()
 	// TheSuperHackers @feature While the match waits for players the game needs little of the computer.
 	if (m_waitingForPlayers && maxFps > WaitingFps)
 		maxFps = WaitingFps;
+	// TheSuperHackers @performance A network match switches the render limit off. A headless copy draws nothing, so its loop would
+	// spin tens of thousands of times per second; the network paces the logic anyway. Not for the as fast as possible tests.
+	if (TheGlobalData != nullptr && TheGlobalData->m_headless && TheNetwork != nullptr && !FrameShots::isUnlimitedSpeedTest() && maxFps > HeadlessNetworkFps)
+		maxFps = HeadlessNetworkFps;
 	m_updateTime = m_frameRateLimit.wait(maxFps);
 
 	if (TheGameLogic != nullptr)

@@ -36,6 +36,7 @@ public:
 	};
 
 	enum { WaitingFps = 30 }; ///< frame rate limit while the match waits for players
+	enum { HeadlessNetworkFps = 120 }; ///< loop limit of a headless copy in a network match at real speed
 
 	FramePacer();
 	~FramePacer();
