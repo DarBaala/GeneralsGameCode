@@ -294,37 +294,19 @@ static const char *messageToString(unsigned int message)
 
 // The renderer presents fullscreen as a borderless topmost window, which Windows does not minimize by itself like it
 // did with exclusive fullscreen. Without this the game stays above everything after Alt+Tab or the Windows key.
-// A display mode set for the game is taken back while the game is in the background.
+// TheSuperHackers @bugfix The display mode of the game belongs to dx8wrapper.cpp, which takes it back while the game
+// is in the background and sets it again when the game is active, also when the game was not active at its start.
+extern void DX8Wrapper_Set_Display_Mode_Active(bool active);
+
 static void updateFullscreenActivation( HWND hWnd, Bool active )
 {
-	static DEVMODE gameMode;
-	static Bool hasGameMode = false;
+	DX8Wrapper_Set_Display_Mode_Active( active != FALSE );
 
 	if( gInitializing || TheGlobalData == nullptr || TheGlobalData->m_windowed || TheGlobalData->m_headless )
 		return;
 
-	if( active )
-	{
-		if( hasGameMode )
-		{
-			hasGameMode = false;
-			ChangeDisplaySettings( &gameMode, CDS_FULLSCREEN );
-		}
-		return;
-	}
-
-	DEVMODE desktopMode = { 0 };
-	desktopMode.dmSize = sizeof(desktopMode);
-	gameMode = desktopMode;
-	if( EnumDisplaySettings( nullptr, ENUM_CURRENT_SETTINGS, &gameMode )
-		&& EnumDisplaySettings( nullptr, ENUM_REGISTRY_SETTINGS, &desktopMode )
-		&& (gameMode.dmPelsWidth != desktopMode.dmPelsWidth || gameMode.dmPelsHeight != desktopMode.dmPelsHeight) )
-	{
-		hasGameMode = true;
-		ChangeDisplaySettings( nullptr, 0 );
-	}
-
-	ShowWindow( hWnd, SW_SHOWMINNOACTIVE );
+	if( !active )
+		ShowWindow( hWnd, SW_SHOWMINNOACTIVE );
 }
 
 // WndProc ====================================================================

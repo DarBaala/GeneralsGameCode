@@ -293,6 +293,11 @@ public:
 	static bool Init(void * hwnd, bool lite = false);
 	static void Shutdown();
 
+	/// The game became the active program or went to the background: takes back or applies again the display mode of fullscreen.
+	static void Set_Display_Mode_Active(bool active);
+	/// Gives the desktop its own display mode back. For the end after a fatal error.
+	static void Restore_Display_Mode_After_Crash();
+
 	static void SetCleanupHook(DX8_CleanupHook *pCleanupHook) {m_pCleanupHook = pCleanupHook;};
 	/*
 	** Some WW3D sub-systems need to be initialized after the device is created and shutdown

@@ -41,6 +41,9 @@ namespace CrashRecord
 	/// Returns a short text about the graphics device for the record of a fatal error, or nullptr.
 	typedef const char *(*DeviceStatusFunction)();
 	void setDeviceStatusFunction(DeviceStatusFunction function);
+	/// Gives the desktop its own display mode back after the first fatal error. Runs on its own thread, waited for at most 2 seconds.
+	typedef void (*DisplayRestoreFunction)();
+	void setDisplayRestoreFunction(DisplayRestoreFunction function);
 
 	/// A fatal error: writes state=fatal with the reason at once. Safe to call from any thread and from an exception filter.
 	void fatal(const char *reason, const char *where);

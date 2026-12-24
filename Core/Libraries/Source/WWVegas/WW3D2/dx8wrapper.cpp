@@ -746,7 +746,13 @@ void DX8Wrapper::Get_Format_Name(unsigned int format, StringClass *tex_format)
 // Direct3D 8 never presents on current drivers (the window stays on the splash screen and
 // all frames are black), and the Direct3D 12 flip model presents the same borderless way.
 // A resolution other than the monitor's own is applied as a temporary display mode change.
+// TheSuperHackers @bugfix The display mode is only ever set while the game is the active program. A mode wanted
+// while the game is in the background, for example when the player switched away during loading, is remembered and
+// applied when the game becomes active again. Otherwise the desktop keeps the game's resolution.
 static bool _DisplayModeChanged = false;
+static int _WantedDisplayWidth = 0;		// 0 when the game wants the desktop mode
+static int _WantedDisplayHeight = 0;
+static int _DisplayModeAppActive = -1;	// -1 before the first activation message, then 0 or 1
 
 static void Restore_Desktop_Display_Mode()
 {
@@ -756,14 +762,32 @@ static void Restore_Desktop_Display_Mode()
 	}
 }
 
+static bool Is_Game_In_Foreground(HWND hwnd)
+{
+	if (_DisplayModeAppActive != -1) {
+		// The window can still be minimized while the activation message comes in.
+		return _DisplayModeAppActive == 1;
+	}
+	return ::GetForegroundWindow() == hwnd && !::IsIconic(hwnd);
+}
+
 static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 {
 	Restore_Desktop_Display_Mode();
+	_WantedDisplayWidth = 0;
+	_WantedDisplayHeight = 0;
 
 	MONITORINFOEX mi;
 	mi.cbSize = sizeof(mi);
 	::GetMonitorInfo(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
 	if ((mi.rcMonitor.right - mi.rcMonitor.left) == width && (mi.rcMonitor.bottom - mi.rcMonitor.top) == height) {
+		return;
+	}
+
+	_WantedDisplayWidth = width;
+	_WantedDisplayHeight = height;
+	if (!Is_Game_In_Foreground(hwnd)) {
+		WWDEBUG_SAY(("Display mode %dx%d waits until the game is active", width, height));
 		return;
 	}
 
@@ -779,10 +803,37 @@ static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 	}
 }
 
+void DX8Wrapper::Set_Display_Mode_Active(bool active)
+{
+	_DisplayModeAppActive = active ? 1 : 0;
+	if (!IsInitted || IsWindowed || _Hwnd == nullptr) {
+		return;
+	}
+	if (!active) {
+		Restore_Desktop_Display_Mode();
+	} else if (_WantedDisplayWidth != 0 && !_DisplayModeChanged) {
+		// Sets the remembered mode, then sizes and places the window for it again.
+		Resize_And_Position_Window();
+	}
+}
+
+void DX8Wrapper::Restore_Display_Mode_After_Crash()
+{
+	Restore_Desktop_Display_Mode();
+}
+
+// For WinMain, which does not include this header.
+void DX8Wrapper_Set_Display_Mode_Active(bool active)
+{
+	DX8Wrapper::Set_Display_Mode_Active(active);
+}
+
 void DX8Wrapper::Resize_And_Position_Window()
 {
 	if (IsWindowed) {
 		Restore_Desktop_Display_Mode();
+		_WantedDisplayWidth = 0;
+		_WantedDisplayHeight = 0;
 	} else {
 		Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight);
 	}

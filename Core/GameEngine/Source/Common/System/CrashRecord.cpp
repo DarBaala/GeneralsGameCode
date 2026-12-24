@@ -50,6 +50,7 @@ namespace
 	volatile LONG s_lock = 0;
 	volatile LONG s_fatal = 0;
 	CrashRecord::DeviceStatusFunction s_deviceStatus = nullptr;
+	CrashRecord::DisplayRestoreFunction s_displayRestore = nullptr;
 
 	// A crash may happen while another thread writes. Wait a little, then write anyway: a record matters more.
 	void lockRecord()
@@ -152,6 +153,32 @@ namespace
 		}
 		snprintf(s_memory, sizeof(s_memory), "free RAM %llu of %llu MB (load %u%%), free commit %llu MB, game private %llu MB (peak %llu MB)",
 			availPhys, totalPhys, load, availCommit, priv, peak);
+	}
+
+	DWORD WINAPI displayRestoreThread(LPVOID)
+	{
+		__try
+		{
+			s_displayRestore();
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+		}
+		return 0;
+	}
+
+	// A display mode change talks to every window, also to the game window whose thread may be the one that crashed.
+	// So it runs on its own thread, and the crash path goes on after at most 2 seconds.
+	void restoreDisplay()
+	{
+		if (s_displayRestore == nullptr)
+			return;
+		HANDLE thread = CreateThread(nullptr, 64 * 1024, displayRestoreThread, nullptr, 0, nullptr);
+		if (thread != nullptr)
+		{
+			WaitForSingleObject(thread, 2000);
+			CloseHandle(thread);
+		}
 	}
 
 	// The device may be in any state after a crash.
@@ -374,6 +401,11 @@ void setDeviceStatusFunction(DeviceStatusFunction function)
 	s_deviceStatus = function;
 }
 
+void setDisplayRestoreFunction(DisplayRestoreFunction function)
+{
+	s_displayRestore = function;
+}
+
 void fatal(const char *reason, const char *where)
 {
 	if (s_file == INVALID_HANDLE_VALUE)
@@ -396,6 +428,8 @@ void fatal(const char *reason, const char *where)
 	}
 	writeRecord(true);
 	unlockRecord();
+	if (first)
+		restoreDisplay();
 }
 
 void fatalException(const _EXCEPTION_POINTERS *e_info, const char *note, unsigned long threadId)
