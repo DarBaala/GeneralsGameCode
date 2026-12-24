@@ -68,6 +68,10 @@
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
 #endif
+#include "Common/CrashRecord.h"
+#include <exception>
+#include <signal.h>
+#include <stdlib.h>
 
 
 // GLOBALS ////////////////////////////////////////////////////////////////////
@@ -828,20 +832,111 @@ static CriticalSection critSec1, critSec2, critSec3, critSec4;
 // UnHandledExceptionFilter ===================================================
 /** Handler for unhandled win32 exceptions. */
 //=============================================================================
-static LONG WINAPI UnHandledExceptionFilter( struct _EXCEPTION_POINTERS* e_info )
+// TheSuperHackers @bugfix Every fatal error leaves a record (CrashRecord) before the dumps. A stack overflow is handled on
+// a thread of its own, since the thread that overflowed has almost no stack left; it used to end without a dump.
+static struct _EXCEPTION_POINTERS *s_crashInfo = nullptr;
+static DWORD s_crashThreadId = 0;
+static volatile LONG s_crashHandlerEntered = 0;
+
+static void writeCrashDumps(struct _EXCEPTION_POINTERS* e_info, DWORD threadId)
 {
-	DumpExceptionInfo( e_info->ExceptionRecord->ExceptionCode, e_info );
 #ifdef RTS_ENABLE_CRASHDUMP
 	if (TheMiniDumper && TheMiniDumper->IsInitialized())
 	{
 		// Create both minimal and full memory dumps
-		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Minimal);
-		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Full);
+		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Minimal, threadId);
+		CrashRecord::setDumps(MiniDumper::getLastDumpFile(DumpType_Minimal), nullptr);
+		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Full, threadId);
+		CrashRecord::setDumps(MiniDumper::getLastDumpFile(DumpType_Minimal), MiniDumper::getLastDumpFile(DumpType_Full));
 	}
 
 	MiniDumper::shutdownMiniDumper();
 #endif
+}
+
+static DWORD WINAPI stackOverflowCrashThread( LPVOID )
+{
+	CrashRecord::fatalException( s_crashInfo, nullptr, s_crashThreadId );
+	writeCrashDumps( s_crashInfo, s_crashThreadId );
+	return 0;
+}
+
+static LONG WINAPI UnHandledExceptionFilter( struct _EXCEPTION_POINTERS* e_info )
+{
+	const DWORD threadId = GetCurrentThreadId();
+	if (InterlockedIncrement(&s_crashHandlerEntered) > 1)
+	{
+		if (threadId == s_crashThreadId)
+		{
+			// The handler itself failed: keep what was written and end at once.
+			CrashRecord::fatalException( e_info, "second fault while handling a crash", threadId );
+			TerminateProcess( GetCurrentProcess(), e_info->ExceptionRecord->ExceptionCode );
+		}
+		// Another thread crashed as well: the first one writes the dumps and ends the game.
+		Sleep( INFINITE );
+	}
+	s_crashInfo = e_info;
+	s_crashThreadId = threadId;
+
+	if (e_info->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+	{
+		HANDLE thread = CreateThread( nullptr, 1024 * 1024, stackOverflowCrashThread, nullptr, 0, nullptr );
+		if (thread != nullptr)
+		{
+			WaitForSingleObject( thread, 5 * 60 * 1000 );
+			CloseHandle( thread );
+		}
+		else
+		{
+			CrashRecord::fatalException( e_info, "no thread for the dump", threadId );
+		}
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
+	CrashRecord::fatalException( e_info, nullptr, threadId );
+	DumpExceptionInfo( e_info->ExceptionRecord->ExceptionCode, e_info );
+	writeCrashDumps( e_info, threadId );
 	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+// TheSuperHackers @bugfix The C runtime ends the game without our exception filter on these errors (fail-fast). Write
+// the record and the dumps first.
+static void crashFromRuntime( const char *reason, UINT exitCode )
+{
+	CrashRecord::fatal( reason, "C runtime" );
+#ifdef RTS_ENABLE_CRASHDUMP
+	if (TheMiniDumper && TheMiniDumper->IsInitialized())
+	{
+		TheMiniDumper->TriggerMiniDump( DumpType_Minimal );
+		CrashRecord::setDumps( MiniDumper::getLastDumpFile(DumpType_Minimal), nullptr );
+		TheMiniDumper->TriggerMiniDump( DumpType_Full );
+		CrashRecord::setDumps( MiniDumper::getLastDumpFile(DumpType_Minimal), MiniDumper::getLastDumpFile(DumpType_Full) );
+	}
+#endif
+	TerminateProcess( GetCurrentProcess(), exitCode );
+}
+
+static void __cdecl invalidParameterHandler( const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t )
+{
+	crashFromRuntime( "invalid parameter to a C runtime function", 0xC0000409 );
+}
+
+static void __cdecl terminateHandler()
+{
+	crashFromRuntime( "std::terminate: an uncaught C++ exception or a broken noexcept", 3 );
+}
+
+static void __cdecl abortHandler( int )
+{
+	crashFromRuntime( "abort()", 3 );
+}
+
+static void installRuntimeErrorHandlers()
+{
+	_set_invalid_parameter_handler( invalidParameterHandler );
+	std::set_terminate( terminateHandler );
+	signal( SIGABRT, abortHandler );
+	_set_abort_behavior( 0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT );
 }
 
 // WinMain ====================================================================
@@ -859,6 +954,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	try {
 
 		SetUnhandledExceptionFilter( UnHandledExceptionFilter );
+		installRuntimeErrorHandlers();
 		//
 		// there is something about checkin in and out the .dsp and .dsw files
 		// that blows the working directory information away on each of the
@@ -922,6 +1018,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup
 		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'Z');
 #endif
+		CrashRecord::init(TheGlobalData->getPath_UserData().str());
 
 		// register windows class and create application window
 		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, TheGlobalData->m_windowed) == false)
@@ -988,14 +1085,21 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// BGC - shut down COM
 	//	OleUninitialize();
 	}
+	catch (const std::exception &e)
+	{
+		// TheSuperHackers @bugfix This used to end the game without any trace.
+		CrashRecord::fatal( e.what(), "uncaught C++ exception in WinMain" );
+	}
 	catch (...)
 	{
-
+		// TheSuperHackers @bugfix This used to end the game without any trace.
+		CrashRecord::fatal( "uncaught C++ exception", "WinMain" );
 	}
 
 #ifdef RTS_ENABLE_CRASHDUMP
 	MiniDumper::shutdownMiniDumper();
 #endif
+	CrashRecord::finish( exitcode );
 	TheUnicodeStringCriticalSection = nullptr;
 	TheDmaCriticalSection = nullptr;
 	TheMemoryPoolCriticalSection = nullptr;

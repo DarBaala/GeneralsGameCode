@@ -45,6 +45,7 @@ extern bool DX12Device_NoShaderCache;
 // The user data directory (with or without a trailing backslash); set before the device initializes.
 // Without one the shader cache is off.
 void DX12Device_Set_User_Data_Directory(const char * directory);
+const char * DX12Device_Get_Crash_Status();
 
 // TheSuperHackers @feature -dx12stats writes the performance counter lines to <user data>\dx12stats.log
 // without the debug layer, with frame times and the main thread time of the sections below.

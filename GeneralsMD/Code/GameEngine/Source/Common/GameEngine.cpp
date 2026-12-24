@@ -109,6 +109,7 @@
 #include "GameNetwork/GameSpy/GameResultsThread.h"
 
 #include "Common/version.h"
+#include "Common/CrashRecord.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -943,6 +944,9 @@ void GameEngine::update()
 			}
 		}
 	}
+
+	// TheSuperHackers @feature Keeps the record of this run up to date. Headless replay simulation calls it from its own loop.
+	CrashRecord::updateFromGame();
 }
 
 // Horrible reference, but we really, really need to know if we are windowed.

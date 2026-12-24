@@ -28,6 +28,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/CustomMatchPreferences.h
     Include/Common/DamageFX.h
 #    Include/Common/DataChunk.h
+    Include/Common/CrashRecord.h
     Include/Common/Debug.h
     Include/Common/Diagnostic/SimulationMathCrc.h
     Include/Common/Dict.h
@@ -665,6 +666,8 @@ set(GAMEENGINE_SRC
 #    Source/Common/System/BuildAssistant.cpp
 #    Source/Common/System/CriticalSection.cpp
 #    Source/Common/System/DataChunk.cpp
+    Source/Common/System/CrashRecord.cpp
+    Source/Common/System/CrashRecordGame.cpp
     Source/Common/System/Debug.cpp
 #    Source/Common/System/Directory.cpp
 #    Source/Common/System/DisabledTypes.cpp

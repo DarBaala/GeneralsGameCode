@@ -3526,6 +3526,31 @@ void DX12Device_Set_Debug_Log_Directory(const char * directory)
 	snprintf(DebugLogDirectory, sizeof(DebugLogDirectory), "%s", directory ? directory : "");
 }
 
+// TheSuperHackers @feature One line about the device for the record of a fatal error: removed or not, the first failure,
+// the frame and the video memory in use. Called from the crash handler, so it takes no lock and allocates nothing.
+const char * DX12Device_Get_Crash_Status()
+{
+	static char status[300];
+	if (!D3D)
+	{
+		snprintf(status, sizeof(status), "Direct3D 12 not running%s%s", FailureReason[0] ? ", first failure: " : "", FailureReason);
+		return status;
+	}
+	const HRESULT removed = D3D->GetDeviceRemovedReason();
+	char memory[96] = "";
+	ComPtr<IDXGIAdapter3> adapter3;
+	if (Adapter && SUCCEEDED(Adapter.As(&adapter3)))
+	{
+		DXGI_QUERY_VIDEO_MEMORY_INFO info;
+		if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+			snprintf(memory, sizeof(memory), ", video memory %llu of %llu MB", (unsigned long long)(info.CurrentUsage >> 20), (unsigned long long)(info.Budget >> 20));
+	}
+	snprintf(status, sizeof(status), "Direct3D 12 frame %llu, %s (0x%08x)%s%s%s", DX12Device::Get_Frame_Number(),
+		removed == S_OK ? "device ok" : "device removed", (unsigned)removed, memory,
+		FailureReason[0] ? ", first failure: " : "", FailureReason);
+	return status;
+}
+
 // Used by DX12TextureClass. Descriptor writes are free threaded, so this may run on the loader
 // thread; the slot is not visible to the main thread until the texture is handed over. Bind_Texture
 // later rewrites an equivalent default view once on first use.

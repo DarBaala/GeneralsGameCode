@@ -48,6 +48,7 @@
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
 #endif
+#include "Common/CrashRecord.h"
 
 
 // Horrible reference, but we really, really need to know if we are windowed.
@@ -198,7 +199,9 @@ static void TriggerMiniDump()
 	{
 		// Create both minimal and full memory dumps
 		TheMiniDumper->TriggerMiniDump(DumpType_Minimal);
+		CrashRecord::setDumps(MiniDumper::getLastDumpFile(DumpType_Minimal), nullptr);
 		TheMiniDumper->TriggerMiniDump(DumpType_Full);
+		CrashRecord::setDumps(MiniDumper::getLastDumpFile(DumpType_Minimal), MiniDumper::getLastDumpFile(DumpType_Full));
 	}
 
 	MiniDumper::shutdownMiniDumper();
@@ -208,6 +211,7 @@ static void TriggerMiniDump()
 
 void ReleaseCrash(const char *reason)
 {
+	CrashRecord::fatal(reason, "ReleaseCrash");
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
 	if (crashHandler != nullptr)
 	{
@@ -305,6 +309,7 @@ void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m)
 		// This won't ever return
 		return;
 	}
+	CrashRecord::fatal(m.str(), "ReleaseCrashLocalized");
 
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
 	if (crashHandler != nullptr)

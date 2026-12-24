@@ -119,7 +119,18 @@ void MiniDumper::TriggerMiniDump(DumpType dumpType)
 #endif
 }
 
-void MiniDumper::TriggerMiniDumpForException(_EXCEPTION_POINTERS* e_info, DumpType dumpType)
+namespace
+{
+	Char s_lastMinimalDump[MAX_PATH] = "";
+	Char s_lastFullDump[MAX_PATH] = "";
+}
+
+const char* MiniDumper::getLastDumpFile(DumpType dumpType)
+{
+	return dumpType == DumpType_Full ? s_lastFullDump : s_lastMinimalDump;
+}
+
+void MiniDumper::TriggerMiniDumpForException(_EXCEPTION_POINTERS* e_info, DumpType dumpType, DWORD threadId)
 {
 	if (!m_miniDumpInitialized)
 	{
@@ -128,7 +139,7 @@ void MiniDumper::TriggerMiniDumpForException(_EXCEPTION_POINTERS* e_info, DumpTy
 	}
 
 	g_dumpException = e_info;
-	g_dumpExceptionThreadId = ::GetCurrentThreadId();
+	g_dumpExceptionThreadId = threadId != 0 ? threadId : ::GetCurrentThreadId();
 	m_requestedDumpType = dumpType;
 
 	DEBUG_ASSERTCRASH(IsDumpThreadStillRunning(), ("MiniDumper::TriggerMiniDumpForException: Dumping thread has exited."));
@@ -407,6 +418,7 @@ void MiniDumper::CreateMiniDump(DumpType dumpType)
 	else
 	{
 		DEBUG_LOG(("MiniDumper::CreateMiniDump: Successfully wrote minidump file to '%s'", m_dumpFile));
+		strlcpy(dumpType == DumpType_Full ? s_lastFullDump : s_lastMinimalDump, m_dumpFile, MAX_PATH);
 	}
 
 	::CloseHandle(dumpFile);

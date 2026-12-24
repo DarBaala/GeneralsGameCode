@@ -44,7 +44,10 @@ public:
 	MiniDumper();
 	Bool IsInitialized() const;
 	void TriggerMiniDump(DumpType dumpType);
-	void TriggerMiniDumpForException(_EXCEPTION_POINTERS* e_info, DumpType dumpType);
+	// TheSuperHackers @feature threadId: the thread of the exception when another thread asks for the dump (0: this thread).
+	void TriggerMiniDumpForException(_EXCEPTION_POINTERS* e_info, DumpType dumpType, DWORD threadId = 0);
+	// The file of the last dump of that type that was written in this run, or an empty string. Kept after the shutdown.
+	static const char* getLastDumpFile(DumpType dumpType);
 	// The product is the letter that identifies the game in the dump file names.
 	static void initMiniDumper(const char* userDirPath, Char product);
 	static void shutdownMiniDumper();

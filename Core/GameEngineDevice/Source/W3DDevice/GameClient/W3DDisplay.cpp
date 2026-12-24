@@ -116,6 +116,7 @@ static void drawFramerateBar();
 #endif
 
 #include "WinMain.h"
+#include "Common/CrashRecord.h"
 
 
 // DEFINE AND ENUMS ///////////////////////////////////////////////////////////
@@ -759,6 +760,7 @@ static void failDirect3D12Startup(const char *step)
 	message.format("Direct3D 12 could not be started: %s (%s).\n\n"
 		"Start the game with -dx8 to use the old Direct3D 8 renderer.",
 		(reason != nullptr && reason[0] != '\0') ? reason : "unknown reason", step);
+	CrashRecord::fatal(message.str(), "Direct3D 12 startup");
 	FrameShots::failStartup(message.str(), 4);
 	WW3D::Shutdown();
 	WWMath::Shutdown();
@@ -860,6 +862,7 @@ void W3DDisplay::init()
 			DX12Device_Set_Debug_Log_Directory(TheGlobalData->getPath_UserData().str());
 		// TheSuperHackers @feature The shader cache lives in the user data folder (-userDataDir included).
 		DX12Device_Set_User_Data_Directory(TheGlobalData->getPath_UserData().str());
+		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 		{
 			if (DX12Device::Is_Requested())
