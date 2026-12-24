@@ -27,6 +27,7 @@
 #include "GameLogic/SpotRepair.h"
 
 #include "Common/crc.h"
+#include "Common/FrameShots.h"
 #include "Common/GameState.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
@@ -916,6 +917,19 @@ namespace
 
 	// Ids of objects that were repaired before, to tell repeated differences.
 	std::map<UnsignedInt, Int> s_repairCount;
+
+	// After a load that stopped half way: the update lists again from the modules of the objects, so that the game goes
+	// on until the full resync puts the whole match right.
+	void keepRunningAfterFailedLoad()
+	{
+		try
+		{
+			TheGameLogic->friend_rebuildSleepyUpdates();
+		}
+		catch (...)
+		{
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1434,6 +1448,8 @@ Bool SpotRepair::applyPacket(const Bytes &packet, AsciiString &report)
 				xfer.close();
 				if (wasOnRadar && obj->friend_getRadarData() == nullptr)
 					TheRadar->addObject(obj);
+				if (FrameShots::spotTestBreakLoad())
+					throw SC_INVALID_DATA;
 			}
 			else
 			{
@@ -1572,7 +1588,10 @@ Bool SpotRepair::applyPacket(const Bytes &packet, AsciiString &report)
 	}
 	catch (...)
 	{
+		// A module that failed to load may have left its update off the update lists or on a wrong place there, which
+		// stops the game at the next update. The match still differs and goes to the full resync at the next mismatch.
 		addLine(report, "loading failed");
+		keepRunningAfterFailedLoad();
 		return FALSE;
 	}
 
@@ -1817,7 +1836,10 @@ Int SpotRepair::selfTest(AsciiString &report)
 				TheRadar->addObject(objects[i]);
 		}
 		if (failures > 0)
+		{
+			keepRunningAfterFailedLoad();
 			return -failures;
+		}
 		TheGameState->friend_runPostProcessLoad();
 		for (size_t i = 0; i < objects.size(); ++i)
 			markInPathfinder(objects[i]);
@@ -1827,6 +1849,7 @@ Int SpotRepair::selfTest(AsciiString &report)
 	catch (...)
 	{
 		addLine(report, "self test: loading failed");
+		keepRunningAfterFailedLoad();
 		return -1;
 	}
 

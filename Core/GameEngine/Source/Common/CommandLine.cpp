@@ -1208,6 +1208,16 @@ Int parseSpotSetup(char *args[], int num)
 	return 1;
 }
 
+Int parseRecoilTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setRecoilTestFrame((UnsignedInt)atoi(args[1]));
+		return 2;
+	}
+	return 1;
+}
+
 Int parseSpotTest(char *args[], int num)
 {
 	if (num > 1)
@@ -1814,6 +1824,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-spotTestStop", parseSpotTestStop },
 	{ "-desyncKind", parseDesyncKind },
 	{ "-spotSetup", parseSpotSetup },
+	{ "-recoilTest", parseRecoilTest },
 	{ "-spotTest", parseSpotTest },
 	{ "-spotSelfTest", parseSpotSelfTest },
 	{ "-spotTestAfter", parseSpotTestAfter },

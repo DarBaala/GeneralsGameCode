@@ -40,6 +40,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/SpotRepair.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -69,6 +70,9 @@ namespace
 	size_t s_nextDesyncIndex = 0;
 	std::vector<AsciiString> s_desyncKinds; ///< -desyncKind, one entry per desync frame, the last one repeats.
 	UnsignedInt s_spotSetupFrame = 0;
+	UnsignedInt s_recoilTestFrame = 0; ///< -recoilTest
+	ObjectID s_recoilShooter = INVALID_ID;
+	ObjectID s_recoilTarget = INVALID_ID;
 	std::vector<UnsignedInt> s_spotTestFrames;
 	std::vector<UnsignedInt> s_spotTestAfter;
 	size_t s_nextSpotTestIndex = 0;
@@ -205,6 +209,58 @@ void FrameShots::setSpotSetupFrame(UnsignedInt frame)
 	updateEnabled();
 }
 
+void FrameShots::setRecoilTestFrame(UnsignedInt frame)
+{
+	s_recoilTestFrame = frame;
+	updateEnabled();
+}
+
+static void runRecoilTest(UnsignedInt frame)
+{
+	if (frame == s_recoilTestFrame)
+	{
+		Object *unit = nullptr;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr && unit == nullptr; obj = obj->getNextObject())
+			if (obj->isKindOf(KINDOF_VEHICLE) && !obj->isEffectivelyDead())
+				unit = obj;
+		Object *target = nullptr;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr && unit != nullptr && target == nullptr; obj = obj->getNextObject())
+			if (obj->isKindOf(KINDOF_COMMANDCENTER) && !obj->isEffectivelyDead() && unit->getRelationship(obj) == ENEMIES)
+				target = obj;
+		const ThingTemplate *humvee = TheThingFactory->findTemplate("AmericaVehicleHumvee");
+		if (unit == nullptr || target == nullptr || humvee == nullptr)
+		{
+			printf("Recoil test at frame %u: nothing made\n", frame);
+			fflush(stdout);
+			return;
+		}
+		Object *driver = TheThingFactory->newObject(humvee, unit->getTeam());
+		Coord3D pos = *unit->getPosition();
+		pos.x += 40.0f;
+		driver->setPosition(&pos);
+		pos.x += 60.0f;
+		driver->getAIUpdateInterface()->aiMoveToPosition(&pos, CMD_FROM_AI);
+		Object *shooter = TheThingFactory->newObject(humvee, unit->getTeam());
+		pos = *target->getPosition();
+		pos.x += target->getGeometryInfo().getBoundingCircleRadius() + 40.0f;
+		shooter->setPosition(&pos);
+		s_recoilShooter = shooter->getID();
+		s_recoilTarget = target->getID();
+		printf("Recoil test at frame %u: driver %u, shooter %u next to %s %u\n", frame, (UnsignedInt)driver->getID(),
+			(UnsignedInt)shooter->getID(), target->getTemplate()->getName().str(), (UnsignedInt)target->getID());
+		fflush(stdout);
+	}
+	else if (frame == s_recoilTestFrame + 60)
+	{
+		Object *shooter = TheGameLogic->findObjectByID(s_recoilShooter);
+		Object *target = TheGameLogic->findObjectByID(s_recoilTarget);
+		if (shooter != nullptr && target != nullptr && shooter->getAIUpdateInterface() != nullptr)
+			shooter->getAIUpdateInterface()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		printf("Recoil test at frame %u: attack %s (shooter %s, target %s)\n", frame, shooter != nullptr && target != nullptr ? "ordered" : "not possible", shooter ? "there" : "gone", target ? "there" : "gone");
+		fflush(stdout);
+	}
+}
+
 void FrameShots::setSpotTestFrames(const char *commaSeparatedFrames)
 {
 	parseFrameList(commaSeparatedFrames, s_spotTestFrames);
@@ -255,6 +311,16 @@ void FrameShots::spotTestStop(Int phase)
 	if (s_spotStopSeconds <= 0)
 		ExitProcess(3);
 	Sleep(s_spotStopSeconds * 1000);
+}
+
+Bool FrameShots::spotTestBreakLoad()
+{
+	if (s_spotStopPhase != 4)
+		return FALSE;
+	s_spotStopPhase = 0;
+	printf("Spot test: the load stops half way\n");
+	fflush(stdout);
+	return TRUE;
 }
 
 void FrameShots::setTestPacketLoss(Int percent)
@@ -499,7 +565,7 @@ void FrameShots::giveLanTestOrders()
 void FrameShots::updateEnabled()
 {
 	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0
-		|| s_spotSetupFrame != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
+		|| s_spotSetupFrame != 0 || s_recoilTestFrame != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -723,6 +789,8 @@ void FrameShots::onLogicUpdated()
 
 	if (s_spotSetupFrame != 0 && s_spotSetupFrame == frame)
 		setUpSpotTest(frame);
+	if (s_recoilTestFrame != 0)
+		runRecoilTest(frame);
 
 	while (s_nextDesyncIndex < s_desyncFrames.size() && s_desyncFrames[s_nextDesyncIndex] <= frame)
 	{

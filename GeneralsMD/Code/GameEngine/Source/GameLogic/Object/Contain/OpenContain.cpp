@@ -1916,6 +1916,10 @@ void OpenContain::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @bugfix The spot repair loads into a running container, which may have somebody on the way in or out.
+		if( m_xferInPlace )
+			m_objectEnterExitInfo.clear();
+
 		// the map should be empty now
 		if( m_objectEnterExitInfo.empty() == FALSE )
 		{

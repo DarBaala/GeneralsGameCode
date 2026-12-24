@@ -445,6 +445,7 @@ namespace
 		RESYNC_FILE_TIMEOUT = 60 * 1000,
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
+		SPOT_LOAD_FAILED = 300,									// file progress of a computer whose spot repair did not work
 		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
 		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024
 	};
@@ -939,6 +940,7 @@ Network::SpotResult Network::performSpotRepair(Bool isHost)
 	AsciiString report;
 	Bool ok = TRUE;
 	SpotResult result = SPOT_FAILED;
+	Bool applied = TRUE;
 	Int packetFileSize = 0;
 	if (isHost)
 	{
@@ -949,7 +951,7 @@ Network::SpotResult Network::performSpotRepair(Bool isHost)
 			// The packet router repairs itself first, the same way as everybody, and tells its table after the repair.
 			if (SpotRepair::buildPacket(table, tables, packet, report))
 			{
-				SpotRepair::applyPacket(packet, report);
+				applied = SpotRepair::applyPacket(packet, report);
 				SpotRepair::finishPacket(packet);
 				result = SPOT_DONE;
 			}
@@ -989,11 +991,7 @@ Network::SpotResult Network::performSpotRepair(Bool isHost)
 	else if (ok && SpotRepair::isSpotPacket(packet, m_lastResyncFrame))
 	{
 		result = SPOT_DONE;
-		if (!SpotRepair::applyPacket(packet, report))
-		{
-			// The next mismatch, if there is one, goes to the full resync.
-			report.concat("the match still differs\n");
-		}
+		applied = SpotRepair::applyPacket(packet, report);
 	}
 	else if (ok)
 	{
@@ -1004,11 +1002,33 @@ Network::SpotResult Network::performSpotRepair(Bool isHost)
 	if (result == SPOT_DONE)
 	{
 		FrameShots::spotTestStop(3);
-		m_conMgr->setFileProgress(packetPath, RESYNC_LOADED);
-		while (!m_conMgr->isEveryoneAtFileProgress(packetPath, RESYNC_LOADED, SPOT_SILENCE_TIMEOUT))
+		// A computer whose load stopped half way, or whose match still differs from the table of the packet router, says so
+		// with its progress. When everybody has told, everybody knows the same and all go on with the full resync at once:
+		// the match of that computer is not fit to go on until the next checksum.
+		m_conMgr->setFileProgress(packetPath, applied ? RESYNC_LOADED : SPOT_LOAD_FAILED);
+		Bool everyoneTold = m_conMgr->isEveryoneAtFileProgress(packetPath, RESYNC_LOADED, SPOT_SILENCE_TIMEOUT);
+		while (!everyoneTold)
 		{
 			if (timeGetTime() - applyTime > RESYNC_LOAD_TIMEOUT || !serviceResync())
 				break;
+			everyoneTold = m_conMgr->isEveryoneAtFileProgress(packetPath, RESYNC_LOADED, SPOT_SILENCE_TIMEOUT);
+		}
+		Bool anyFailed = !applied;
+		const UnsignedByte mask = m_conMgr->getConnectedPlayerMask();
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if ((mask & (1 << i)) && m_conMgr->getFileTransferProgress(i, packetPath) >= SPOT_LOAD_FAILED)
+				anyFailed = TRUE;
+		}
+		if (anyFailed && everyoneTold && !m_resyncHostLost)
+		{
+			report.concat(applied ? "the repair did not work on another computer, full resync now\n" : "the repair did not work here, full resync now\n");
+			result = SPOT_FULL;
+		}
+		else if (!applied)
+		{
+			// The next mismatch, if there is one, goes to the full resync.
+			report.concat("the match still differs\n");
 		}
 	}
 	DeleteFile(packetPath.str());

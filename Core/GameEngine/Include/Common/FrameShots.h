@@ -65,6 +65,9 @@ public:
 
 	/// -spotSetup <frame>: every copy puts a transport with two passengers into the match at this frame, the same everywhere.
 	static void setSpotSetupFrame(UnsignedInt frame);
+	/// -recoilTest <frame>: every copy puts two Humvees into the match between two logic updates. One drives a bit and stops,
+	/// the other stands next to an enemy command center and is told to attack it 60 frames later, without moving.
+	static void setRecoilTestFrame(UnsignedInt frame);
 
 	/// -spotTest <list>: writes the spot repair table at the listed frames to Save\spot_<frame>.tbl; -spotSelfTest also loads every
 	/// object again from its own data there and reports what changed.
@@ -77,8 +80,10 @@ public:
 	static void setTestPacketLoss(Int percent);
 	/// -spotTestStop <phase>:<seconds>: in a spot repair, this copy stops for so many seconds (0: quits at once, like a crash)
 	/// at phase 1 (table made), 2 (tables and packet exchanged) or 3 (packet loaded, before the wait for everybody).
+	/// Phase 4: the load of the packet stops half way, after the first object, as if its data could not be read.
 	static void setSpotTestStop(const char *phaseAndSeconds);
 	static void spotTestStop(Int phase);
+	static Bool spotTestBreakLoad();
 	static Bool isTestPacketLost();
 
 	static Bool isEnabled() { return s_enabled; }
