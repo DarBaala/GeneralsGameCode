@@ -7,6 +7,7 @@ option(RTS_BUILD_DX8_TOOLS "Build the tools that are not ported to Direct3D 12 y
 option(RTS_BUILD_ZEROHOUR "Build Zero Hour code." ON)
 option(RTS_BUILD_GENERALS "Build Generals code." ON)
 option(RTS_BUILD_OPTION_PROFILE "Build code with the \"Profile\" configuration." OFF)
+option(RTS_BUILD_OPTION_NETWORK_SIMULATION "Build the test option -netSim (delay, loss and upload limit in the game's UDP layer). Never for players." OFF)
 option(RTS_BUILD_OPTION_PROFILE_TRACY "Build code with Tracy profiling enabled." OFF)
 option(RTS_BUILD_OPTION_DEBUG "Build code with the \"Debug\" configuration." OFF)
 option(RTS_BUILD_OPTION_ASAN "Build code with Address Sanitizer." OFF)
@@ -97,4 +98,8 @@ endif()
 
 if(RTS_BUILD_OPTION_PROFILE)
     target_compile_definitions(core_config INTERFACE RTS_PROFILE_LEGACY)
+endif()
+
+if(RTS_BUILD_OPTION_NETWORK_SIMULATION)
+    target_compile_definitions(core_config INTERFACE RTS_NETWORK_SIMULATION=1)
 endif()

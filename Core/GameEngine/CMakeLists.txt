@@ -555,6 +555,7 @@ set(GAMEENGINE_SRC
 #    Include/GameNetwork/GUIUtil.h
     Include/GameNetwork/AdapterChoice.h
     Include/GameNetwork/IPEnumeration.h
+    Include/GameNetwork/NetworkSimulation.h
     Include/GameNetwork/LANAPI.h
     Include/GameNetwork/LANAPICallbacks.h
     Include/GameNetwork/LANGameInfo.h
@@ -1166,6 +1167,7 @@ set(GAMEENGINE_SRC
 #    Source/GameNetwork/GUIUtil.cpp
     Source/GameNetwork/AdapterChoice.cpp
     Source/GameNetwork/IPEnumeration.cpp
+    Source/GameNetwork/NetworkSimulation.cpp
     Source/GameNetwork/LANAPI.cpp
     Source/GameNetwork/LANAPICallbacks.cpp
     Source/GameNetwork/LANAPIhandlers.cpp

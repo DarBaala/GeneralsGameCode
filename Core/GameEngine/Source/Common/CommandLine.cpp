@@ -35,6 +35,7 @@
 #include "Common/version.h"
 #include "Common/WorkingDirectory.h"
 #include "GameNetwork/AdapterChoice.h"
+#include "GameNetwork/NetworkSimulation.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
 #include "GameClient/GameText.h"
@@ -1286,6 +1287,19 @@ Int parseAdapterSelfTest(char *args[], int num)
 	return 1;
 }
 
+#if RTS_NETWORK_SIMULATION
+// Test builds only: a bad network for this copy, see NetworkSimulation.h.
+Int parseNetSim(char *args[], int num)
+{
+	if (num > 1)
+	{
+		NetworkSimulation::setOptions(args[1]);
+		return 2;
+	}
+	return 1;
+}
+#endif
+
 Int parseSpotSelfTest(char *args[], int num)
 {
 	FrameShots::setSpotSelfTest(TRUE);
@@ -1879,6 +1893,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-skirmishSides", parseSkirmishSides },
 	{ "-spotTest", parseSpotTest },
 	{ "-spotSelfTest", parseSpotSelfTest },
+#if RTS_NETWORK_SIMULATION
+	{ "-netSim", parseNetSim },
+#endif
 	{ "-adapterSelfTest", parseAdapterSelfTest },
 	{ "-spotTestAfter", parseSpotTestAfter },
 	{ "-shotDir", parseShotDir },

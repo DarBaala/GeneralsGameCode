@@ -27,6 +27,7 @@
 
 #include "Common/crc.h"
 #include "Common/FrameShots.h"
+#include "GameNetwork/NetworkSimulation.h"
 #include "GameNetwork/Transport.h"
 #include "GameNetwork/NetworkInterface.h"
 
@@ -72,6 +73,22 @@ Transport::Transport()
 {
 	m_winsockInit = false;
 	m_udpsock = nullptr;
+	m_netSim = nullptr;
+}
+
+// TheSuperHackers @feature All packets go through these two, so that -netSim (test builds only) can delay and lose them.
+Int Transport::socketWrite(const unsigned char *msg, UnsignedInt len, UnsignedInt ip, UnsignedShort port)
+{
+	if (m_netSim != nullptr)
+		return m_netSim->write(m_udpsock, msg, len, ip, port);
+	return m_udpsock->Write(msg, len, ip, port);
+}
+
+Int Transport::socketRead(unsigned char *msg, UnsignedInt len, sockaddr_in *from)
+{
+	if (m_netSim != nullptr)
+		return m_netSim->read(m_udpsock, msg, len, from);
+	return m_udpsock->Read(msg, len, from);
 }
 
 Transport::~Transport()
@@ -153,6 +170,9 @@ Bool Transport::init( UnsignedInt ip, UnsignedShort port )
 
 	m_port = port;
 
+	delete m_netSim;
+	m_netSim = NetworkSimulation::isEnabled() ? NEW NetworkSimulation(port) : nullptr;
+
 #if defined(RTS_DEBUG)
 	if (TheGlobalData->m_latencyAverage > 0 || TheGlobalData->m_latencyNoise)
 		m_useLatency = true;
@@ -166,6 +186,8 @@ Bool Transport::init( UnsignedInt ip, UnsignedShort port )
 
 void Transport::reset()
 {
+	delete m_netSim;
+	m_netSim = nullptr;
 	delete m_udpsock;
 	m_udpsock = nullptr;
 
@@ -215,6 +237,9 @@ Bool Transport::doSend() {
 		m_unknownBytes[m_statisticsSlot] = 0;
 	}
 
+	if (m_netSim != nullptr)
+		m_netSim->update(m_udpsock);
+
 	// Send all messages
 	for (size_t i = 0; i < ARRAY_SIZE(m_outBuffer); ++i)
 	{
@@ -227,7 +252,7 @@ Bool Transport::doSend() {
 			// Therefore, transmitted data needs to add the extra bytes of the network header to the payloads length
 			int bytesToSend = m_outBuffer[i].length + sizeof(TransportMessageHeader);
 			// Send this message
-			if ((bytesSent = m_udpsock->Write((unsigned char *)(&m_outBuffer[i]), bytesToSend, m_outBuffer[i].addr, m_outBuffer[i].port)) > 0)
+			if ((bytesSent = socketWrite((unsigned char *)(&m_outBuffer[i]), bytesToSend, m_outBuffer[i].addr, m_outBuffer[i].port)) > 0)
 			{
 				//DEBUG_LOG(("Sending %d bytes to %d.%d.%d.%d:%d", bytesToSend, PRINTF_IP_AS_4_INTS(m_outBuffer[i].addr), m_outBuffer[i].port));
 				m_outgoingPackets[m_statisticsSlot]++;
@@ -301,7 +326,7 @@ Bool Transport::doRecv()
 	int len = MAX_NETWORK_MESSAGE_LEN;
 	size_t bufferIndex = 0;
 //	DEBUG_LOG(("Transport::doRecv - checking"));
-	while ( (len=m_udpsock->Read(buf, MAX_NETWORK_MESSAGE_LEN, &from)) > 0 )
+	while ( (len=socketRead(buf, MAX_NETWORK_MESSAGE_LEN, &from)) > 0 )
 	{
 #if defined(RTS_DEBUG)
 		// Packet loss simulation

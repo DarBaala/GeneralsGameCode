@@ -83,6 +83,10 @@ public:
 private:
 	Bool m_winsockInit;
 	UDP *m_udpsock;
+	class NetworkSimulation *m_netSim; ///< -netSim in test builds, else null.
+
+	Int socketWrite(const unsigned char *msg, UnsignedInt len, UnsignedInt ip, UnsignedShort port);
+	Int socketRead(unsigned char *msg, UnsignedInt len, sockaddr_in *from);
 
 	// Latency insertion and packet loss
 	Bool m_useLatency;
