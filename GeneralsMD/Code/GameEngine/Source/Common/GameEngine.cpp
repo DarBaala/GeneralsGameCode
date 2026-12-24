@@ -918,11 +918,17 @@ void GameEngine::update()
 			// VERIFY CRC needs to be in this code block.  Please to not pull TheGameLogic->update() inside this block.
 			VERIFY_CRC
 
-			TheRadar->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_RADAR);
+				TheRadar->UPDATE();
+			}
 
 			/// @todo Move audio init, update, etc, into GameClient update
 
-			TheAudio->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_AUDIO);
+				TheAudio->UPDATE();
+			}
 			{
 				FrameProfile::Scope profile(FrameProfile::STAGE_CLIENT);
 				TheGameClient->UPDATE();
@@ -931,10 +937,14 @@ void GameEngine::update()
 			// TheSuperHackers @feature Save frame shots after the client update has drawn the frame.
 			FrameShots::onClientUpdated();
 
-			TheMessageStream->propagateMessages();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_MESSAGES);
+				TheMessageStream->propagateMessages();
+			}
 
 			if (TheNetwork != nullptr)
 			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_NETWORK);
 				TheNetwork->UPDATE();
 			}
 		}
@@ -965,7 +975,10 @@ void GameEngine::update()
 	}
 
 	// TheSuperHackers @feature Keeps the record of this run up to date. Headless replay simulation calls it from its own loop.
-	CrashRecord::updateFromGame();
+	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_CRASH_RECORD);
+		CrashRecord::updateFromGame();
+	}
 }
 
 // Horrible reference, but we really, really need to know if we are windowed.
@@ -1045,7 +1058,10 @@ void GameEngine::execute()
 				}
 			}
 
-			TheFramePacer->update();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_PACER);
+				TheFramePacer->update();
+			}
 		}
 
 #ifdef PERF_TIMERS

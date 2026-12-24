@@ -48,6 +48,7 @@
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/Common/W3DConvert.h"
 #include "WW3D2/ww3d.h"
+#include "Common/FrameProfile.h"
 #include "WW3D2/hanim.h"
 
 #include "Common/UnitTimings.h" //Contains the DO_UNIT_TIMINGS define jba.
@@ -432,7 +433,10 @@ void W3DInGameUI::draw()
 
 	postDraw();
 
-	TheWindowManager->winRepaint();
+	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_DRAW_WINDOWS);
+		TheWindowManager->winRepaint();
+	}
 
 	postWindowDraw();
 

@@ -546,6 +546,8 @@ void GameClient::update()
 		}
 	}
 
+	const __int64 inputStart = FrameProfile::isEnabled() ? FrameProfile::ticks() : 0;
+
 	//Update snow particles.
 	if (TheSnowManager)
 		TheSnowManager->UPDATE();
@@ -587,6 +589,9 @@ void GameClient::update()
       TheInGameUI->setCameraTrackingDrawable( FALSE );
   }
 
+	if (inputStart != 0)
+		FrameProfile::add(FrameProfile::STAGE_INPUT, inputStart);
+
 	if (m_intro != nullptr)
 	{
 		// redraw all views, update the GUI
@@ -597,11 +602,13 @@ void GameClient::update()
 
 	// update the window system itself
 	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_WINDOW_MANAGER);
 		TheWindowManager->UPDATE();
 	}
 
 	// update the video player
 	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_VIDEO);
 		TheVideoPlayer->UPDATE();
 	}
 
@@ -709,11 +716,13 @@ void GameClient::update()
 
 	// update the terrain visuals
 	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_TERRAIN_VISUAL);
 		TheTerrainVisual->UPDATE();
 	}
 
 	// update display
 	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_DISPLAY_UPDATE);
 		TheDisplay->UPDATE();
 	}
 
@@ -733,21 +742,25 @@ void GameClient::update()
 	// redraw all views, update the GUI
 	//if(TheGameLogic->getFrame() >= 2)
 
+		FrameProfile::Scope profile(FrameProfile::STAGE_DRAW);
 		TheDisplay->DRAW();
 	}
 
 	{
 		// let display string factory handle its update
+		FrameProfile::Scope profile(FrameProfile::STAGE_STRINGS);
 		TheDisplayStringManager->update();
 	}
 
 	{
 		// update the shell
+		FrameProfile::Scope profile(FrameProfile::STAGE_SHELL);
 		TheShell->UPDATE();
 	}
 
 	{
 		// update the in game UI
+		FrameProfile::Scope profile(FrameProfile::STAGE_INGAME_UI_UPDATE);
 		TheInGameUI->UPDATE();
 	}
 }

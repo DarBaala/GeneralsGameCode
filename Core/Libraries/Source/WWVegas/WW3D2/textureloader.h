@@ -44,6 +44,10 @@
 
 class StringClass;
 class DX12TextureClass;
+
+// -perfLog hitch log: called on the main thread after a slow load on first use. kind 0 = texture, 1 = W3D file;
+// start is the QueryPerformanceCounter value when the load began. Null when the hitch log is off.
+extern void (*WW3D_Hitch_Event_Hook)(int kind, const char * name, unsigned long long start, unsigned long long bytes);
 class TextureLoadTaskClass;
 class TextureLoadTaskListClass;
 

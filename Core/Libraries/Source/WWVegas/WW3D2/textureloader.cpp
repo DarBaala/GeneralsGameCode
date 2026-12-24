@@ -660,9 +660,42 @@ void TextureLoader::Request_Background_Loading(TextureBaseClass *tc)
 }
 
 
+void (*WW3D_Hitch_Event_Hook)(int kind, const char * name, unsigned long long start, unsigned long long bytes) = nullptr;
+
+namespace
+{
+	// Reports a synchronous texture load to the hitch log, with the bytes it queued for upload.
+	class HitchTextureScope
+	{
+	public:
+		explicit HitchTextureScope(TextureBaseClass * texture) : Texture(nullptr), Start(0), Bytes(0)
+		{
+			if (WW3D_Hitch_Event_Hook != nullptr && texture != nullptr && !texture->Is_Initialized() && DX12Device_Is_Main_Thread())
+			{
+				Texture = texture;
+				Start = DX12Device_Query_Ticks();
+				Bytes = DX12Device_Counters.TextureUploadBytes;
+			}
+		}
+		~HitchTextureScope()
+		{
+			if (Texture != nullptr)
+			{
+				const unsigned long long now_bytes = DX12Device_Counters.TextureUploadBytes;
+				WW3D_Hitch_Event_Hook(0, Texture->Get_Texture_Name().str(), Start, now_bytes >= Bytes ? now_bytes - Bytes : 0);
+			}
+		}
+	private:
+		TextureBaseClass * Texture;
+		unsigned long long Start;
+		unsigned long long Bytes;
+	};
+}
+
 void TextureLoader::Request_Foreground_Loading(TextureBaseClass *tc)
 {
 	WWPROFILE(("TextureLoader::Request_Foreground_Loading()"));
+	HitchTextureScope hitch_scope(tc);
 	// Grab the foreground lock. This prevents the foreground thread
 	// from retiring the load tasks for this texture. It also
 	// serializes calls to Request_Foreground_Loading from other

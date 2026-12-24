@@ -42,6 +42,7 @@
 #include "MilesAudioDevice/MilesAudioManager.h"
 
 #include "Common/AudioAffect.h"
+#include "Common/FrameProfile.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioRequest.h"
 #include "Common/AudioSettings.h"
@@ -3254,6 +3255,8 @@ void *AudioFileCache::openFile( AudioEventRTS *eventToOpenFrom )
 	}
 
 	// Couldn't find the file, so actually open it.
+	// -perfLog hitch log: reading and decoding a sound on first play
+	FrameProfile::EventScope hitchProfile(FrameProfile::EVENT_SOUND, strToFind.str(), 1.0);
 	File *file = TheFileSystem->openFile(strToFind.str());
 	if (!file) {
 		DEBUG_ASSERTLOG(strToFind.isEmpty(), ("Missing Audio File: '%s'", strToFind.str()));

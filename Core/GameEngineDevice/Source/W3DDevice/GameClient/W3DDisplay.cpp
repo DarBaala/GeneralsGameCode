@@ -102,6 +102,45 @@ static void drawFramerateBar();
 #include "WW3D2/sortingrenderer.h"
 #include "WW3D2/textureloader.h"
 #include "WW3D2/Backend/DX12/dx12device.h"
+
+// -perfLog hitch log: slow texture and W3D loads of the WW3D library go into the frame record.
+static void hitchLoadHook(int kind, const char *name, unsigned long long start, unsigned long long bytes)
+{
+	FrameProfile::addEvent(kind == 0 ? FrameProfile::EVENT_TEXTURE : FrameProfile::EVENT_MODEL, name, (__int64)start, bytes, 1.0);
+}
+
+// -perfLog hitch log: the device counters of the frames just presented go into the frame record.
+static void takeHitchCounters()
+{
+	if (!FrameProfile::isEnabled())
+		return;
+	DX12FrameCounters c;
+	DX12Device_Take_Presented_Counters(c);
+	LARGE_INTEGER frequency;
+	QueryPerformanceFrequency(&frequency);
+	const double ms = 1000.0 / (double)frequency.QuadPart;
+	FrameProfile::setCounter(FrameProfile::COUNTER_PSO_CREATES, (double)c.PipelineCreates);
+	FrameProfile::setCounter(FrameProfile::COUNTER_PSO_MS, c.PipelineCreateTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_SHADER_COMPILES, (double)c.ShaderCompiles);
+	FrameProfile::setCounter(FrameProfile::COUNTER_SHADER_MS, c.ShaderCompileTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_SHADER_CACHE_HITS, (double)c.ShaderCacheHits);
+	FrameProfile::setCounter(FrameProfile::COUNTER_TEXTURE_LOAD_MS, c.TextureLoadTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_TEXTURE_CREATE_MS, c.TextureCreateTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_TEXTURE_UPLOADS, (double)c.TextureUploads);
+	FrameProfile::setCounter(FrameProfile::COUNTER_TEXTURE_UPLOAD_KB, c.TextureUploadBytes / 1024.0);
+	FrameProfile::setCounter(FrameProfile::COUNTER_UPLOAD_EXECUTES, (double)c.UploadExecutes);
+	FrameProfile::setCounter(FrameProfile::COUNTER_UPLOAD_EXECUTE_MS, c.UploadExecuteTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_SLOT_N, (double)c.FenceWaits[DX12_WAIT_FRAME_SLOT]);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_SLOT_MS, c.FenceWaitTicks[DX12_WAIT_FRAME_SLOT] * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_UPLOADS_N, (double)c.FenceWaits[DX12_WAIT_UPLOADS]);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_UPLOADS_MS, c.FenceWaitTicks[DX12_WAIT_UPLOADS] * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_FLUSH_N, (double)c.FenceWaits[DX12_WAIT_FLUSH]);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_FLUSH_MS, c.FenceWaitTicks[DX12_WAIT_FLUSH] * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_WAIT_OTHER_MS, c.FenceWaitTicks[DX12_WAIT_OTHER] * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_DRAWS, (double)c.DrawCalls);
+	FrameProfile::setCounter(FrameProfile::COUNTER_SUBMIT_MS, c.SubmitTicks * ms);
+	FrameProfile::setCounter(FrameProfile::COUNTER_PRESENT_MS, c.PresentTicks * ms);
+}
 #include "WW3D2/mesh.h"
 #include "WW3D2/hlod.h"
 #include "WW3D2/meshmatdesc.h"
@@ -788,6 +827,8 @@ void W3DDisplay::init()
 		return;
 
 	}
+	if (FrameProfile::isEnabled())
+		WW3D_Hitch_Event_Hook = hitchLoadHook;
 	// Override the W3D File system
 	TheW3DFileSystem = NEW W3DFileSystem;
 
@@ -2131,7 +2172,13 @@ AGAIN:
 		{
 			//USE_PERF_TIMER(BigAssRenderLoop)
 			static Bool couldRender = true;
-			if ((TheGlobalData->m_breakTheMovie == FALSE) && (TheGlobalData->m_disableRender == false) && WW3D::Begin_Render( true, true, Vector3( 0.0f, 0.0f, 0.0f ), TheWaterTransparency->m_minWaterOpacity ) == WW3D_ERROR_OK)
+			Bool beganRender = FALSE;
+			if ((TheGlobalData->m_breakTheMovie == FALSE) && (TheGlobalData->m_disableRender == false))
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_BEGIN_RENDER);
+				beganRender = WW3D::Begin_Render( true, true, Vector3( 0.0f, 0.0f, 0.0f ), TheWaterTransparency->m_minWaterOpacity ) == WW3D_ERROR_OK;
+			}
+			if (beganRender)
 			{
 
 				if(TheGlobalData->m_loadScreenRender == TRUE)
@@ -2140,6 +2187,7 @@ AGAIN:
 					if( TheMouse )
 						TheMouse->draw();	//keep applying the current cursor style so it remains hidden if needed.
 					WW3D::End_Render();
+					takeHitchCounters();
 					continue;
 				}
 				couldRender = true;
@@ -2234,6 +2282,7 @@ AGAIN:
 #endif
 				// render is all done!
 				{ FrameProfile::Scope profile(FrameProfile::STAGE_PRESENT); WW3D::End_Render(); }
+				takeHitchCounters();
 			}
 			else
 			{

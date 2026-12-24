@@ -441,6 +441,24 @@ Int parsePerfLog(char *[], int)
 	return 1;
 }
 
+// Test only: made-up menu clicks for freeze measurements, see FrameProfile::setTest. Turns -perfLog on.
+Int parseHitchTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameProfile::enable();
+		FrameProfile::setTest(args[1]);
+	}
+	return 2;
+}
+
+// Test only: the sound is decoded and mixed as usual, then silence goes to the device, see FrameProfile::muteOutput.
+Int parseMuteOutput(char *[], int)
+{
+	FrameProfile::muteOutput();
+	return 1;
+}
+
 // Allow this copy to run next to another one, for tests on one computer.
 Int parseMultiInstance(char *[], int)
 {
@@ -1801,6 +1819,8 @@ static CommandLineParam paramsForStartup[] =
 	// TheSuperHackers @feature 2026 Write the Direct3D 12 performance counters to dx12stats.log.
 	{ "-dx12stats", parseDX12Stats },
 	{ "-perfLog", parsePerfLog },
+	{ "-hitchTest", parseHitchTest },
+	{ "-muteOutput", parseMuteOutput },
 	{ "-multiInstance", parseMultiInstance },
 
 	// TheSuperHackers @feature 2026 Use another user data folder (settings, replays, saves, logs).

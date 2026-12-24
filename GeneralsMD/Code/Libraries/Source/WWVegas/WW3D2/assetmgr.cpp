@@ -112,6 +112,7 @@
 #include "w3dexclusionlist.h"
 #include <WWLib/INI.h>
 #include <windows.h>
+#include "textureloader.h"
 #include "WWDebug/wwprofile.h"
 #include "assetstatus.h"
 #include "ringobj.h"
@@ -512,6 +513,11 @@ void WW3DAssetManager::Create_Asset_List(DynamicVectorClass<StringClass> & model
 bool WW3DAssetManager::Load_3D_Assets( const char * filename )
 {
 	bool result = false;
+	// -perfLog hitch log: a W3D file loaded on first use
+	LARGE_INTEGER hitch_start;
+	hitch_start.QuadPart = 0;
+	if (WW3D_Hitch_Event_Hook != nullptr)
+		QueryPerformanceCounter(&hitch_start);
 
 	FileClass * file = _TheFileFactory->Get_File( filename );
 	if ( file ) {
@@ -523,6 +529,8 @@ bool WW3DAssetManager::Load_3D_Assets( const char * filename )
 		_TheFileFactory->Return_File( file );
 	}
 
+	if (hitch_start.QuadPart != 0 && WW3D_Hitch_Event_Hook != nullptr)
+		WW3D_Hitch_Event_Hook(1, filename, (unsigned long long)hitch_start.QuadPart, 0);
 	return result;
 }
 

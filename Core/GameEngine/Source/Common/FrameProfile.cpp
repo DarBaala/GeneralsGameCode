@@ -1,23 +1,460 @@
 #include "PreRTS.h"
 #include "Common/FrameProfile.h"
 #include "Common/GlobalData.h"
+#include "Common/GameEngine.h"
+#include "Common/NameKeyGenerator.h"
+#include "GameClient/Gadget.h"
+#include "GameClient/GadgetComboBox.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/GameWindow.h"
+#include "GameClient/GameWindowManager.h"
 #include "GameClient/ParticleSys.h"
+#include "GameClient/Shell.h"
+#include "GameClient/WindowLayout.h"
 #include "GameLogic/GameLogic.h"
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <vector>
 
 bool FrameProfile::s_enabled = false;
+bool FrameProfile::s_muteOutput = false;
 
 namespace
 {
 	enum { LOGIC_FRAMES_PER_LINE = 300 };
-	__int64 s_ticks[FrameProfile::STAGE_COUNT];
-	int s_calls[FrameProfile::STAGE_COUNT];
+	__int64 s_ticks[FrameProfile::STAGE_PERF_COUNT];
+	int s_calls[FrameProfile::STAGE_PERF_COUNT];
 	std::vector<float> s_frameMs;
 	__int64 s_lastFrame = 0;
 	UnsignedInt s_lineStart = 0;
 	FILE *s_file = nullptr;
+
+	// ---- hitch log: one engine frame ----
+	enum { HITCH_MIN_MS = 100, SUMMARY_FRAMES = 600, MAX_EVENTS = 24, EVENT_NAME = 80 };
+	const char *const s_stageNames[FrameProfile::STAGE_COUNT] =
+	{
+		"logic", "client", "drawables", "particles", "particle_draw", "views", "ui", "present",
+		"radar", "audio", "messages", "network", "crash_record", "windows_os", "pacer",
+		"input", "window_manager", "video", "terrain_visual", "display_update", "draw", "draw_windows", "begin_render",
+		"strings", "shell", "ingame_ui_update"
+	};
+	const char *const s_counterNames[FrameProfile::COUNTER_COUNT] =
+	{
+		"pso_creates", "pso_ms", "shader_compiles", "shader_ms", "shader_cache_hits",
+		"tex_load_ms", "tex_create_ms", "tex_uploads", "tex_upload_kb", "upload_execs", "upload_exec_ms",
+		"wait_slot_n", "wait_slot_ms", "wait_uploads_n", "wait_uploads_ms", "wait_flush_n", "wait_flush_ms", "wait_other_ms",
+		"draws", "submit_ms", "present_call_ms"
+	};
+	const char *const s_eventNames[FrameProfile::EVENT_COUNT] = { "tex", "model", "sound", "replay_flush", "winmsg" };
+
+	struct HitchEvent
+	{
+		int kind;
+		float ms;
+		unsigned long long bytes;
+		char name[EVENT_NAME];
+	};
+
+	__int64 s_frameTicks[FrameProfile::STAGE_COUNT];
+	double s_counters[FrameProfile::COUNTER_COUNT];
+	HitchEvent s_events[MAX_EVENTS];
+	int s_eventCount = 0;
+	int s_eventsDropped = 0;
+	double s_eventMs[FrameProfile::EVENT_COUNT];
+	int s_eventN[FrameProfile::EVENT_COUNT];
+	__int64 s_frameStart = 0;
+	unsigned s_renderCount = 0;
+	DWORD s_mainThread = 0;
+	double s_toMs = 0.0;
+
+	// -muteOutput: what the mix held before it was replaced by silence (written by the audio thread)
+	std::atomic<unsigned> s_mutedPeakMilli(0);
+	std::atomic<unsigned long long> s_mutedFrames(0);
+
+	// summary
+	std::vector<float> s_sumFrames;
+	std::string s_sumMode;
+	std::string s_sumLayout;
+
+	// ---- writer thread: the main thread only queues text ----
+	std::mutex s_queueMutex;
+	std::condition_variable s_queueWake;
+	std::deque<std::string> s_hitchQueue;
+	std::deque<std::string> s_sumQueue;
+	bool s_writerQuit = false;
+	std::thread s_writer;
+	std::string s_hitchPath;
+	std::string s_sumPath;
+
+	void writerMain()
+	{
+		FILE *hitch = fopen(s_hitchPath.c_str(), "w");
+		FILE *sum = fopen(s_sumPath.c_str(), "w");
+		for (;;)
+		{
+			std::deque<std::string> hitchLines, sumLines;
+			bool quit;
+			{
+				std::unique_lock<std::mutex> lock(s_queueMutex);
+				s_queueWake.wait_for(lock, std::chrono::seconds(2), [] { return s_writerQuit || !s_hitchQueue.empty() || !s_sumQueue.empty(); });
+				hitchLines.swap(s_hitchQueue);
+				sumLines.swap(s_sumQueue);
+				quit = s_writerQuit;
+			}
+			if (hitch != nullptr && !hitchLines.empty())
+			{
+				for (size_t i = 0; i < hitchLines.size(); ++i)
+					fputs(hitchLines[i].c_str(), hitch);
+				fflush(hitch);
+			}
+			if (sum != nullptr && !sumLines.empty())
+			{
+				for (size_t i = 0; i < sumLines.size(); ++i)
+					fputs(sumLines[i].c_str(), sum);
+				fflush(sum);
+			}
+			if (quit)
+				break;
+		}
+		if (hitch != nullptr)
+			fclose(hitch);
+		if (sum != nullptr)
+			fclose(sum);
+	}
+
+	void stopWriter()
+	{
+		if (!s_writer.joinable())
+			return;
+		{
+			std::lock_guard<std::mutex> lock(s_queueMutex);
+			s_writerQuit = true;
+		}
+		s_queueWake.notify_one();
+		s_writer.join();
+	}
+
+	void queueLine(bool summary, const std::string &line)
+	{
+		{
+			std::lock_guard<std::mutex> lock(s_queueMutex);
+			(summary ? s_sumQueue : s_hitchQueue).push_back(line);
+		}
+		s_queueWake.notify_one();
+	}
+
+	bool startWriter()
+	{
+		if (s_writer.joinable())
+			return true;
+		if (TheGlobalData == nullptr)
+			return false;
+		AsciiString dir = TheGlobalData->getPath_UserData();
+		s_hitchPath = std::string(dir.str()) + "hitch.csv";
+		s_sumPath = std::string(dir.str()) + "hitch_sum.csv";
+
+		LARGE_INTEGER freq;
+		QueryPerformanceFrequency(&freq);
+		std::string header = "# qpc_freq=" + std::to_string((long long)freq.QuadPart) + " min_ms=" + std::to_string((int)HITCH_MIN_MS) + "\n";
+		header += "time,qpc_start,qpc_end,render,logic_frame,mode,layout,frame_ms,rest_ms";
+		for (int i = 0; i < FrameProfile::STAGE_COUNT; ++i)
+			header += std::string(",") + s_stageNames[i] + "_ms";
+		for (int i = 0; i < FrameProfile::COUNTER_COUNT; ++i)
+			header += std::string(",") + s_counterNames[i];
+		for (int i = 0; i < FrameProfile::EVENT_COUNT; ++i)
+			header += std::string(",") + s_eventNames[i] + "_n," + s_eventNames[i] + "_ms";
+		header += ",objects,particles,events\n";
+		s_hitchQueue.push_back(header);
+		s_sumQueue.push_back("time,mode,layout,frames,avg_ms,p99_ms,max_ms,over100,over200,over500,over1000,muted_mix_peak,muted_frames\n");
+
+		s_writer = std::thread(writerMain);
+		atexit(stopWriter);
+		return true;
+	}
+
+	void timeText(char *text, size_t size)
+	{
+		SYSTEMTIME t;
+		GetLocalTime(&t);
+		snprintf(text, size, "%02u:%02u:%02u.%03u", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+	}
+
+	const char *currentMode()
+	{
+		if (TheGameLogic == nullptr)
+			return "start";
+		if (TheGameLogic->isInShellGame())
+			return "shell";
+		if (TheGameLogic->isInGame())
+			return "match";
+		return "menu";
+	}
+
+	std::string currentLayout()
+	{
+		if (TheShell == nullptr || !TheShell->isShellActive())
+			return std::string();
+		WindowLayout *top = TheShell->top();
+		if (top == nullptr)
+			return std::string();
+		std::string name = top->getFilename().str();
+		const size_t slash = name.find_last_of("\\/");
+		if (slash != std::string::npos)
+			name = name.substr(slash + 1);
+		return name;
+	}
+
+	void flushSummary(const char *timeNow)
+	{
+		if (s_sumFrames.empty())
+			return;
+		double total = 0.0;
+		int over[4] = { 0, 0, 0, 0 };
+		for (size_t i = 0; i < s_sumFrames.size(); ++i)
+		{
+			const float ms = s_sumFrames[i];
+			total += ms;
+			over[0] += ms > 100.0f;
+			over[1] += ms > 200.0f;
+			over[2] += ms > 500.0f;
+			over[3] += ms > 1000.0f;
+		}
+		std::sort(s_sumFrames.begin(), s_sumFrames.end());
+		const size_t count = s_sumFrames.size();
+		char line[512];
+		snprintf(line, sizeof(line), "%s,%s,%s,%u,%.3f,%.3f,%.3f,%d,%d,%d,%d,%.3f,%llu\n", timeNow, s_sumMode.c_str(), s_sumLayout.c_str(), (unsigned)count,
+			total / count, s_sumFrames[(count - 1) * 99 / 100], s_sumFrames[count - 1], over[0], over[1], over[2], over[3],
+			s_mutedPeakMilli.exchange(0) / 1000.0, (unsigned long long)s_mutedFrames.exchange(0));
+		queueLine(true, line);
+		s_sumFrames.clear();
+	}
+
+	// ---- -hitchTest: made-up menu clicks through the real window messages ----
+	// menu        main menu for 180 s, then quit
+	// lan<N>      main menu 20 s, LAN lobby, host a game, then 6 rounds: slots 1..N (N = 1..7) get another computer player
+	//             level, 1.5 s apart; then 10 s and quit. Every action goes to hitch_sum.csv as a "# action" line.
+	std::string s_test;
+	int s_testStep = -1;
+	double s_testNextMs = 0.0;
+	__int64 s_testStart = 0;
+
+	void testAction(const char *what, bool ok)
+	{
+		char timeNow[32];
+		timeText(timeNow, sizeof(timeNow));
+		char line[256];
+		snprintf(line, sizeof(line), "# action %s qpc=%lld %s%s\n", timeNow, (long long)FrameProfile::ticks(), what, ok ? "" : " (FAILED)");
+		queueLine(true, line);
+	}
+
+	GameWindow *findWindow(const char *name)
+	{
+		if (TheWindowManager == nullptr || TheNameKeyGenerator == nullptr)
+			return nullptr;
+		return TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey(name));
+	}
+
+	bool clickButton(const char *name)
+	{
+		GameWindow *button = findWindow(name);
+		bool ok = button != nullptr && button->winGetOwner() != nullptr;
+		if (ok)
+			TheWindowManager->winSendSystemMsg(button->winGetOwner(), GBM_SELECTED, (WindowMsgData)button, 0);
+		std::string what = std::string("click ") + name;
+		testAction(what.c_str(), ok);
+		return ok;
+	}
+
+	bool selectCombo(const char *name, int pos)
+	{
+		GameWindow *combo = findWindow(name);
+		bool ok = combo != nullptr;
+		if (ok)
+			GadgetComboBoxSetSelectedPos(combo, pos);
+		char what[160];
+		snprintf(what, sizeof(what), "select %s = %d", name, pos);
+		testAction(what, ok);
+		return ok;
+	}
+
+	void quitTest()
+	{
+		testAction("quit", true);
+		if (TheGameEngine != nullptr)
+			TheGameEngine->setQuitting(TRUE);
+	}
+
+	void runTest(__int64 now)
+	{
+		if (s_test.empty() || s_testStep == -2)
+			return;
+		const std::string layout = currentLayout();
+		if (s_test == "replay")
+		{
+			// quits when the replay (-loadreplay) has ended: after the match the score screen or a menu comes up
+			static bool sawMatch = false;
+			if (strcmp(currentMode(), "match") == 0)
+			{
+				if (!sawMatch)
+					testAction("replay started", true);
+				sawMatch = true;
+			}
+			else if (sawMatch)
+			{
+				testAction(("replay ended, layout " + layout).c_str(), true);
+				quitTest();
+				s_testStep = -2;
+			}
+			return;
+		}
+		if (s_testStep == -1)
+		{
+			// starts once the main menu is up
+			if (layout != "MainMenu.wnd")
+				return;
+			s_testStep = 0;
+			s_testStart = now;
+			s_testNextMs = s_test == "menu" ? 180000.0 : 20000.0;
+			testAction(("start " + s_test).c_str(), true);
+			return;
+		}
+		const double ms = (now - s_testStart) * s_toMs;
+		if (ms < s_testNextMs)
+			return;
+		if (s_test == "menu")
+		{
+			quitTest();
+			s_testStep = -2;
+			return;
+		}
+		if (s_test.compare(0, 3, "lan") != 0)
+		{
+			testAction(("unknown test " + s_test).c_str(), false);
+			s_testStep = -2;
+			return;
+		}
+		int slots = atoi(s_test.c_str() + 3);
+		slots = slots < 1 ? 1 : (slots > 7 ? 7 : slots);
+		const int rounds = 6;
+		const int step = s_testStep++;
+		if (step == 0)
+		{
+			clickButton("MainMenu.wnd:ButtonNetwork");
+			s_testNextMs = ms + 10000.0;
+		}
+		else if (step == 1)
+		{
+			clickButton("LanLobbyMenu.wnd:ButtonHost");
+			s_testNextMs = ms + 10000.0;
+		}
+		else if (step - 2 < rounds * slots)
+		{
+			const int round = (step - 2) / slots;
+			const int slot = 1 + (step - 2) % slots;
+			char name[64];
+			snprintf(name, sizeof(name), "LanGameOptionsMenu.wnd:ComboBoxPlayer%d", slot);
+			// SLOT_EASY_AI = 2, SLOT_MED_AI = 3, SLOT_BRUTAL_AI = 4: a different level every round
+			selectCombo(name, 2 + (round + slot) % 3);
+			s_testNextMs = ms + 1500.0;
+		}
+		else if (step - 2 == rounds * slots)
+		{
+			s_testNextMs = ms + 10000.0;
+		}
+		else
+		{
+			quitTest();
+			s_testStep = -2;
+		}
+	}
+
+	void resetFrame()
+	{
+		memset(s_frameTicks, 0, sizeof(s_frameTicks));
+		for (int i = 0; i < FrameProfile::COUNTER_COUNT; ++i)
+			s_counters[i] = 0.0;
+		memset(s_eventMs, 0, sizeof(s_eventMs));
+		memset(s_eventN, 0, sizeof(s_eventN));
+		s_eventCount = 0;
+		s_eventsDropped = 0;
+	}
+
+	// Closes the engine frame that ends now: a line for hitch.csv when it was long, and the summary.
+	void endHitchFrame(__int64 now)
+	{
+		if (s_frameStart == 0 || !startWriter())
+			return;
+		const double frameMs = (now - s_frameStart) * s_toMs;
+		const char *mode = currentMode();
+		const std::string layout = currentLayout();
+		char timeNow[32];
+		timeText(timeNow, sizeof(timeNow));
+
+		if (frameMs >= HITCH_MIN_MS)
+		{
+			// the stages that do not overlap, so that rest = time no stage covers
+			static const FrameProfile::Stage topLevel[] =
+			{
+				FrameProfile::STAGE_LOGIC, FrameProfile::STAGE_CLIENT, FrameProfile::STAGE_RADAR, FrameProfile::STAGE_AUDIO,
+				FrameProfile::STAGE_MESSAGES, FrameProfile::STAGE_NETWORK, FrameProfile::STAGE_CRASH_RECORD,
+				FrameProfile::STAGE_WINDOWS_OS, FrameProfile::STAGE_PACER
+			};
+			double covered = 0.0;
+			for (size_t i = 0; i < ARRAY_SIZE(topLevel); ++i)
+				covered += s_frameTicks[topLevel[i]] * s_toMs;
+
+			std::string line;
+			line.reserve(1024);
+			char cell[160];
+			snprintf(cell, sizeof(cell), "%s,%lld,%lld,%u,%u,%s,%s,%.3f,%.3f", timeNow, (long long)s_frameStart, (long long)now, s_renderCount,
+				TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, mode, layout.c_str(), frameMs, frameMs - covered);
+			line += cell;
+			for (int i = 0; i < FrameProfile::STAGE_COUNT; ++i)
+			{
+				snprintf(cell, sizeof(cell), ",%.3f", s_frameTicks[i] * s_toMs);
+				line += cell;
+			}
+			for (int i = 0; i < FrameProfile::COUNTER_COUNT; ++i)
+			{
+				snprintf(cell, sizeof(cell), ",%.3f", s_counters[i]);
+				line += cell;
+			}
+			for (int i = 0; i < FrameProfile::EVENT_COUNT; ++i)
+			{
+				snprintf(cell, sizeof(cell), ",%d,%.3f", s_eventN[i], s_eventMs[i]);
+				line += cell;
+			}
+			snprintf(cell, sizeof(cell), ",%u,%u,", TheGameLogic != nullptr ? TheGameLogic->getObjectCount() : 0u,
+				TheParticleSystemManager != nullptr ? TheParticleSystemManager->getParticleCount() : 0u);
+			line += cell;
+			for (int i = 0; i < s_eventCount; ++i)
+			{
+				snprintf(cell, sizeof(cell), "%s%s:%s:%.1fms:%lluB", i > 0 ? "|" : "", s_eventNames[s_events[i].kind], s_events[i].name,
+					s_events[i].ms, s_events[i].bytes);
+				line += cell;
+			}
+			if (s_eventsDropped > 0)
+			{
+				snprintf(cell, sizeof(cell), "|+%d more", s_eventsDropped);
+				line += cell;
+			}
+			line += "\n";
+			queueLine(false, line);
+		}
+
+		if (!s_sumFrames.empty() && (s_sumMode != mode || s_sumLayout != layout))
+			flushSummary(timeNow);
+		s_sumMode = mode;
+		s_sumLayout = layout;
+		s_sumFrames.push_back((float)frameMs);
+		if (s_sumFrames.size() >= SUMMARY_FRAMES)
+			flushSummary(timeNow);
+	}
 }
 
 __int64 FrameProfile::ticks()
@@ -29,21 +466,94 @@ __int64 FrameProfile::ticks()
 
 void FrameProfile::add(Stage stage, __int64 start)
 {
-	s_ticks[stage] += ticks() - start;
-	++s_calls[stage];
+	const __int64 spent = ticks() - start;
+	s_frameTicks[stage] += spent;
+	if (stage < STAGE_PERF_COUNT)
+	{
+		s_ticks[stage] += spent;
+		++s_calls[stage];
+	}
+}
+
+void FrameProfile::setCounter(Counter counter, double value)
+{
+	if (s_enabled)
+		s_counters[counter] += value;
+}
+
+void FrameProfile::addEvent(Event event, const char *name, __int64 start, unsigned long long bytes, double minMs)
+{
+	if (!s_enabled || GetCurrentThreadId() != s_mainThread)
+		return;
+	const double ms = (ticks() - start) * s_toMs;
+	s_eventMs[event] += ms;
+	++s_eventN[event];
+	if (ms < minMs)
+		return;
+	if (s_eventCount >= MAX_EVENTS)
+	{
+		++s_eventsDropped;
+		return;
+	}
+	HitchEvent &e = s_events[s_eventCount++];
+	e.kind = event;
+	e.ms = (float)ms;
+	e.bytes = bytes;
+	const char *src = name != nullptr ? name : "";
+	// the last part of a long path is the useful one
+	const size_t len = strlen(src);
+	if (len >= EVENT_NAME)
+		src += len - (EVENT_NAME - 1);
+	size_t i = 0;
+	for (; src[i] != '\0' && i < EVENT_NAME - 1; ++i)
+		e.name[i] = (src[i] == ',' || src[i] == '|' || src[i] == '\n' || src[i] == '\r') ? ';' : src[i];
+	e.name[i] = '\0';
+}
+
+void FrameProfile::shutdown()
+{
+	stopWriter();
+}
+
+void FrameProfile::noteMutedOutput(float peak, unsigned frames)
+{
+	const unsigned milli = (unsigned)(peak * 1000.0f);
+	unsigned old = s_mutedPeakMilli.load();
+	while (milli > old && !s_mutedPeakMilli.compare_exchange_weak(old, milli))
+	{
+	}
+	s_mutedFrames += frames;
+}
+
+void FrameProfile::setTest(const char *script)
+{
+	s_test = script != nullptr ? script : "";
 }
 
 void FrameProfile::onFrame()
 {
-	if (!s_enabled || TheGameLogic == nullptr || TheGlobalData == nullptr)
+	if (!s_enabled)
 		return;
 
 	static LARGE_INTEGER freq = { 0 };
 	if (freq.QuadPart == 0)
+	{
 		QueryPerformanceFrequency(&freq);
-	const double toMs = 1000.0 / freq.QuadPart;
+		s_toMs = 1000.0 / freq.QuadPart;
+		s_mainThread = GetCurrentThreadId();
+	}
+	const double toMs = s_toMs;
 
 	const __int64 now = ticks();
+	endHitchFrame(now);
+	resetFrame();
+	s_frameStart = now;
+	++s_renderCount;
+	runTest(now);
+
+	if (TheGameLogic == nullptr || TheGlobalData == nullptr)
+		return;
+
 	const UnsignedInt frame = TheGameLogic->getFrame();
 	if (!TheGameLogic->isInGame() || TheGameLogic->isInShellGame() || frame < s_lineStart)
 	{
@@ -67,7 +577,7 @@ void FrameProfile::onFrame()
 		s_file = fopen(path.str(), "w");
 		if (s_file == nullptr)
 		{
-			s_enabled = false;
+			s_lineStart = frame;
 			return;
 		}
 		fprintf(s_file, "frame,renders,frame_ms,p99_ms,max_ms,logic_ms,client_ms,drawables_ms,particles_ms,particledraw_ms,views_ms,ui_ms,present_ms,objects,particles\n");
@@ -79,7 +589,7 @@ void FrameProfile::onFrame()
 	std::sort(s_frameMs.begin(), s_frameMs.end());
 	const size_t count = s_frameMs.size();
 	fprintf(s_file, "%u,%u,%.3f,%.3f,%.3f", frame, (unsigned)count, sum / count, s_frameMs[(count - 1) * 99 / 100], s_frameMs[count - 1]);
-	for (int i = 0; i < STAGE_COUNT; ++i)
+	for (int i = 0; i < STAGE_PERF_COUNT; ++i)
 	{
 		// The logic runs less often than the frame is drawn, so it is given per logic frame and the rest per drawn frame.
 		const int calls = i == STAGE_LOGIC ? s_calls[i] : (int)count;

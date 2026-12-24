@@ -48,6 +48,7 @@
 #include "AudioDevice/AudioDeviceCommon.h"
 #include "Common/FileSystem.h"
 #include "Common/file.h"
+#include "Common/FrameProfile.h"
 
 #include "miniaudio.h"
 
@@ -476,6 +477,21 @@ namespace
 	{
 		MiniaudioDeviceState *s = (MiniaudioDeviceState *)device->pUserData;
 		ma_engine_read_pcm_frames(&s->engine, out, frameCount, nullptr);
+		// -muteOutput (test only): everything is decoded and mixed as usual, then the mix is replaced by silence
+		// before it reaches Windows, so a test copy is not heard on the speakers.
+		if (FrameProfile::isOutputMuted()) {
+			const ma_uint32 bytes = frameCount * ma_get_bytes_per_frame(device->playback.format, device->playback.channels);
+			float peak = 0.0f;
+			if (device->playback.format == ma_format_f32) {
+				const float *mixed = (const float *)out;
+				for (ma_uint32 i = 0; i < frameCount * device->playback.channels; ++i) {
+					const float a = mixed[i] < 0.0f ? -mixed[i] : mixed[i];
+					peak = a > peak ? a : peak;
+				}
+			}
+			memset(out, 0, bytes);
+			FrameProfile::noteMutedOutput(peak, frameCount);
+		}
 	}
 
 	/// On miniaudio's threads (the audio thread for started and stopped, its notification thread for rerouted).

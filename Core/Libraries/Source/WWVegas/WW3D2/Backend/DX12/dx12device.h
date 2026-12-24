@@ -156,6 +156,8 @@ private:
 
 // The counters of the frame being built.
 extern DX12FrameCounters DX12Device_Counters;
+// -perfLog hitch log: the counters of the frames presented since the last call (main thread).
+void DX12Device_Take_Presented_Counters(DX12FrameCounters & counters);
 // Directory for dx12debug.log, normally the user data directory; set before the device initializes.
 // Without one, or when the file cannot be created there, the log goes to the current directory.
 void DX12Device_Set_Debug_Log_Directory(const char * directory);
