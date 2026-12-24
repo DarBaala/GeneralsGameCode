@@ -313,7 +313,7 @@ UnicodeString Version::getUnicodeGitVersion() const
 UnicodeString Version::getUnicodeProductTitle() const
 {
 	// @todo Make configurable
-	return L"Community Patch";
+	return L"NMTEG Patch";
 }
 
 UnicodeString Version::getUnicodeProductVersion() const
@@ -323,9 +323,8 @@ UnicodeString Version::getUnicodeProductVersion() const
 
 UnicodeString Version::getUnicodeProductAuthor() const
 {
-	// Only an explicitly configured build user is shown. The git commit author
-	// name is never shown to the player.
-	return getUnicodeBuildUser();
+	// The git commit author name is never shown to the player.
+	return L"(t.me/nmteg)";
 }
 
 UnicodeString Version::getUnicodeProductString() const

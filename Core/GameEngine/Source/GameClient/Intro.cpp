@@ -182,34 +182,35 @@ void Intro::doTheSuperHackers()
 		// Team name
 		DisplaySetting setting;
 		setting.font = "Consolas";
-		setting.text = L"THE SUPER HACKERS";
-		setting.sizeY = 32;
+		setting.text = L"NMTEG";
+		setting.sizeY = 48;
 		setting.centerOffsetY = centerOffsetY;
 		centerOffsetY += setting.sizeY * resolutionScale * 2;
 		setting.bold = true;
 		setting.centered = true;
 		settings.push_back(setting);
 	}
-	if constexpr (false)
 	{
 		// Website
 		DisplaySetting setting;
 		setting.font = "Consolas";
-		setting.text = L"thesuperhackers.org";
+		setting.text = L"t.me/nmteg";
 		setting.sizeY = 16;
 		setting.centerOffsetY = centerOffsetY;
-		centerOffsetY += setting.sizeY * resolutionScale * 2;
+		centerOffsetY += setting.sizeY * resolutionScale * 5;
 		setting.bold = false;
 		setting.centered = true;
 		settings.push_back(setting);
 	}
 	{
-		// China Hacker image
+		// Origin: this is a modified version of the work of other authors, so they stay named here.
 		DisplaySetting setting;
-		setting.imageName = "SNHacker2_L";
+		setting.font = "Consolas";
+		setting.text = L"Based on GeneralsGameCode by The Super Hackers and GeneralsCollectionX64";
+		setting.sizeY = 12;
 		setting.centerOffsetY = centerOffsetY;
-		setting.sizeX = (Int)(122 * 0.50f);
-		setting.sizeY = (Int)(98 * 0.50f);
+		setting.bold = false;
+		setting.centered = true;
 		settings.push_back(setting);
 	}
 
