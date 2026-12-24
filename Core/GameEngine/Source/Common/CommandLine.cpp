@@ -36,6 +36,7 @@
 #include "Common/WorkingDirectory.h"
 #include "GameNetwork/AdapterChoice.h"
 #include "GameNetwork/NetworkSimulation.h"
+#include "Common/MatchLog.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
 #include "GameClient/GameText.h"
@@ -1326,6 +1327,36 @@ Int parseLanLoss(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @feature Test only: the writer of the match log waits this long before each disk write (a slow disk).
+Int parseLogDelay(char *args[], int num)
+{
+	if (num > 1)
+	{
+		MatchLog::setTestDelay(atoi(args[1]));
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @feature Test only: at logic frame F the main thread stops for S seconds, for the watchdog (-testHang F:S).
+UnsignedInt TheTestHangFrame = 0;
+Int TheTestHangSeconds = 0;
+Int parseTestHang(char *args[], int num)
+{
+	if (num > 1)
+	{
+		unsigned f = 0;
+		int s = 0;
+		if (sscanf(args[1], "%u:%d", &f, &s) == 2)
+		{
+			TheTestHangFrame = f;
+			TheTestHangSeconds = s;
+		}
+		return 2;
+	}
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -1909,6 +1940,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-shotNoImage", parseShotNoImage },
 	{ "-testInput", parseTestInput },
 	{ "-testLogicFps", parseTestLogicFps },
+	{ "-logDelay", parseLogDelay },
+	{ "-testHang", parseTestHang },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 	{ "-forcefullviewport", parseFullViewport },

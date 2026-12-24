@@ -968,6 +968,22 @@ void GameEngine::update()
 	// TheSuperHackers @feature Keeps the record of this run up to date. Headless replay simulation calls it from its own loop.
 	CrashRecord::updateFromGame();
 
+	// TheSuperHackers @feature Test only (-testHang F:S): the main thread stops, as if it hung, once.
+	{
+		extern UnsignedInt TheTestHangFrame;
+		extern Int TheTestHangSeconds;
+		if (TheTestHangSeconds > 0 && TheGameLogic != nullptr && TheGameLogic->isInGame() && TheGameLogic->getFrame() >= TheTestHangFrame)
+		{
+			printf("test hang: the main thread stops for %d s at frame %u\n", TheTestHangSeconds, TheGameLogic->getFrame());
+			fflush(stdout);
+			const Int seconds = TheTestHangSeconds;
+			TheTestHangSeconds = 0;
+			Sleep((DWORD)seconds * 1000);
+			printf("test hang: the main thread goes on\n");
+			fflush(stdout);
+		}
+	}
+
 	// TheSuperHackers @feature The match log: the frame of each line, and every 10 seconds memory, frame rate and the links.
 	{
 		static UnsignedInt s_lastTick = 0;
