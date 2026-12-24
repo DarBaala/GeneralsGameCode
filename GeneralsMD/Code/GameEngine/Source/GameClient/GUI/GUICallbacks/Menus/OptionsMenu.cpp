@@ -66,6 +66,7 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameNetwork/FirewallHelper.h"
+#include "GameNetwork/AdapterChoice.h"
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
@@ -87,6 +88,9 @@ static GameWindow *		comboBoxOnlineIP		= nullptr;
 
 static NameKeyType		comboBoxLANIPID	= NAMEKEY_INVALID;
 static GameWindow *		comboBoxLANIP		= nullptr;
+// The position shown when the menu opened. Only a different choice of the player is saved, so that an address
+// chosen before stays saved while its adapter is away.
+static Int					s_lanIPShownIndex	= -1;
 
 static NameKeyType    comboBoxAntiAliasingID   = NAMEKEY_INVALID;
 static GameWindow *   comboBoxAntiAliasing     = nullptr;
@@ -483,7 +487,7 @@ static void saveOptions()
 	{
 		UnsignedInt ip;
 		GadgetComboBoxGetSelectedPos(comboBoxLANIP, &index);
-		if (index>=0 && TheGlobalData)
+		if (index>=0 && index != s_lanIPShownIndex && TheGlobalData)
 		{
 			ip = (UnsignedInt)(uintptr_t)GadgetComboBoxGetItemData(comboBoxLANIP, index);
 			TheWritableGlobalData->m_defaultIP = ip;
@@ -1065,6 +1069,14 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 
 	// Choose an IP address, then initialize the IP combo box
 	UnsignedInt selectedIP = pref->getLANIPAddress();
+	// TheSuperHackers @feature Shows the address the LAN lobby uses: the saved one while it is there, else the first of
+	// Radmin VPN, Hamachi, home network and the rest.
+	if (!rts::ClientInstance::isMultiInstance())
+	{
+		const UnsignedInt chosenIP = AdapterChoice::chooseForThisComputer(selectedIP);
+		if (chosenIP != 0)
+			selectedIP = chosenIP;
+	}
 
 	UnicodeString str;
 	IPEnumeration IPs;
@@ -1088,14 +1100,12 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	if (selectedIndex >= 0)
 	{
 		GadgetComboBoxSetSelectedPos(comboBoxLANIP, selectedIndex);
+		s_lanIPShownIndex = selectedIndex;
 	}
 	else
 	{
 		GadgetComboBoxSetSelectedPos(comboBoxLANIP, 0);
-		if (IPs.getAddresses())
-		{
-			pref->setLANIPAddress(IPs.getAddresses()->getIPstring());
-		}
+		s_lanIPShownIndex = 0;
 	}
 
 	// And now the GameSpy one

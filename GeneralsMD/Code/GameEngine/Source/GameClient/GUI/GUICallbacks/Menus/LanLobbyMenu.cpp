@@ -57,6 +57,7 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameLogic/GameLogic.h"
+#include "GameNetwork/AdapterChoice.h"
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
@@ -419,6 +420,14 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	UnsignedInt IP = TheGlobalData->m_defaultIP;
 	IPEnumeration IPs;
 	const WideChar* IPSource;
+	// TheSuperHackers @feature The address chosen by the player while an adapter that is up has it, else Radmin VPN,
+	// Hamachi, home network, the rest. Copies on one computer for tests keep their own 127.x address.
+	if (!rts::ClientInstance::isMultiInstance())
+	{
+		const UnsignedInt chosenIP = AdapterChoice::chooseForThisComputer(IP);
+		if (chosenIP != 0)
+			IP = chosenIP;
+	}
 	if (!IP)
 	{
 		EnumeratedIP *IPlist = IPs.getAddresses();
@@ -451,6 +460,14 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	TheLAN->init();
 	if (TheLAN->SetLocalIP(IP) == FALSE) {
 		LANSocketErrorDetected = TRUE;
+	}
+
+	// TheSuperHackers @feature Shows the address in use, so that friends can see they are in the same network.
+	{
+		UnicodeString addressLine;
+		addressLine.format(L"\x0412\x0430\x0448 \x0430\x0434\x0440\x0435\x0441 / Your address: %d.%d.%d.%d (%s)",
+			PRINTF_IP_AS_4_INTS(IP), AdapterChoice::kindText(AdapterChoice::kindOfAddress(IP)));
+		GadgetListBoxAddEntryText(listboxChatWindow, addressLine, chatSystemColor, -1, 0);
 	}
 
 	//Initialize the gadgets on the window

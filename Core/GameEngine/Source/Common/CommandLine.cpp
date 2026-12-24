@@ -34,6 +34,7 @@
 #include "Common/LocalFileSystem.h"
 #include "Common/version.h"
 #include "Common/WorkingDirectory.h"
+#include "GameNetwork/AdapterChoice.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
 #include "GameClient/GameText.h"
@@ -1278,6 +1279,13 @@ Int parseSpotTestAfter(char *args[], int num)
 	return 1;
 }
 
+// Tests the choice of the LAN address with made-up adapter lists, prints the cases and ends with 0 when all are right.
+Int parseAdapterSelfTest(char *args[], int num)
+{
+	exit(AdapterChoice::runSelfTest() ? 0 : 1);
+	return 1;
+}
+
 Int parseSpotSelfTest(char *args[], int num)
 {
 	FrameShots::setSpotSelfTest(TRUE);
@@ -1871,6 +1879,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-skirmishSides", parseSkirmishSides },
 	{ "-spotTest", parseSpotTest },
 	{ "-spotSelfTest", parseSpotSelfTest },
+	{ "-adapterSelfTest", parseAdapterSelfTest },
 	{ "-spotTestAfter", parseSpotTestAfter },
 	{ "-shotDir", parseShotDir },
 	{ "-shotExit", parseShotExit },
