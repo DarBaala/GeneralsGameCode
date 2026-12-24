@@ -62,7 +62,14 @@ Bool OptionPreferences::loadFromIniFile()
 	{
 		AsciiString fname;
 		fname.format("Options_Instance%.2u.ini", rts::ClientInstance::getInstanceId());
-		return load(fname);
+		if (load(fname))
+			return true;
+
+		// TheSuperHackers @fix A further copy without its own options starts with the player's options instead of the
+		// defaults, such as 800x600. Loading its own file again afterwards keeps it writing only to its own file.
+		const Bool loaded = load("Options.ini");
+		load(fname);
+		return loaded;
 	}
 
 	return load("Options.ini");
