@@ -18,7 +18,7 @@ What is installed:
 
 If one of these files was already in the game folder, the setup keeps a copy and
 puts it back on uninstall. Saves, replays and game settings (Options.ini) are
-not changed. If there is no Options.ini yet, one with high graphics and the
+not changed, except the line CameraWASD (tick box "camera with W, A, S, D"). If there is no Options.ini yet, one with high graphics and the
 screen resolution is created.
 
 The original generalszh.exe is not changed. If the old 32-bit NMTEG Patch is
@@ -32,9 +32,10 @@ publisher". That does not mean the file is harmful, but whether to trust it
 is your decision.
 Uninstall: Windows Settings - Apps - NMTEG Zero Hour 64.
 
-To move the camera with W, A, S and D, add the line CameraWASD = yes to
-Options.ini (in Documents, folder "Command and Conquer Generals Zero Hour
-Data"). Without it the camera moves with the arrow keys, as before.
+Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
+Orders on these letters then need Alt, for example stop = Alt+S. To change it
+later: the line CameraWASD = yes or no in Options.ini (in Documents, folder
+"Command and Conquer Generals Zero Hour Data").
 
 To play together, everybody needs the same version of this patch.
 

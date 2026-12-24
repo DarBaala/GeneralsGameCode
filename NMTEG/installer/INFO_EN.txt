@@ -7,7 +7,7 @@ https://t.me/nmteg
   crash reports (sent only when you press the button) and the Russian
   localisation if it is not there yet.
 - Replaced files are kept and put back on uninstall. Saves, replays and
-  settings are not changed.
+  settings are not changed, except the choice "camera with W, A, S, D".
 - Start: the "Zero Hour 64 (NMTEG)" shortcut. The "Play" button in Steam
   starts the original game.
 - The setup is not signed: Windows may warn about an unknown publisher.

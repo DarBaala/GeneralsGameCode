@@ -11,14 +11,14 @@
 ; ".none" mark if there was none), on a reinstall into {app}\NMTEG64\backup\run. If one fails, everything moved goes back,
 ; nothing is copied, setup shows a message and ends with an error (code 7 when silent). If the copying fails or is cancelled
 ; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
-; Saves, replays and an existing Options.ini are never touched.
+; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd".
 ; An old 32-bit "NMTEG Patch" (AppId 6B0C1C4E-...) is offered for removal with its own uninstaller before the files are copied.
 
 #ifndef GameExe
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.0.0"
+  #define PatchVersion "2.1.0"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "D:\zh64\textures\pack_light\!ZH_HD_Textures.big"
@@ -89,6 +89,10 @@ ru.Comments=Неофициальная 64-битная версия Zero Hour. �
 en.Comments=Unofficial 64-bit version of Zero Hour. Not affiliated with Electronic Arts.
 ru.Shortcut=Zero Hour 64 (NMTEG)
 en.Shortcut=Zero Hour 64 (NMTEG)
+ru.Wasd=Двигать камеру клавишами W, A, S, D (стрелки тоже работают; приказы на этих буквах - с Alt, например «стоп» = Alt+S)
+en.Wasd=Move the camera with W, A, S, D (the arrow keys work too; orders on these letters need Alt, for example stop = Alt+S)
+ru.WasdGroup=Управление:
+en.WasdGroup=Controls:
 ru.RunGame=Запустить игру
 en.RunGame=Start the game
 ru.NotFound=Игра Zero Hour не найдена на этом компьютере. Нужна купленная и установленная игра (например, в Steam).%n%nДа - открыть страницу игры в Steam%nНет - указать папку с игрой вручную
@@ -107,6 +111,8 @@ ru.NoGameHere=В этой папке нет игры Zero Hour. Выберите
 en.NoGameHere=This folder does not hold Zero Hour. Choose the folder with INIZH.big and WindowZH.big.
 ru.Protected=Папка игры защищена от записи. Windows спросит разрешение администратора, нажмите «Да».
 en.Protected=The game folder is write-protected. Windows will ask for administrator permission, press "Yes".
+ru.NoAdmin=Windows не дала права администратора, установка не началась (код %1).%n%nЗакройте установщик, нажмите на его файл правой кнопкой и выберите «Запуск от имени администратора». Если окно Windows с вопросом не появилось, посмотрите на панель задач: там может мигать значок щита.
+en.NoAdmin=Windows did not give administrator permission, the setup has not started (code %1).%n%nClose the setup, right-click its file and choose "Run as administrator". If you did not see the question from Windows, look at the taskbar: a shield icon may be flashing there.
 ru.NoGameAt=В папке нет игры Zero Hour: %1
 en.NoGameAt=This folder does not hold Zero Hour: %1
 ru.NoWrite=Нет прав на запись в папку игры. Запустите установщик от имени администратора.
@@ -119,8 +125,8 @@ ru.UndoFail=Установка не завершилась, и файл %1 ве�
 en.UndoFail=Setup did not finish, and the file %1 could not be put back. Its copy is in %2.
 ru.SteamOnce=Один раз запустите игру через Steam (кнопка «Играть»), чтобы Steam закончил её настройку. Потом запускайте ярлыком «Zero Hour 64 (NMTEG)».
 en.SteamOnce=Start the game once through Steam (the "Play" button) so that Steam finishes its set-up. Then use the "Zero Hour 64 (NMTEG)" shortcut.
-ru.NeedGenerals=Для Zero Hour нужна ещё и обычная игра Generals, а записи о её установке в Windows нет. Если игра не запустится, переустановите Generals и Zero Hour.
-en.NeedGenerals=Zero Hour also needs the base game Generals, and Windows has no record of it. If the game does not start, reinstall Generals and Zero Hour.
+ru.NeedGenerals=Для Zero Hour нужна ещё и обычная игра Generals, а её файлы (W3D.big) не найдены. Без них игра не запустится.%n%nУстановите Generals или положите её папку рядом с папкой Zero Hour. В версии из Steam уже есть и то и другое.%n%nВсё равно продолжить установку?
+en.NeedGenerals=Zero Hour also needs the base game Generals, and its files (W3D.big) were not found. The game will not start without them.%n%nInstall Generals, or put its folder beside the folder of Zero Hour. The Steam version already holds both.%n%nInstall anyway?
 ru.OldTitle=Старая версия
 en.OldTitle=Old version
 ru.OldSub=Найден старый 32-битный NMTEG Patch
@@ -135,6 +141,9 @@ ru.TestAdmin=Тестовый режим: нужны права админист
 en.TestAdmin=Test mode: administrator rights would be needed, test stopped.
 ru.RestoreFail=Не удалось вернуть исходный файл %1. Его копия лежит в %2.
 en.RestoreFail=Could not put back the original file %1. Its copy is in %2.
+
+[Tasks]
+Name: "wasd"; Description: "{cm:Wasd}"; GroupDescription: "{cm:WasdGroup}"
 
 [Files]
 ; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
@@ -694,6 +703,45 @@ begin
     Confirm := False;
 end;
 
+{ The base game Generals, looked for as the game does it: below the game folder, at the registry path, beside the game
+  folder and one level higher. }
+function HasBase(const Dir: String): Boolean;
+begin
+  Result := (Dir <> '') and FileExists(AddBackslash(Dir) + 'W3D.big') and FileExists(AddBackslash(Dir) + 'INI.big') and
+    FileExists(AddBackslash(Dir) + 'Textures.big') and FileExists(AddBackslash(Dir) + 'Terrain.big');
+end;
+
+function BaseBelow(const Parent: String): Boolean;
+var
+  Find: TFindRec;
+begin
+  Result := False;
+  if (Parent <> '') and FindFirst(AddBackslash(Parent) + '*', Find) then
+  try
+    repeat
+      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Find.Name <> '.') and (Find.Name <> '..') then
+        Result := HasBase(AddBackslash(Parent) + Find.Name);
+    until Result or not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+function FindBase(const GameDir: String): Boolean;
+var
+  Dir, Up: String;
+begin
+  Dir := RemoveBackslashUnlessRoot(GameDir);
+  Up := ExtractFileDir(Dir);
+  Result := HasBase(Dir) or BaseBelow(Dir) or BaseBelow(Up);
+  if not Result and (ExtractFileDir(Up) <> Up) then
+    Result := BaseBelow(ExtractFileDir(Up));
+  if not Result and RegQueryStringValue(HKCU, RK(BaseRegKey), 'InstallPath', Dir) then
+    Result := HasBase(Dir);
+  if not Result and not RegTest and RegQueryStringValue(HKLM32, BaseRegKey, 'InstallPath', Dir) then
+    Result := HasBase(Dir);
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Code: Integer;
@@ -708,6 +756,12 @@ begin
     MsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
     Result := False;
   end;
+  if (CurPageID = wpReady) and IsGameDir(WizardDirValue) and not FindBase(WizardDirValue) then
+    if MsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    begin
+      Result := False;
+      exit;
+    end;
   { Steam lets every user write to its games, other launchers usually do not. }
   if (CurPageID = wpReady) and not IsAdmin and IsGameDir(WizardDirValue) and not CanWrite(WizardDirValue) then
   begin
@@ -723,7 +777,9 @@ begin
     begin
       Restarting := True;
       WizardForm.Close;
-    end;
+    end
+    else
+      MsgBox(FmtMessage(CustomMessage('NoAdmin'), [IntToStr(Code)]), mbError, MB_OK);
   end;
 end;
 
@@ -901,13 +957,20 @@ begin
 end;
 
 { The game picks low graphics on modern hardware by itself, so new players get proper defaults. An existing Options.ini stays as it is. }
-procedure WriteDefaultOptions;
+function UserDataDir: String;
 var
-  Leaf, Dir: String;
+  Leaf: String;
 begin
   if not RegQueryStringValue(HKLM32, GameRegKey, 'UserDataLeafName', Leaf) or (Leaf = '') then
     Leaf := 'Command and Conquer Generals Zero Hour Data';
-  Dir := AddBackslash(TestPlace('TestDocs', '{userdocs}')) + Leaf;
+  Result := AddBackslash(TestPlace('TestDocs', '{userdocs}')) + Leaf;
+end;
+
+procedure WriteDefaultOptions;
+var
+  Dir: String;
+begin
+  Dir := UserDataDir;
   { same three keys, ASCII with CRLF, as the game writes; Resolution = current size of the primary monitor (setup is DPI aware) }
   if FileExists(Dir + '\Options.ini') or not ForceDirectories(Dir) then
     exit;
@@ -915,6 +978,52 @@ begin
     'IdealStaticGameLOD = High' + #13#10 +
     'Resolution = ' + IntToStr(GetSystemMetrics(0)) + ' ' + IntToStr(GetSystemMetrics(1)) + #13#10 +
     'StaticGameLOD = High' + #13#10, False);
+end;
+
+{ Tick box "wasd": sets the one line CameraWASD in Options.ini, every other byte of the file stays. Without the tick a
+  line that is there becomes "no", and nothing is added. }
+procedure SetCameraWasd(const Enable: Boolean);
+var
+  Name, Value, Line, Eol: String;
+  Rest, Part, Text: AnsiString;
+  P: Integer;
+  Found: Boolean;
+begin
+  Name := UserDataDir + '\Options.ini';
+  if not LoadStringFromFile(Name, Rest) then
+    exit;
+  if Enable then Value := 'CameraWASD = yes' else Value := 'CameraWASD = no';
+  Text := '';
+  Found := False;
+  while Length(Rest) > 0 do
+  begin
+    P := Pos(#10, Rest);
+    if P = 0 then
+      P := Length(Rest);
+    Part := Copy(Rest, 1, P);
+    Delete(Rest, 1, P);
+    Line := String(Part);
+    P := Pos('=', Line);
+    if (P > 0) and (Lowercase(Trim(Copy(Line, 1, P - 1))) = 'camerawasd') then
+    begin
+      Eol := '';
+      if Pos(#13, Line) > 0 then Eol := #13;
+      if Pos(#10, Line) > 0 then Eol := Eol + #10;
+      Part := AnsiString(Value + Eol);
+      Found := True;
+    end;
+    Text := Text + Part;
+  end;
+  if not Found then
+  begin
+    if not Enable then
+      exit;
+    if (Length(Text) > 0) and (Text[Length(Text)] <> #10) then
+      Text := Text + #13#10;
+    Text := Text + AnsiString(Value) + #13#10;
+  end;
+  if not SaveStringToFile(Name, Text, False) then
+    Log('Could not write CameraWASD into ' + Name);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -938,14 +1047,13 @@ begin
     end;
     DelTree(BackupDir + 'run', True, True, True);
     WriteDefaultOptions;
+    SetCameraWasd(WizardIsTaskSelected('wasd'));
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
     begin
       if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then
         SuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
-    end
-    else if not TestMode and not DirExists(ExpandConstant('{app}\ZH_Generals')) and not RegValueExists(HKLM32, BaseRegKey, 'InstallPath') and
-      not RegValueExists(HKCU, BaseRegKey, 'InstallPath') then
-      SuppressibleMsgBox(CustomMessage('NeedGenerals'), mbInformation, MB_OK, IDOK);
+    end;
+    Log('Base game Generals found: ' + IntToStr(Ord(FindBase(ExpandConstant('{app}')))));
   end;
 end;
 
