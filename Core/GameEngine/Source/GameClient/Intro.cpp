@@ -182,7 +182,7 @@ void Intro::doTheSuperHackers()
 		// Team name
 		DisplaySetting setting;
 		setting.font = "Consolas";
-		setting.text = L"NMTEG";
+		setting.text = L"NMTEG GAMES";
 		setting.sizeY = 48;
 		setting.centerOffsetY = centerOffsetY;
 		centerOffsetY += setting.sizeY * resolutionScale * 2;
