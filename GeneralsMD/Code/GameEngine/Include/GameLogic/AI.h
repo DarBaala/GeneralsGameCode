@@ -297,6 +297,11 @@ public:
 
 	UnsignedInt getNextGroupID() { return ++m_nextGroupID; }
 
+	// TheSuperHackers @feature Spot repair: the groups as the checksum sees them, and loading them into the running match.
+	static Bool friend_canLoadGroups();
+	void friend_saveGroups( Xfer *xfer );
+	void friend_loadGroups( Xfer *xfer );
+
 protected:
 	Pathfinder *m_pathfinder;							///< the pathfinding system
 	std::list<AIGroup *> m_groupList;			///< the list of AIGroups

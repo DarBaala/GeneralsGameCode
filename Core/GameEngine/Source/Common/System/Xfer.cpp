@@ -403,6 +403,10 @@ void Xfer::xferSTLObjectIDVector( std::vector<ObjectID> *objectIDVectorData )
 	else if( getXferMode() == XFER_LOAD )
 	{
 
+		// TheSuperHackers @feature The spot repair loads into running objects and replaces their lists
+		if( BitIsSet( getOptions(), XO_IN_PLACE ) )
+			objectIDVectorData->clear();
+
 		// sanity, the list should be empty before we transfer more data into it
 		if( !objectIDVectorData->empty() )
 		{
@@ -470,6 +474,10 @@ void Xfer::xferSTLObjectIDList( std::list< ObjectID > *objectIDListData )
 	else if( getXferMode() == XFER_LOAD )
 	{
 
+		// TheSuperHackers @feature The spot repair loads into running objects and replaces their lists
+		if( BitIsSet( getOptions(), XO_IN_PLACE ) )
+			objectIDListData->clear();
+
 		// sanity, the list should be empty before we transfer more data into it
 		if( !objectIDListData->empty() )
 		{
@@ -535,6 +543,10 @@ void Xfer::xferSTLIntList( std::list< Int > *intListData )
 	}
 	else if( getXferMode() == XFER_LOAD )
 	{
+
+		// TheSuperHackers @feature The spot repair loads into running objects and replaces their lists
+		if( BitIsSet( getOptions(), XO_IN_PLACE ) )
+			intListData->clear();
 
 		// sanity, the list should be empty before we transfer more data into it
 		if( !intListData->empty() )

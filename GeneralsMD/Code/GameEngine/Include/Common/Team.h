@@ -240,6 +240,7 @@ protected:
 public:
 
 	Team( TeamPrototype *proto, TeamID id );
+	void friend_orderMembersAsLoaded();	///< TheSuperHackers @feature For the spot repair: members in the loaded order
 	// ~Team();
 
 	/// return the prototype used to create this team
@@ -516,6 +517,7 @@ class TeamPrototype : public MemoryPoolObject,
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TeamPrototype, "TeamPrototypePool" )
 
 public:
+	void friend_orderMembersAsLoaded();	///< TheSuperHackers @feature For the spot repair
 
 	TeamPrototype( TeamFactory *tf,
 								 const AsciiString& name,
@@ -681,6 +683,9 @@ public:
 
 	TeamFactory();
 	virtual ~TeamFactory() override;
+	void friend_orderMembersAsLoaded();	///< TheSuperHackers @feature For the spot repair: members of all teams in the loaded order
+	void friend_getTeamIDs(std::vector<TeamID> &ids);	///< TheSuperHackers @feature For the spot repair: the ids of all teams, sorted
+	Int friend_removeEmptyTeamsNotIn(const std::vector<TeamID> &sortedIDs);	///< TheSuperHackers @feature For the spot repair
 
 	// subsystem methods
 	virtual void init() override;

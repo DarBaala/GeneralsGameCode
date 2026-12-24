@@ -5202,6 +5202,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	Bool gotPath = (m_path != nullptr);
 	xfer->xferBool(&gotPath);
 	if (xfer->getXferMode() == XFER_LOAD)	{
+		// TheSuperHackers @fix The spot repair loads into a running object, which can have a path already.
+		deleteInstance(m_path);
+		m_path = nullptr;
 		if (gotPath) {
 			m_path = newInstance(Path);
 		}
@@ -5346,6 +5349,22 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferInt(&repulsorCountdown);
 	}
 
+	// TheSuperHackers @feature Fields that a save game leaves out, for the spot repair only.
+	if (BitIsSet(xfer->getOptions(), XO_SPOT_REPAIR))
+	{
+		xfer->xferUser(&m_guardMode, sizeof(m_guardMode));
+		xfer->xferReal(&m_bumpSpeedLimit);
+		xfer->xferInt(&m_nextGoalPathIndex);
+		xfer->xferInt(&m_tmpInt);
+		xfer->xferBool(&m_isMoving);
+		xfer->xferBool(&m_retryPath);
+		xfer->xferBool(&m_allowedToChase);
+		xfer->xferUnsignedInt(&m_pathTimestamp);
+		xfer->xferInt(&m_blockedFrames);
+		xfer->xferReal(&m_curMaxBlockedSpeed);
+		xfer->xferBool(&m_isBlocked);
+		xfer->xferBool(&m_isBlockedAndStuck);
+	}
 
 }
 

@@ -3382,6 +3382,17 @@ void AIPlayer::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads into a running AI player. The old entries go without
+		// activating their teams, the teams come from the packet router as well.
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+		{
+			for( DLINK_ITERATOR< TeamInQueue > it = iterate_TeamBuildQueue(); !it.done(); it.advance() )
+				it.cur()->m_team = nullptr;
+			for( DLINK_ITERATOR< TeamInQueue > it = iterate_TeamReadyQueue(); !it.done(); it.advance() )
+				it.cur()->m_team = nullptr;
+			clearTeamsInQueue();
+		}
+
 		// sanity, the list must be empty
 		if( getFirstItemIn_TeamBuildQueue() != nullptr )
 		{

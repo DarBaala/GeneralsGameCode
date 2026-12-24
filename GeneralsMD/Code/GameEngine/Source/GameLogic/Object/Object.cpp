@@ -4165,13 +4165,17 @@ void Object::xfer( Xfer *xfer )
 	xfer->xferObjectID( &m_builderID );
 
 	// drawable id
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
 	Drawable *draw = getDrawable();
-	DrawableID drawableID = draw ? draw->getID() : INVALID_DRAWABLE_ID;
-	xfer->xferDrawableID( &drawableID );
-	if (draw && xfer->getXferMode() == XFER_LOAD)
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
 	{
-		// change the ID of the drawable attached to be the same ID as it was when it was saved
-		draw->setID(drawableID);
+		DrawableID drawableID = draw ? draw->getID() : INVALID_DRAWABLE_ID;
+		xfer->xferDrawableID( &drawableID );
+		if (draw && xfer->getXferMode() == XFER_LOAD)
+		{
+			// change the ID of the drawable attached to be the same ID as it was when it was saved
+			draw->setID(drawableID);
+		}
 	}
 
 	// internal name
@@ -4969,8 +4973,23 @@ Bool Object::hasGhostObject() const
 
 //-------------------------------------------------------------------------------------------------
 /// We have moved a 'significant' amount, so do maintenance that can be considered 'cell-based'
+static Bool s_keepLooks = FALSE;
+
+void Object::friend_setKeepLooks(Bool keep)
+{
+	s_keepLooks = keep;
+}
+
 void Object::onPartitionCellChange()
 {
+	// TheSuperHackers @feature The spot repair loads the looks and the shroud of the packet router, so only the
+	// maps that are not saved follow the new cell.
+	if (s_keepLooks)
+	{
+		handleValueMap();
+		handleThreatMap();
+		return;
+	}
 	handlePartitionCellMaintenance();
 }
 

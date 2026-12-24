@@ -1636,10 +1636,17 @@ void ActiveBody::xfer( Xfer *xfer )
 	UnsignedShort particleSystemCount = 0;
 	for( system = m_particleSystems; system; system = system->m_next )
 		particleSystemCount++;
-	xfer->xferUnsignedShort( &particleSystemCount );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+	if( !spotRepair )
+		xfer->xferUnsignedShort( &particleSystemCount );
 
 	// particle systems
-	if( xfer->getXferMode() == XFER_SAVE )
+	if( spotRepair )
+	{
+		// keep the particle systems of this computer
+	}
+	else if( xfer->getXferMode() == XFER_SAVE )
 	{
 
 		// walk the particle systems

@@ -256,6 +256,11 @@ public:
 	void friend_destroyInTunnelContain(const Object* strandedObject);
 #endif
 
+	// TheSuperHackers @feature Spot repair, see SpotRepair.h.
+	void friend_processDestroyList() { processDestroyList(); }
+	void friend_setObjectOrder(const std::vector<Object *> &order);	///< objects that are not in order follow in their old order
+	void friend_rebuildSleepyUpdates();	///< puts the update modules in the order of the object list, as loading a save does
+
 protected:
 
 	// snapshot methods

@@ -217,7 +217,9 @@ void GrantStealthBehavior::xfer( Xfer *xfer )
 
 
 	// particle system id
-	xfer->xferUser( &m_radiusParticleSystemID, sizeof( ParticleSystemID ) );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferUser( &m_radiusParticleSystemID, sizeof( ParticleSystemID ) );
 
 	// Timer safety
 	xfer->xferReal( &m_currentScanRadius );

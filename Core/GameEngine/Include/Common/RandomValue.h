@@ -32,6 +32,8 @@ extern void InitRandom();
 extern void InitRandom( UnsignedInt seed );
 extern UnsignedInt GetGameLogicRandomSeed();   ///< Get the seed (used for replays)
 extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
+extern void GetGameLogicRandomState(UnsignedInt state[6]);	///< TheSuperHackers @feature The whole state of the logic generator, for the spot repair
+extern void SetGameLogicRandomState(const UnsignedInt state[6]);
 extern UnsignedInt GetGameClientRandomSeedCRC();///< TheSuperHackers @feature The client generator's state, for -stateTrace
 
 struct RandomValueClass

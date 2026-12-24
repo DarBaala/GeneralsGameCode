@@ -439,6 +439,126 @@ void AI::parseAiDataDefinition( INI* ini )
 
 
 //--------------------------------------------------------------------------------------------------------
+Bool AI::friend_canLoadGroups()
+{
+#if RETAIL_COMPATIBLE_AIGROUP
+	return FALSE;
+#else
+	return TRUE;
+#endif
+}
+
+//--------------------------------------------------------------------------------------------------------
+/**
+ * TheSuperHackers @feature Spot repair: saves the groups with what their checksum has: members, speed, dirty bit and id.
+ */
+void AI::friend_saveGroups( Xfer *xfer )
+{
+	UnsignedInt nextGroupID = m_nextGroupID;
+	xfer->xferUnsignedInt( &nextGroupID );
+	UnsignedInt count = 0;
+	for( std::list<AIGroup *>::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+		if( *it )
+			++count;
+	xfer->xferUnsignedInt( &count );
+	for( std::list<AIGroup *>::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+	{
+		AIGroup *group = *it;
+		if( group == nullptr )
+			continue;
+		xfer->xferUnsignedInt( &group->m_id );
+		xfer->xferReal( &group->m_speed );
+		xfer->xferBool( &group->m_dirty );
+		UnsignedInt memberCount = (UnsignedInt)group->m_memberList.size();
+		xfer->xferUnsignedInt( &memberCount );
+		for( std::list<Object *>::iterator member = group->m_memberList.begin(); member != group->m_memberList.end(); ++member )
+		{
+			ObjectID id = *member ? (*member)->getID() : INVALID_ID;
+			xfer->xferObjectID( &id );
+		}
+	}
+}
+
+//--------------------------------------------------------------------------------------------------------
+/**
+ * TheSuperHackers @feature Spot repair: makes the groups like the saved ones. Groups with the same id stay the same
+ * objects, so whoever holds one keeps it; groups the saved data does not have go away once nobody holds them.
+ */
+void AI::friend_loadGroups( Xfer *xfer )
+{
+#if RETAIL_COMPATIBLE_AIGROUP
+	throw SC_INVALID_DATA;
+#else
+	UnsignedInt nextGroupID = 0;
+	xfer->xferUnsignedInt( &nextGroupID );
+	UnsignedInt count = 0;
+	xfer->xferUnsignedInt( &count );
+
+	std::vector<AIGroupPtr> keep;
+	std::map<UnsignedInt, AIGroup *> byId;
+	for( std::list<AIGroup *>::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+	{
+		if( *it == nullptr )
+			continue;
+		keep.push_back( AIGroupPtr( *it ) );
+		byId[ (*it)->getID() ] = *it;
+	}
+	for( size_t i = 0; i < keep.size(); ++i )
+		keep[ i ]->removeAll();
+
+	std::list<AIGroup *> order;
+	for( UnsignedInt i = 0; i < count; ++i )
+	{
+		UnsignedInt id = 0;
+		Real speed = 0.0f;
+		Bool dirty = FALSE;
+		UnsignedInt memberCount = 0;
+		xfer->xferUnsignedInt( &id );
+		xfer->xferReal( &speed );
+		xfer->xferBool( &dirty );
+		xfer->xferUnsignedInt( &memberCount );
+
+		AIGroup *group = nullptr;
+		std::map<UnsignedInt, AIGroup *>::iterator found = byId.find( id );
+		if( found != byId.end() )
+		{
+			group = found->second;
+			byId.erase( found );
+		}
+		else
+		{
+			AIGroupPtr created = createGroup();
+			keep.push_back( created );
+			group = created.Peek();
+		}
+		for( UnsignedInt k = 0; k < memberCount; ++k )
+		{
+			ObjectID memberID = INVALID_ID;
+			xfer->xferObjectID( &memberID );
+			Object *member = TheGameLogic->findObjectByID( memberID );
+			if( member == nullptr )
+				throw SC_INVALID_DATA;
+			group->add( member );
+		}
+		group->m_id = id;
+		group->m_speed = speed;
+		group->m_dirty = dirty;
+		order.push_back( group );
+	}
+
+	// the order of the saved groups first, then the groups only this computer has
+	for( std::list<AIGroup *>::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+	{
+		if( *it && std::find( order.begin(), order.end(), *it ) == order.end() )
+			order.push_back( *it );
+	}
+	m_groupList.swap( order );
+	m_nextGroupID = nextGroupID;
+	keep.clear();
+#endif
+}
+
+//--------------------------------------------------------------------------------------------------------
 /**
  * Create a new AI Group
  */

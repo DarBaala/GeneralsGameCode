@@ -404,8 +404,15 @@ void PrisonBehavior::xfer( Xfer *xfer )
 	PrisonVisual *visual;
 	for( visual = m_visualList; visual; visual = visual->m_next )
 		visualCount++;
-	xfer->xferUnsignedShort( &visualCount );
-	if( xfer->getXferMode() == XFER_SAVE )
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+	if( !spotRepair )
+		xfer->xferUnsignedShort( &visualCount );
+	if( spotRepair )
+	{
+		// keep the visuals of this computer
+	}
+	else if( xfer->getXferMode() == XFER_SAVE )
 	{
 
 		// write all data

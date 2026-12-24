@@ -102,6 +102,8 @@ enum XferOptions CPP_11(: UnsignedInt)
 {
 	XO_NONE										= 0x00000000,
 	XO_NO_POST_PROCESSING			= 0x00000001,
+	XO_IN_PLACE								= 0x00000002,	///< TheSuperHackers @feature The spot repair loads into objects of the running match, not into new ones
+	XO_SPOT_REPAIR							= 0x00000004,	///< TheSuperHackers @feature The spot repair also moves fields that a save game leaves out, and leaves out look-only fields
 
 	XO_ALL										= 0xFFFFFFFF
 };

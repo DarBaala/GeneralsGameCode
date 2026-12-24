@@ -485,15 +485,22 @@ void LaserUpdate::xfer( Xfer *xfer )
 	xfer->xferBool( &m_dirty );
 
 	// particle system ID
-	xfer->xferUser( &m_particleSystemID, sizeof( ParticleSystemID ) );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+	if( !spotRepair )
+		xfer->xferUser( &m_particleSystemID, sizeof( ParticleSystemID ) );
 
 	// target particle system id
-	xfer->xferUser( &m_targetParticleSystemID, sizeof( ParticleSystemID ) );
+	if( !spotRepair )
+		xfer->xferUser( &m_targetParticleSystemID, sizeof( ParticleSystemID ) );
 
 	m_laserRadius.xfer( xfer );
 
-	xfer->xferDrawableID(&m_parentID);
-	xfer->xferDrawableID(&m_targetID);
+	if( !spotRepair )
+	{
+		xfer->xferDrawableID(&m_parentID);
+		xfer->xferDrawableID(&m_targetID);
+	}
 
 	xfer->xferAsciiString(&m_parentBoneName);
 

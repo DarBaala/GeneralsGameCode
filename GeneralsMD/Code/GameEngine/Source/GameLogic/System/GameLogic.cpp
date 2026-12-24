@@ -66,6 +66,8 @@
 #include "Common/XferDeepCRC.h"
 #include "Common/GameSpyMiscPreferences.h"
 
+#include <set>
+
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
@@ -5370,6 +5372,14 @@ void GameLogic::loadPostProcess()
 		if( obj->getID() >= m_nextObjID )
 			m_nextObjID = (ObjectID)((UnsignedInt)obj->getID() + 1);
 
+	friend_rebuildSleepyUpdates();
+
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void GameLogic::friend_rebuildSleepyUpdates()
+{
 	// blow away the sleepy update and normal update module lists
 	for (std::vector<SleepyUpdateEntry>::iterator it = m_sleepyUpdates.begin(); it != m_sleepyUpdates.end(); ++it)
 	{
@@ -5385,7 +5395,7 @@ void GameLogic::loadPostProcess()
 #endif
 
 	// go through all objects, examine each update module and put it on the appropriate update list
-	for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
+	for( Object *obj = getFirstObject(); obj; obj = obj->getNextObject() )
 	{
 
 		// get the update list of modules for this object
@@ -5427,5 +5437,30 @@ void GameLogic::loadPostProcess()
 
 	// re-sort the priority queue all at once now that all modules are on it
 	remakeSleepyUpdate();
+}
 
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void GameLogic::friend_setObjectOrder(const std::vector<Object *> &order)
+{
+	std::vector<Object *> objects;
+	std::set<Object *> listed(order.begin(), order.end());
+	for (std::vector<Object *>::const_iterator it = order.begin(); it != order.end(); ++it)
+		objects.push_back(*it);
+	for (Object *obj = m_objList; obj; obj = obj->getNextObject())
+	{
+		if (listed.count(obj) == 0)
+			objects.push_back(obj);
+	}
+
+	Object *prev = nullptr;
+	for (std::vector<Object *>::const_iterator it = objects.begin(); it != objects.end(); ++it)
+	{
+		(*it)->friend_setPrevObject(prev);
+		(*it)->friend_setNextObject(nullptr);
+		if (prev != nullptr)
+			prev->friend_setNextObject(*it);
+		prev = *it;
+	}
+	m_objList = objects.empty() ? nullptr : objects.front();
 }

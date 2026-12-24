@@ -268,6 +268,10 @@ void PlayerRelationMap::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads relations that exist already.
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+			m_map.clear();
+
 		for( UnsignedShort i = 0; i < playerRelationCount; ++i )
 		{
 
@@ -4095,6 +4099,10 @@ void Player::xfer( Xfer *xfer )
 	{
 		const UpgradeTemplate *upgradeTemplate;
 
+		// TheSuperHackers @feature The spot repair loads into the running player and replaces its upgrades
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+			deleteUpgradeList();
+
 		for( UnsignedShort i = 0; i < upgradeCount; ++i )
 		{
 
@@ -4427,6 +4435,17 @@ void Player::xfer( Xfer *xfer )
 	else
 	{
 
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+		{
+			KindOfPercentProductionChangeListIt it = m_kindOfPercentProductionChangeList.begin();
+			while( it != m_kindOfPercentProductionChangeList.end() )
+			{
+				KindOfPercentProductionChange *tof = *it;
+				it = m_kindOfPercentProductionChangeList.erase( it );
+				deleteInstance( tof );
+			}
+		}
+
 		// sanity, list must be empty right now
 		if( !m_kindOfPercentProductionChangeList.empty() )
 		{
@@ -4481,6 +4500,8 @@ void Player::xfer( Xfer *xfer )
 		}
 		else
 		{
+			if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+				m_specialPowerReadyTimerList.clear();
 			if( !m_specialPowerReadyTimerList.empty() ) // sanity, list must be empty right now
 			{
 				DEBUG_CRASH(( "Player::xfer - m_specialPowerReadyTimerList should be empty but is not" ));

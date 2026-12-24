@@ -1324,6 +1324,8 @@ public:
 	PartitionManager();
 	virtual ~PartitionManager() override;
 
+	void friend_resetPendingUndoShroudRevealQueue() { resetPendingUndoShroudRevealQueue(); }	///< TheSuperHackers @feature For the spot repair, before the shroud is loaded
+
 	// --------------- inherited from Subsystem interface -------------
 	virtual void init() override;			///< initialize
 	virtual void reset() override;			///< system reset

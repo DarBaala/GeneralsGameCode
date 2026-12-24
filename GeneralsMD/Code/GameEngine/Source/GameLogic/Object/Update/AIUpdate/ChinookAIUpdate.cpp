@@ -433,6 +433,18 @@ protected:
 
 		if (version >= 2)
 		{
+			// TheSuperHackers @feature The spot repair loads into a running drop and keeps the ropes of this computer.
+			const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+			std::vector<RopeInfo> oldRopes;
+			if (xfer->getXferMode() == XFER_LOAD && BitIsSet( xfer->getOptions(), XO_IN_PLACE ))
+			{
+				oldRopes.swap(m_ropes);
+				for (size_t k = (size_t)max(numRopes, 0); k < oldRopes.size(); ++k)
+				{
+					if (oldRopes[k].ropeDrawable)
+						TheGameClient->destroyDrawable(oldRopes[k].ropeDrawable);
+				}
+			}
 			if (xfer->getXferMode() == XFER_LOAD)
 			{
 				if (!m_ropes.empty())
@@ -452,7 +464,10 @@ protected:
 					// always overwrite this, since it's probably stale
 					info.ropeID = info.ropeDrawable ? info.ropeDrawable->getID() : INVALID_DRAWABLE_ID;
 				}
-				xfer->xferDrawableID(&info.ropeID);
+				if (!spotRepair)
+					xfer->xferDrawableID(&info.ropeID);
+				else if (xfer->getXferMode() == XFER_LOAD)
+					info.ropeID = (i < (Int)oldRopes.size() && oldRopes[i].ropeDrawable) ? oldRopes[i].ropeDrawable->getID() : INVALID_DRAWABLE_ID;
 				xfer->xferMatrix3D(&info.dropStartMtx);
 				xfer->xferReal(&info.ropeSpeed);
 				xfer->xferReal(&info.ropeLen);

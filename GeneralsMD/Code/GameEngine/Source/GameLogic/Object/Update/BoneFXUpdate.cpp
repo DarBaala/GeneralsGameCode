@@ -574,9 +574,17 @@ void BoneFXUpdate::xfer( Xfer *xfer )
 
 	// particle system vector count and data
 	UnsignedShort particleSystemCount = m_particleSystemIDs.size();
-	xfer->xferUnsignedShort( &particleSystemCount );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	// The frames of the next effects come from the random numbers of the client.
+	const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+	if( !spotRepair )
+		xfer->xferUnsignedShort( &particleSystemCount );
 	ParticleSystemID systemID;
-	if( xfer->getXferMode() == XFER_SAVE )
+	if( spotRepair )
+	{
+		// keep the particle systems of this computer
+	}
+	else if( xfer->getXferMode() == XFER_SAVE )
 	{
 		std::vector<ParticleSystemID>::const_iterator it;
 
@@ -616,7 +624,8 @@ void BoneFXUpdate::xfer( Xfer *xfer )
 	}
 
 	// next fx frame
-	xfer->xferUser( m_nextFXFrame, sizeof( Int ) * BODYDAMAGETYPE_COUNT * BONE_FX_MAX_BONES );
+	if( !spotRepair )
+		xfer->xferUser( m_nextFXFrame, sizeof( Int ) * BODYDAMAGETYPE_COUNT * BONE_FX_MAX_BONES );
 
 	// next OCL farme
 	xfer->xferUser( m_nextOCLFrame, sizeof( Int ) * BODYDAMAGETYPE_COUNT * BONE_FX_MAX_BONES );

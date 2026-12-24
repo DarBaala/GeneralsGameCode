@@ -189,6 +189,11 @@ void InactiveBody::xfer( Xfer *xfer )
 	// base class
 	BodyModule::xfer( xfer );
 
+	// TheSuperHackers @fix The spot repair also moves whether the object has died already: a dead object made new
+	// would die a second time otherwise.
+	if( BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferBool( &m_dieCalled );
+
 }
 
 // ------------------------------------------------------------------------------------------------

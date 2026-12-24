@@ -1952,6 +1952,10 @@ void PhysicsBehavior::xfer( Xfer *xfer )
 	// mag of current vel
 	xfer->xferReal( &m_velMag );
 
+	// TheSuperHackers @feature Fields that a save game leaves out, for the spot repair only.
+	if( BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferObjectID( &m_lastCollidee );
+
 }
 
 // ------------------------------------------------------------------------------------------------

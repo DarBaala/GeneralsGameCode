@@ -269,6 +269,7 @@ private:
 	UnsignedInt					m_doorCloseCountdown;						///< When should I shut my door.
 
 	std::list<ObjectID>	m_xferContainIDList;		///< for loading m_containList from a save game
+	Bool m_xferInPlace;								///< TheSuperHackers @feature The spot repair loaded into the running container
 	PlayerMaskType			m_playerEnteredMask;					///< Mask of player that entered last, if any.
 	UnsignedInt					m_lastUnloadSoundFrame;					///< last frame we did an un-loading sound
 	UnsignedInt					m_lastLoadSoundFrame;						///< last frame we did a loading sound

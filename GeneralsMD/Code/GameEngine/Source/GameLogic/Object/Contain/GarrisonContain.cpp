@@ -1861,9 +1861,11 @@ void GarrisonContain::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &m_garrisonPointData[ i ].lastEffectFrame );
 
 			// effect drawable id
+			// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
 			Drawable *draw = m_garrisonPointData[ i ].effect;
 			DrawableID drawableID = draw ? draw->getID() : INVALID_DRAWABLE_ID;
-			xfer->xferDrawableID( &drawableID );
+			if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+				xfer->xferDrawableID( &drawableID );
 
 		}
 		else
@@ -1886,8 +1888,11 @@ void GarrisonContain::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &lastEffectFrame );
 
 			// effect drawable id
-			DrawableID drawableID;
-			xfer->xferDrawableID( &drawableID );
+			DrawableID drawableID = INVALID_DRAWABLE_ID;
+			if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+				xfer->xferDrawableID( &drawableID );
+			else if( i < MAX_GARRISON_POINTS && m_garrisonPointData[ i ].effect )
+				drawableID = m_garrisonPointData[ i ].effect->getID();
 
 			// store
 			if( i < MAX_GARRISON_POINTS )

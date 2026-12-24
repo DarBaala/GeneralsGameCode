@@ -626,6 +626,7 @@ public:
 
 	/// Grab the scorekeeper so we can score up in here!
 	ScoreKeeper* getScoreKeeper() { return &m_scoreKeeper; }
+	AIPlayer *friend_getAIPlayer() { return m_ai; }	///< TheSuperHackers @feature For the spot repair
 
 	/// time to create a hotkey team based on this GameMessage
 	void processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg);

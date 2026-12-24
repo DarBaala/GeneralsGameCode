@@ -455,7 +455,9 @@ void TransitionDamageFX::xfer( Xfer *xfer )
 	DamageModule::xfer( xfer );
 
 	// particle systems ids
-	xfer->xferUser( m_particleSystemID, sizeof( ParticleSystemID ) * BODYDAMAGETYPE_COUNT * DAMAGE_MODULE_MAX_FX );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferUser( m_particleSystemID, sizeof( ParticleSystemID ) * BODYDAMAGETYPE_COUNT * DAMAGE_MODULE_MAX_FX );
 
 }
 

@@ -1445,22 +1445,29 @@ void ParticleUplinkCannonUpdate::xfer( Xfer *xfer )
 	// SpecialPowerModuleInterface *m_specialPowerModule;
 
 	// outer system ids
-	xfer->xferUser( m_outerSystemIDs, sizeof( ParticleSystemID ) * MAX_OUTER_NODES );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	const Bool spotRepair = BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR );
+	if( !spotRepair )
+	{
+		xfer->xferUser( m_outerSystemIDs, sizeof( ParticleSystemID ) * MAX_OUTER_NODES );
 
-	// laser beam ids
-	xfer->xferUser( m_laserBeamIDs, sizeof( DrawableID ) * MAX_OUTER_NODES );
+		// laser beam ids
+		xfer->xferUser( m_laserBeamIDs, sizeof( DrawableID ) * MAX_OUTER_NODES );
 
-	// ground to orbit beam id
-	xfer->xferDrawableID( &m_groundToOrbitBeamID );
+		// ground to orbit beam id
+		xfer->xferDrawableID( &m_groundToOrbitBeamID );
 
-	// orbit to target beam
-	xfer->xferDrawableID( &m_orbitToTargetBeamID );
+		// orbit to target beam
+		xfer->xferDrawableID( &m_orbitToTargetBeamID );
+	}
 
 	// connector system ID
-	xfer->xferUser( &m_connectorSystemID, sizeof( ParticleSystemID ) );
+	if( !spotRepair )
+		xfer->xferUser( &m_connectorSystemID, sizeof( ParticleSystemID ) );
 
 	// laser base system id
-	xfer->xferUser( &m_laserBaseSystemID, sizeof( ParticleSystemID ) );
+	if( !spotRepair )
+		xfer->xferUser( &m_laserBaseSystemID, sizeof( ParticleSystemID ) );
 
 	// outer node positions
 	xfer->xferUser( m_outerNodePositions, sizeof( Coord3D ) * MAX_OUTER_NODES );

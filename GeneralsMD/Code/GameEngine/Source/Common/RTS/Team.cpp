@@ -124,6 +124,10 @@ void TeamRelationMap::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads relations that exist already.
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+			m_map.clear();
+
 		for( UnsignedShort i = 0; i < teamRelationCount; ++i )
 		{
 
@@ -2619,6 +2623,10 @@ void Team::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads a team that has members already.
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+			m_xferMemberIDList.clear();
+
 		// load all members
 		for( UnsignedShort i = 0; i < memberCount; ++i )
 		{
@@ -2695,6 +2703,67 @@ void Team::xfer( Xfer *xfer )
 	// player relations
 	xfer->xferSnapshot( m_playerRelations );
 
+}
+
+// ------------------------------------------------------------------------------------------------
+/** TheSuperHackers @feature For the spot repair: the members that were loaded come first, in the loaded order. */
+// ------------------------------------------------------------------------------------------------
+void Team::friend_orderMembersAsLoaded()
+{
+	for( std::list< ObjectID >::reverse_iterator it = m_xferMemberIDList.rbegin(); it != m_xferMemberIDList.rend(); ++it )
+	{
+		Object *obj = TheGameLogic->findObjectByID( *it );
+		if( obj != nullptr && isInList_TeamMemberList( obj ) )
+		{
+			removeFrom_TeamMemberList( obj );
+			prependTo_TeamMemberList( obj );
+		}
+	}
+	m_xferMemberIDList.clear();
+}
+
+void TeamPrototype::friend_orderMembersAsLoaded()
+{
+	for (DLINK_ITERATOR<Team> iter = iterate_TeamInstanceList(); !iter.done(); iter.advance())
+		iter.cur()->friend_orderMembersAsLoaded();
+}
+
+void TeamFactory::friend_orderMembersAsLoaded()
+{
+	for( TeamPrototypeMap::iterator it = m_prototypes.begin(); it != m_prototypes.end(); ++it )
+		it->second->friend_orderMembersAsLoaded();
+}
+
+void TeamFactory::friend_getTeamIDs(std::vector<TeamID> &ids)
+{
+	ids.clear();
+	for( TeamPrototypeMap::iterator it = m_prototypes.begin(); it != m_prototypes.end(); ++it )
+	{
+		for (DLINK_ITERATOR<Team> iter = it->second->iterate_TeamInstanceList(); !iter.done(); iter.advance())
+			ids.push_back( iter.cur()->getID() );
+	}
+	std::sort( ids.begin(), ids.end() );
+}
+
+/** TheSuperHackers @feature For the spot repair: an empty team that the packet router has deleted already goes here too. */
+Int TeamFactory::friend_removeEmptyTeamsNotIn(const std::vector<TeamID> &sortedIDs)
+{
+	std::vector<Team *> doomed;
+	for( TeamPrototypeMap::iterator it = m_prototypes.begin(); it != m_prototypes.end(); ++it )
+	{
+		for (DLINK_ITERATOR<Team> iter = it->second->iterate_TeamInstanceList(); !iter.done(); iter.advance())
+		{
+			Team *team = iter.cur();
+			if( team->getFirstItemIn_TeamMemberList() == nullptr && !std::binary_search( sortedIDs.begin(), sortedIDs.end(), team->getID() ) )
+				doomed.push_back( team );
+		}
+	}
+	for( size_t i = 0; i < doomed.size(); ++i )
+	{
+		teamAboutToBeDeleted( doomed[i] );
+		deleteInstance( doomed[i] );
+	}
+	return (Int)doomed.size();
 }
 
 // ------------------------------------------------------------------------------------------------

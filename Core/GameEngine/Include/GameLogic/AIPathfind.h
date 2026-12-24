@@ -188,6 +188,7 @@ public:
 	Bool worldToCell( const Coord3D *pos, ICoord2D *cell );	///< Given a world position, return grid cell coordinate
 
 	const ICoord2D *getExtent() const {return &m_extent.hi;}
+	Bool friend_isLayerUsed(Int layer) { return layer == LAYER_GROUND || (layer > LAYER_GROUND && layer <= LAYER_LAST && !m_layers[layer].isUnused()); }	///< TheSuperHackers @feature For the spot repair
 
 	void setIgnoreObstacleID( ObjectID objID );					///< if non-zero, the pathfinder will ignore the given obstacle
 

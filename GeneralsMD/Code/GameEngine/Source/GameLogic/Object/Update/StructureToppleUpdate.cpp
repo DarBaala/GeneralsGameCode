@@ -607,7 +607,9 @@ void StructureToppleUpdate::xfer( Xfer *xfer )
 	xfer->xferReal( &m_lastCrushedLocation );
 
 	// next burst frame
-	xfer->xferInt( &m_nextBurstFrame );
+	// TheSuperHackers @feature The spot repair leaves out this look-only frame from the random numbers of the client.
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferInt( &m_nextBurstFrame );
 
 	// delay burst location
 	xfer->xferCoord3D( &m_delayBurstLocation );

@@ -282,6 +282,12 @@ void WeaponSet::xfer( Xfer *xfer )
 			}
 			xfer->xferSnapshot(m_weapons[i]);
 		}
+		else if (xfer->getXferMode() == XFER_LOAD && m_weapons[i] != nullptr)
+		{
+			// TheSuperHackers @fix Loading into a running object (spot repair) drops the weapons the saved object did not have.
+			deleteInstance(m_weapons[i]);
+			m_weapons[i] = nullptr;
+		}
 	}
 	xfer->xferUser(&m_curWeapon, sizeof(m_curWeapon));
 	xfer->xferUser(&m_curWeaponLockedStatus, sizeof(m_curWeaponLockedStatus));

@@ -232,6 +232,13 @@ void Squad::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads into a running squad.
+		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
+		{
+			m_objectsCached.clear();
+			m_objectIDs.clear();
+		}
+
 		// the cached objects list should be empty
 		if( !m_objectsCached.empty() )
 		{

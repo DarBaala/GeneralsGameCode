@@ -473,13 +473,26 @@ void TunnelTracker::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads into the running tracker. It keeps its passengers,
+		// which must be the same as in the loaded data: they are linked with their tunnels.
+		const Bool inPlace = BitIsSet( xfer->getOptions(), XO_IN_PLACE );
+		ContainedItemsList::const_iterator current = m_containList.begin();
 		for( UnsignedShort i = 0; i < m_containListSize; ++i )
 		{
 
 			xfer->xferObjectID( &objectID );
-			m_xferContainList.push_back( objectID );
+			if( inPlace )
+			{
+				if( current == m_containList.end() || (*current)->getID() != objectID )
+					throw SC_INVALID_DATA;
+				++current;
+			}
+			else
+				m_xferContainList.push_back( objectID );
 
 		}
+		if( inPlace && current != m_containList.end() )
+			throw SC_INVALID_DATA;
 
 		m_needsFullHealTimeUpdate = true;
 	}

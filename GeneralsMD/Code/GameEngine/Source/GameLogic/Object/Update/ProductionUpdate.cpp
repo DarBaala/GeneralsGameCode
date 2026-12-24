@@ -1322,14 +1322,14 @@ void ProductionUpdate::xfer( Xfer *xfer )
 	{
 		AsciiString name;
 
-		// the queue should be empty now
-		if( m_productionQueue != nullptr )
+		// TheSuperHackers @feature The spot repair loads into a running object: the old queue is replaced, without refunds.
+		while( m_productionQueue != nullptr )
 		{
-
-			DEBUG_CRASH(( "ProductionUpdate::xfer - m_productionQueue is not empty, but should be" ));
-			throw SC_INVALID_DATA;
-
+			ProductionEntry *next = m_productionQueue->m_next;
+			deleteInstance( m_productionQueue );
+			m_productionQueue = next;
 		}
+		m_productionQueueTail = nullptr;
 
 		// read each element
 		for( UnsignedShort i = 0; i < productionCount; ++i )

@@ -759,6 +759,9 @@ void AIStateMachine::xfer( Xfer *xfer )
 	Int i;
 	Int count = m_goalPath.size();
 	xfer->xferInt(&count);
+	// TheSuperHackers @feature The spot repair loads into a running state machine, which can have a goal path already.
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_goalPath.clear();
 	for (i=0; i<count; i++) {
 		Coord3D pos;
 		if (xfer->getXferMode() != XFER_LOAD)
@@ -777,6 +780,7 @@ void AIStateMachine::xfer( Xfer *xfer )
 	xfer->xferAsciiString(&waypointName);
 	if (xfer->getXferMode() == XFER_LOAD)
 	{
+		m_goalWaypoint = nullptr;
 		if (waypointName.isNotEmpty()) {
 			m_goalWaypoint = TheTerrainLogic->getWaypointByName(waypointName);
 		}
@@ -787,6 +791,10 @@ void AIStateMachine::xfer( Xfer *xfer )
 	{
 		if (hasSquad && m_goalSquad==nullptr) {
 			m_goalSquad = newInstance( Squad );
+		}
+		if (!hasSquad && m_goalSquad!=nullptr) {
+			deleteInstance(m_goalSquad);
+			m_goalSquad = nullptr;
 		}
 	}
 	if (hasSquad) {
@@ -799,8 +807,8 @@ void AIStateMachine::xfer( Xfer *xfer )
 		DEBUG_ASSERTCRASH(id!=INVALID_STATE_ID, ("State has invalid state id, no really. jba."));
 	}
 	xfer->xferUnsignedInt(&id);
-	if (xfer->getXferMode() == XFER_LOAD && id != INVALID_STATE_ID) {
-		m_temporaryState = internalGetState( id );
+	if (xfer->getXferMode() == XFER_LOAD) {
+		m_temporaryState = id != INVALID_STATE_ID ? internalGetState( id ) : nullptr;
 	}
 	if (m_temporaryState!=nullptr) {
 		xfer->xferSnapshot(m_temporaryState);

@@ -78,6 +78,16 @@ UnsignedInt GetGameLogicRandomSeedCRC()
 	return c.get();
 }
 
+void GetGameLogicRandomState(UnsignedInt state[6])
+{
+	memcpy(state, theGameLogicSeed, sizeof(theGameLogicSeed));
+}
+
+void SetGameLogicRandomState(const UnsignedInt state[6])
+{
+	memcpy(theGameLogicSeed, state, sizeof(theGameLogicSeed));
+}
+
 UnsignedInt GetGameClientRandomSeedCRC()
 {
 	CRC c;

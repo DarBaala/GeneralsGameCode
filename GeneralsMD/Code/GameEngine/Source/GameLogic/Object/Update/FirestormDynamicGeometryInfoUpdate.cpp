@@ -297,7 +297,9 @@ void FirestormDynamicGeometryInfoUpdate::xfer( Xfer *xfer )
 	DynamicGeometryInfoUpdate::xfer( xfer );
 
 	// particle system ids
-	xfer->xferUser( m_myParticleSystemID, sizeof( ParticleSystemID ) * MAX_FIRESTORM_SYSTEMS );
+	// TheSuperHackers @feature The spot repair leaves out ids of drawables and particle systems: they belong to this computer.
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferUser( m_myParticleSystemID, sizeof( ParticleSystemID ) * MAX_FIRESTORM_SYSTEMS );
 
 	// effects fired
 	xfer->xferBool( &m_effectsFired );

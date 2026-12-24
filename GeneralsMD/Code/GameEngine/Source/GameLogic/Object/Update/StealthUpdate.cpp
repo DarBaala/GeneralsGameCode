@@ -1161,7 +1161,10 @@ void StealthUpdate::xfer( Xfer *xfer )
 	xfer->xferReal( &m_pulsePhaseRate );
 
 	// pulse phase
-	xfer->xferReal( &m_pulsePhase );
+	// TheSuperHackers @feature The spot repair leaves out this look-only value from the random numbers of the client,
+	// which differ from computer to computer.
+	if( !BitIsSet( xfer->getOptions(), XO_SPOT_REPAIR ) )
+		xfer->xferReal( &m_pulsePhase );
 
 	// disguise as player index
 	xfer->xferInt( &m_disguiseAsPlayerIndex );

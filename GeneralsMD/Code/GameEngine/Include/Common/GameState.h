@@ -183,6 +183,7 @@ public:
 	void getSaveGameInfoFromFile( AsciiString filename, SaveGameInfo *saveGameInfo );		///< get save game info from file
 
 	void friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which );		///< This should only be called to DeepCRC sanity checking
+	void friend_runPostProcessLoad() { gameStatePostProcessLoad(); }	///< TheSuperHackers @feature For the spot repair, which loads parts of a save into the running match
 
 	Bool isInLoadGame() { return m_isInLoadGame; } // Brutal hack to allow bone pos validation while loading games
 

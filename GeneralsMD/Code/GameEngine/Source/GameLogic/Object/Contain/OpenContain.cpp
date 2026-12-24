@@ -131,6 +131,7 @@ OpenContain::OpenContain( Thing *thing, const ModuleData* moduleData ) : UpdateM
 	m_stealthUnitsContained = 0;
 	m_heroUnitsContained = 0;
 	m_doorCloseCountdown = 0;
+	m_xferInPlace = FALSE;
 
 	m_rallyPoint.zero();
 	m_rallyPointExists = FALSE;
@@ -1794,6 +1795,24 @@ void OpenContain::xfer( Xfer *xfer )
 	else
 	{
 
+		// TheSuperHackers @feature The spot repair loads into a running container. Its occupants come back into the world and
+		// loadPostProcess takes in again whoever is on the loaded list.
+		m_xferInPlace = BitIsSet( xfer->getOptions(), XO_IN_PLACE );
+		if( m_xferInPlace )
+		{
+			for (ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); ++it)
+			{
+				Object* occupant = *it;
+				if( isEnclosingContainerFor( occupant ) )
+					addOrRemoveObjFromWorld( occupant, TRUE );
+				const UnsignedInt containedByFrame = occupant->getContainedByFrame();
+				occupant->friend_setContainedBy( nullptr );
+				occupant->friend_setContainedByFrame( containedByFrame );
+			}
+			m_containList.clear();
+			m_containListSize = 0;
+		}
+
 		// the containment list should be empty at this time
 		if( m_containList.empty() == FALSE )
 		{
@@ -1982,8 +2001,11 @@ void OpenContain::loadPostProcess()
 		if( isEnclosingContainerFor( obj ) )
 			addOrRemoveObjFromWorld( obj, FALSE );
 
-		// record in the object who we are contained by
+		// record in the object who we are contained by. The spot repair keeps the loaded frame.
+		const UnsignedInt containedByFrame = obj->getContainedByFrame();
 		obj->friend_setContainedBy( us );
+		if( m_xferInPlace )
+			obj->friend_setContainedByFrame( containedByFrame );
 
 	}
 
@@ -1993,5 +2015,6 @@ void OpenContain::loadPostProcess()
 
 	// clear the list as we don't need it anymore
 	m_xferContainIDList.clear();
+	m_xferInPlace = FALSE;
 
 }
