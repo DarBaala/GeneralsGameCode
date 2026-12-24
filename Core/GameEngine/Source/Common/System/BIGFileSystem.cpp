@@ -76,6 +76,55 @@ static Int readNullTerminatedString(File *fp, char *buffer, Int bufferSize) {
 	return -1;
 }
 
+#if RTS_ZEROHOUR
+// TheSuperHackers @feature Looks for the folder of Generals beside the game folder and one level higher, for copies whose
+// installer wrote no registry key. The result ends with a backslash; it is empty when there is no such folder.
+static AsciiString findGeneralsDirectory() {
+	static const char *const archives[] = { "W3D.big", "INI.big", "Textures.big", "Terrain.big" };
+	char gameDir[_MAX_PATH];
+	const DWORD length = GetCurrentDirectoryA(ARRAY_SIZE(gameDir), gameDir);
+	if (length == 0 || length >= ARRAY_SIZE(gameDir)) {
+		return AsciiString::TheEmptyString;
+	}
+
+	char parent[_MAX_PATH];
+	strlcpy(parent, gameDir, ARRAY_SIZE(parent));
+	for (Int level = 0; level < 2; ++level) {
+		char *separator = strrchr(parent, '\\');
+		if (separator == nullptr || separator[1] == 0) {
+			break;
+		}
+		*separator = 0;
+
+		char path[_MAX_PATH * 2];
+		snprintf(path, ARRAY_SIZE(path), "%s\\*", parent);
+		WIN32_FIND_DATAA findData;
+		HANDLE find = FindFirstFileA(path, &findData);
+		if (find == INVALID_HANDLE_VALUE) {
+			continue;
+		}
+		do {
+			if (!(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || strcmp(findData.cFileName, ".") == 0 || strcmp(findData.cFileName, "..") == 0) {
+				continue;
+			}
+			Bool complete = TRUE;
+			for (size_t i = 0; complete && i < ARRAY_SIZE(archives); ++i) {
+				snprintf(path, ARRAY_SIZE(path), "%s\\%s\\%s", parent, findData.cFileName, archives[i]);
+				const DWORD attributes = GetFileAttributesA(path);
+				complete = attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+			}
+			if (complete) {
+				FindClose(find);
+				snprintf(path, ARRAY_SIZE(path), "%s\\%s\\", parent, findData.cFileName);
+				return AsciiString(path);
+			}
+		} while (FindNextFileA(find, &findData));
+		FindClose(find);
+	}
+	return AsciiString::TheEmptyString;
+}
+#endif
+
 BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 }
 
@@ -109,7 +158,20 @@ void BIGFileSystem::init() {
     //@todo this will need to be ramped up to a crash for release
     DEBUG_ASSERTCRASH(!installPath.isEmpty(), ("Be 1337! Go install Generals!"));
     if (!installPath.isEmpty())
+    {
+      if (!installPath.endsWith("\\") && !installPath.endsWith("/"))
+        installPath.concat('\\');
       loadArchiveFilesFromDirectory(installPath, "*.big");
+    }
+
+    // TheSuperHackers @bugfix Without the registry key, or with one to a folder that is gone, the archives of Generals were
+    // missing: models were invisible and the menu crashed. Now a folder of Generals near the game is used.
+    if (!doesFileExist(getGeneralsTestFile()))
+    {
+      const AsciiString generalsDir = findGeneralsDirectory();
+      if (!generalsDir.isEmpty())
+        loadArchiveFilesFromDirectory(generalsDir, "*.big");
+    }
 #endif
 }
 

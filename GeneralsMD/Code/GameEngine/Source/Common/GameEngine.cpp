@@ -47,6 +47,7 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/ArchiveFileSystem.h"
+#include "Common/BIGFileSystem.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
@@ -445,6 +446,24 @@ void GameEngine::init()
 
 
 		DEBUG_ASSERTCRASH(TheWritableGlobalData,("TheWritableGlobalData expected to be created"));
+		// TheSuperHackers @feature Without the archives of Generals say so and end, instead of a crash in the menu later.
+		if (!TheFileSystem->doesFileExist(BIGFileSystem::getGeneralsTestFile()))
+		{
+			printf("The archives of Generals (W3D.big and others) were not found.\n");
+			fflush(stdout);
+			if (!TheGlobalData->m_headless)
+			{
+				extern HWND ApplicationHWnd;
+				const Bool russian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+				MessageBoxW(ApplicationHWnd, russian ? 
+					L"\u0414\u043B\u044F Zero Hour \u043D\u0443\u0436\u043D\u044B \u0435\u0449\u0451 \u0444\u0430\u0439\u043B\u044B \u043E\u0431\u044B\u0447\u043D\u043E\u0439 \u0438\u0433\u0440\u044B Generals (W3D.big, INI.big, Textures.big), \u0430 \u043E\u043D\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B.\n\n\u0423\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 Generals \u0438\u043B\u0438 \u043F\u043E\u043B\u043E\u0436\u0438\u0442\u0435 \u0435\u0451 \u043F\u0430\u043F\u043A\u0443 \u0440\u044F\u0434\u043E\u043C \u0441 \u043F\u0430\u043F\u043A\u043E\u0439 Zero Hour. \u0412 \u0432\u0435\u0440\u0441\u0438\u0438 \u0438\u0437 Steam \u0443\u0436\u0435 \u0435\u0441\u0442\u044C \u0438 \u0442\u043E \u0438 \u0434\u0440\u0443\u0433\u043E\u0435." : // the same as the English text
+					L"Zero Hour also needs the files of the base game Generals (W3D.big, INI.big, Textures.big), and they were not found.\n\n"
+					L"Install Generals, or put its folder beside the folder of Zero Hour. The Steam version already holds both.",
+					L"NMTEG Zero Hour 64", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+				CrashRecord::finish(0);
+				ExitProcess(0);
+			}
+		}
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
 

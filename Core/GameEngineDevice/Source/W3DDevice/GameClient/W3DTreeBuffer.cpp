@@ -1294,7 +1294,7 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 {
 	if (m_numTreeTypes>=MAX_TYPES) {
 		DEBUG_CRASH(("Too many kinds of trees in map.  Reduce kinds of trees, or raise tree limit. jba."));
-		return 0;
+		return DELETED_TREE_TYPE;
 	}
 	m_needToUpdateTexture = true;
 
@@ -1303,8 +1303,10 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 	RenderObjClass *robj=WW3DAssetManager::Get_Instance()->Create_Render_Obj(data->m_modelName.str());
 
 	if (robj==nullptr) {
+		// TheSuperHackers @bugfix A tree without a model used to become type 0. When no tree had a model, for example without
+		// the archives of Generals, type 0 had no data and the first unit near such a tree crashed the game.
 		DEBUG_CRASH(("Unable to find model for tree %s", data->m_modelName.str()));
-		return 0;
+		return DELETED_TREE_TYPE;
 	}
 	AABoxClass box;
 
@@ -1323,7 +1325,8 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 
 	if (m_treeTypes[m_numTreeTypes].m_mesh==nullptr) {
 		DEBUG_CRASH(("Tree %s is not simple mesh. Tell artist to re-export. Don't Ignore!!!", data->m_modelName.str()));
-		return 0;
+		REF_PTR_RELEASE(robj);
+		return DELETED_TREE_TYPE;
 	}
 
 	Int numVertex = m_treeTypes[m_numTreeTypes].m_mesh->Peek_Model()->Get_Vertex_Count();

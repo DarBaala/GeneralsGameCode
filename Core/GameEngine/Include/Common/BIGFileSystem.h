@@ -53,6 +53,11 @@ public:
 
 	virtual void loadMods() override;
 
+#if RTS_ZEROHOUR
+	// TheSuperHackers @feature A model that only the archives of Generals hold. Zero Hour needs them.
+	static const char *getGeneralsTestFile() { return "Art\\W3D\\PTDogwod02.W3D"; }
+#endif
+
 protected:
 	// TheSuperHackers @feature Loads the archives named in an archive list file, in file order (the first one wins).
 	// Returns TRUE when at least one archive was loaded.
