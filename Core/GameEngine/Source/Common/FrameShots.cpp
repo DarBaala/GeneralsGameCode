@@ -53,6 +53,7 @@
 #include "Common/ThingTemplate.h"
 
 #include <psapi.h>
+#include <exception>
 #include <algorithm>
 #include <vector>
 
@@ -76,6 +77,8 @@ namespace
 	std::vector<AsciiString> s_desyncKinds; ///< -desyncKind, one entry per desync frame, the last one repeats.
 	UnsignedInt s_spotSetupFrame = 0;
 	UnsignedInt s_recoilTestFrame = 0; ///< -recoilTest
+	char s_crashTestKind[16] = { 0 }; ///< -crashTest
+	UnsignedInt s_crashTestFrame = 0;
 	UnsignedInt s_soakFrames = 0; ///< -soak
 	Int s_soakMatches = 1;
 	Int s_soakMatch = 1;
@@ -225,6 +228,95 @@ void FrameShots::setDesyncKinds(const char *kinds)
 void FrameShots::setSpotSetupFrame(UnsignedInt frame)
 {
 	s_spotSetupFrame = frame;
+	updateEnabled();
+}
+
+namespace
+{
+	// -crashTest helpers. They must not be found out by the compiler, so they go through volatile values.
+	volatile Int s_crashZero = 0;
+
+#pragma warning(push)
+#pragma warning(disable : 4717) // recursive on all control paths: that is the point
+	Int crashRecurse(Int depth)
+	{
+		volatile char pad[4096];
+		pad[depth & 4095] = (char)depth;
+		return crashRecurse(depth + 1) + pad[(depth * 7) & 4095];
+	}
+#pragma warning(pop)
+
+	struct CrashPureBase
+	{
+		CrashPureBase() { callIt(); }
+		void callIt() { if (s_crashZero == 0) f(); }
+		virtual void f() = 0;
+		virtual ~CrashPureBase() {}
+	};
+	struct CrashPureDerived : public CrashPureBase
+	{
+		virtual void f() override {}
+	};
+
+	DWORD WINAPI crashThreadProc(LPVOID)
+	{
+		*(volatile Int *)(intptr_t)s_crashZero = 1;
+		return 0;
+	}
+
+	void runCrashTest(const char *kind, UnsignedInt frame)
+	{
+		printf("Crash test '%s' at frame %u\n", kind, frame);
+		fflush(stdout);
+		if (strcmp(kind, "av") == 0)
+			*(volatile Int *)(intptr_t)s_crashZero = 1;
+		else if (strcmp(kind, "stack") == 0)
+			printf("%d\n", crashRecurse(0));
+		else if (strcmp(kind, "purecall") == 0)
+			delete new CrashPureDerived;
+		else if (strcmp(kind, "invparam") == 0)
+		{
+			char tiny[4];
+			strcpy_s(tiny, sizeof(tiny) - s_crashZero, "much too long");
+			printf("%s\n", tiny);
+		}
+		else if (strcmp(kind, "terminate") == 0)
+			std::terminate();
+		else if (strcmp(kind, "abort") == 0)
+			abort();
+		else if (strcmp(kind, "heap") == 0)
+		{
+			void *p = HeapAlloc(GetProcessHeap(), 0, 64);
+			HeapFree(GetProcessHeap(), 0, p);
+			HeapFree(GetProcessHeap(), 0, p);
+		}
+		else if (strcmp(kind, "fastfail") == 0)
+			__fastfail(7); // FAST_FAIL_FATAL_APP_EXIT
+		else if (strcmp(kind, "thread") == 0)
+		{
+			HANDLE h = CreateThread(nullptr, 0, crashThreadProc, nullptr, 0, nullptr);
+			if (h != nullptr)
+			{
+				WaitForSingleObject(h, 10000);
+				CloseHandle(h);
+			}
+		}
+		else if (strcmp(kind, "throw") == 0)
+			throw (Int)(42 + s_crashZero);
+		else if (strcmp(kind, "exit") == 0)
+			ExitProcess(5);
+		printf("Crash test '%s' did not end the game\n", kind);
+		fflush(stdout);
+	}
+}
+
+void FrameShots::setCrashTest(const char *kindAndFrame)
+{
+	unsigned int frame = 0;
+	char kind[16] = { 0 };
+	sscanf(kindAndFrame, "%15[a-z]:%u", kind, &frame);
+	strlcpy(s_crashTestKind, kind, sizeof(s_crashTestKind));
+	s_crashTestFrame = frame;
 	updateEnabled();
 }
 
@@ -727,7 +819,7 @@ static void updateSoak(UnsignedInt frame)
 void FrameShots::updateEnabled()
 {
 	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0
-		|| s_spotSetupFrame != 0 || s_recoilTestFrame != 0 || s_soakFrames != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
+		|| s_spotSetupFrame != 0 || s_recoilTestFrame != 0 || s_crashTestFrame != 0 || s_soakFrames != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -953,6 +1045,8 @@ void FrameShots::onLogicUpdated()
 		setUpSpotTest(frame);
 	if (s_recoilTestFrame != 0)
 		runRecoilTest(frame);
+	if (s_crashTestFrame != 0 && frame == s_crashTestFrame)
+		runCrashTest(s_crashTestKind, frame);
 	if (s_soakFrames != 0)
 		updateSoak(frame);
 

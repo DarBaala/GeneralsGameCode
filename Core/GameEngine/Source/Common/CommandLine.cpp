@@ -1234,6 +1234,16 @@ Int parseSkirmishSides(char *args[], int num)
 	return 1;
 }
 
+Int parseCrashTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setCrashTest(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRecoilTest(char *args[], int num)
 {
 	if (num > 1)
@@ -1852,6 +1862,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-desyncKind", parseDesyncKind },
 	{ "-spotSetup", parseSpotSetup },
 	{ "-recoilTest", parseRecoilTest },
+	{ "-crashTest", parseCrashTest },
 	{ "-soak", parseSoak },
 	{ "-skirmishSides", parseSkirmishSides },
 	{ "-spotTest", parseSpotTest },

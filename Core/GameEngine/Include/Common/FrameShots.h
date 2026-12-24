@@ -71,6 +71,9 @@ public:
 	/// -recoilTest <frame>: every copy puts two Humvees into the match between two logic updates. One drives a bit and stops,
 	/// the other stands next to an enemy command center and is told to attack it 60 frames later, without moving.
 	static void setRecoilTestFrame(UnsignedInt frame);
+	/// -crashTest <kind>:<frame>: ends the game on purpose at that logic frame, to see what each kind of fatal error leaves behind.
+	/// Kinds: av, stack, purecall, invparam, terminate, abort, heap, fastfail, thread, throw, exit.
+	static void setCrashTest(const char *kindAndFrame);
 	/// -soak <frames>[:<matches>]: a status line every 1800 frames (slowest frame, objects, players, memory). The match ends
 	/// at this frame or 300 frames after it is won; then the next command line skirmish starts in the same process, with the
 	/// seed one higher and the sides moved on by one, until so many matches are played. Then the game quits.
