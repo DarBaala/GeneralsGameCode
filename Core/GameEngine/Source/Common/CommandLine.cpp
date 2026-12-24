@@ -760,6 +760,10 @@ Int parseHeadless(char *args[], int num)
 	extern bool DX8Wrapper_IsWindowed;
 	DX8Wrapper_IsWindowed = false;
 
+	// TheSuperHackers @fix A headless copy never takes the primary instance, so the player can always start the game beside tests.
+	rts::ClientInstance::setMultiInstance(TRUE);
+	rts::ClientInstance::skipPrimaryInstance();
+
 	return 1;
 }
 
