@@ -100,6 +100,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/GameWindowManager.h"
 #include "Common/FrameProfile.h"
+#include "Common/FileCacheWarmer.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GUICallbacks.h"
@@ -258,6 +259,9 @@ GameEngine::GameEngine()
 //-------------------------------------------------------------------------------------------------
 GameEngine::~GameEngine()
 {
+	// TheSuperHackers @feature The warm file cache thread ends first, so it never reads while the game shuts down.
+	FileCacheWarmer::stop();
+
 	// -perfLog: the end line (peak memory, replay checksums) while the display still exists
 	FrameProfile::shutdown();
 
@@ -784,6 +788,23 @@ void GameEngine::init()
 	resetSubsystems();
 
 	HideControlBar();
+
+	// TheSuperHackers @feature Warm file cache: after the start-up reads, a background thread reads the archives used in a
+	// match once, so that their first use later comes from memory. See FileCacheWarmer.
+	if (TheGlobalData->m_warmFileCache && TheArchiveFileSystem != nullptr && !TheGlobalData->m_headless)
+	{
+		std::vector<AsciiString> names;
+		TheArchiveFileSystem->getArchiveFileNames(names);
+		std::vector<std::string> paths;
+		for (size_t i = 0; i < names.size(); ++i)
+		{
+			char full[MAX_PATH];
+			const DWORD length = GetFullPathNameA(names[i].str(), MAX_PATH, full, nullptr);
+			if (length > 0 && length < MAX_PATH)
+				paths.push_back(full);
+		}
+		FileCacheWarmer::start(paths);
+	}
 }
 
 /** -----------------------------------------------------------------------------------------------

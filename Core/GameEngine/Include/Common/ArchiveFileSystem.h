@@ -147,6 +147,13 @@ public:
 
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 
+	/// TheSuperHackers @feature The file names of all loaded archives, as they were opened (for FileCacheWarmer).
+	void getArchiveFileNames(std::vector<AsciiString> &names) const
+	{
+		for (ArchiveFileMap::const_iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
+			names.push_back(it->first);
+	}
+
 protected:
 	struct ArchivedDirectoryInfoResult
 	{

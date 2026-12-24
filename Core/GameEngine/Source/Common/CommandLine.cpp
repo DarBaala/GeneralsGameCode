@@ -441,6 +441,17 @@ Int parsePerfLog(char *[], int)
 	return 1;
 }
 
+// TheSuperHackers @feature -warmFileCache 0|1: read the archives once in the background (see FileCacheWarmer). Wins over Options.ini.
+Int parseWarmFileCache(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_warmFileCacheCommandLine = atoi(args[1]) != 0 ? 1 : 0;
+		TheWritableGlobalData->m_warmFileCache = TheWritableGlobalData->m_warmFileCacheCommandLine == 1;
+	}
+	return 2;
+}
+
 // Test only: made-up menu clicks for freeze measurements, see FrameProfile::setTest. Turns -perfLog on.
 Int parseHitchTest(char *args[], int num)
 {
@@ -1864,6 +1875,7 @@ static CommandLineParam paramsForStartup[] =
 // These Params are parsed during Engine Init before INI data is loaded
 static CommandLineParam paramsForEngineInit[] =
 {
+	{ "-warmFileCache", parseWarmFileCache },
 	{ "-nologo", parseNoLogo }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-noshellmap", parseNoShellMap },
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.

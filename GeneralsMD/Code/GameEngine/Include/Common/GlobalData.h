@@ -218,6 +218,8 @@ public:
 	UnsignedInt m_defaultOcclusionDelay;	///<time to delay building occlusion after object is created.
 
 	Bool m_preloadAssets;
+	Bool m_warmFileCache; ///< TheSuperHackers @feature Options.ini WarmFileCache / -warmFileCache: read the archives once in the background, see FileCacheWarmer
+	Int m_warmFileCacheCommandLine; ///< -1 not given, else the value of -warmFileCache, which wins over Options.ini
 	Bool m_preloadEverything;			///< Preload everything, everywhere (for debugging only)
 	Bool m_preloadReport;					///< dump a log of all W3D assets that are being preloaded.
 

@@ -700,6 +700,19 @@ Bool OptionPreferences::getCameraWASD() const
 	return stricmp(it->second.str(), "yes") == 0 || stricmp(it->second.str(), "true") == 0 || strcmp(it->second.str(), "1") == 0;
 }
 
+Int OptionPreferences::getOptionalYesNo(const char *key) const
+{
+	OptionPreferences::const_iterator it = find(key);
+	if (it == end())
+		return -1;
+	const char *value = it->second.str();
+	if (stricmp(value, "yes") == 0 || stricmp(value, "true") == 0 || strcmp(value, "1") == 0)
+		return 1;
+	if (stricmp(value, "no") == 0 || stricmp(value, "false") == 0 || strcmp(value, "0") == 0)
+		return 0;
+	return -1;
+}
+
 SnowStyle OptionPreferences::getSnowStyle() const
 {
 	OptionPreferences::const_iterator it = find("SnowStyle");

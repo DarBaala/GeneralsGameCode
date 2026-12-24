@@ -45,6 +45,7 @@ set(GAMEENGINE_SRC
     Include/Common/FramePacer.h
     Include/Common/FrameRateLimit.h
     Include/Common/FrameProfile.h
+    Include/Common/FileCacheWarmer.h
     Include/Common/FrameShots.h
 #    Include/Common/FunctionLexicon.h
     Include/Common/GameAudio.h
@@ -664,6 +665,7 @@ set(GAMEENGINE_SRC
     Source/Common/System/ArchiveFileSystem.cpp
     Source/Common/System/AsciiString.cpp
     Source/Common/System/BIGFileSystem.cpp
+    Source/Common/System/FileCacheWarmer.cpp
 #    Source/Common/System/BuildAssistant.cpp
 #    Source/Common/System/CriticalSection.cpp
 #    Source/Common/System/DataChunk.cpp
