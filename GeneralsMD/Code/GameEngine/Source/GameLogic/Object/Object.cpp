@@ -4177,6 +4177,17 @@ void Object::xfer( Xfer *xfer )
 			draw->setID(drawableID);
 		}
 	}
+	else
+	{
+		// TheSuperHackers @bugfix The model condition flags are kept in the drawable, but the logic sets them and reads them,
+		// for example a transport takes them over for its fire points. The spot repair takes them with the object.
+		ModelConditionFlags flags;
+		if( draw )
+			flags = draw->getModelConditionFlags();
+		flags.xfer( xfer );
+		if( draw && xfer->getXferMode() == XFER_LOAD )
+			draw->replaceModelConditionFlags( flags );
+	}
 
 	// internal name
 	xfer->xferAsciiString( &m_name );
