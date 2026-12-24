@@ -1188,6 +1188,62 @@ Int parseDesyncFrames(char *args[], int num)
 	return 1;
 }
 
+Int parseDesyncKind(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setDesyncKinds(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseSpotSetup(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSpotSetupFrame((UnsignedInt)atoi(args[1]));
+		return 2;
+	}
+	return 1;
+}
+
+Int parseSpotTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSpotTestFrames(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseSpotTestAfter(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSpotTestAfter(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseSpotSelfTest(char *args[], int num)
+{
+	FrameShots::setSpotSelfTest(TRUE);
+	return 1;
+}
+
+Int parseSpotTestStop(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSpotTestStop(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseLanLoss(char *args[], int num)
 {
 	if (num > 1)
@@ -1755,6 +1811,12 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-lanTest", parseLanTest },
 	{ "-desyncFrames", parseDesyncFrames },
 	{ "-lanLoss", parseLanLoss },
+	{ "-spotTestStop", parseSpotTestStop },
+	{ "-desyncKind", parseDesyncKind },
+	{ "-spotSetup", parseSpotSetup },
+	{ "-spotTest", parseSpotTest },
+	{ "-spotSelfTest", parseSpotSelfTest },
+	{ "-spotTestAfter", parseSpotTestAfter },
 	{ "-shotDir", parseShotDir },
 	{ "-shotExit", parseShotExit },
 	{ "-fps", parseFPSLimit },

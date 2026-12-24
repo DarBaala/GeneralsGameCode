@@ -24,6 +24,7 @@
 
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/FrameShots.h"
 
 #include "Compression.h"
 #include "WWLib/strtok_r.h"
@@ -64,7 +65,8 @@ static Bool hasValidTransferFileExtension(const AsciiString& filePath)
 		"wak",
 		"tga",
 		"txt",
-		"rsy"
+		"rsy",
+		"rsp"
 	};
 
 	const char* fileExt = strrchr(filePath.str(), '.');
@@ -97,6 +99,7 @@ enum TransferFileType
 	TransferFileType_Tga,
 	TransferFileType_Wak,
 	TransferFileType_Rsy,
+	TransferFileType_Rsp,
 	TransferFileType_Count
 };
 
@@ -115,13 +118,19 @@ static const TransferFileRule transferFileRules[] =
 	{ ".tga", 2 * 1024 * 1024 },
 	{ ".wak", 128 * 1024 },
 	{ ".rsy", 16 * 1024 * 1024 },
+	{ ".rsp", 2 * 1024 * 1024 },
 };
 static_assert(ARRAY_SIZE(transferFileRules) == TransferFileType_Count, "Incorrect array size");
 
-// The save of the packet router that replaces a match after a mismatch.
+// The save of the packet router that replaces a match after a mismatch, and the files of the spot repair.
 static Bool isResyncFile(const AsciiString& filePath)
 {
-	return filePath.endsWithNoCase(".rsy");
+	return filePath.endsWithNoCase(".rsy") || filePath.endsWithNoCase(".rsp");
+}
+
+static Bool isSpotRepairFile(const AsciiString& filePath)
+{
+	return filePath.endsWithNoCase(".rsp");
 }
 
 static TransferFileType getTransferFileType(const char* extension)
@@ -826,13 +835,16 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 
 	if (isResyncFile(realFileName))
 	{
-		// Only the packet router can replace the match, and only a match that is running.
-		if (msg->getPlayerID() != m_packetRouterSlot || !(m_resyncFrame != 0 || TheGameLogic->isInMultiplayerGame()))
+		// Only the packet router can replace the match, and only a match that is running. The packet router gets the tables
+		// of the spot repair from everybody.
+		const Bool isAllowedSender = msg->getPlayerID() == m_packetRouterSlot || (isSpotRepairFile(realFileName) && m_localSlot == m_packetRouterSlot);
+		if (!isAllowedSender || !(m_resyncFrame != 0 || TheGameLogic->isInMultiplayerGame()))
 		{
 			DEBUG_LOG(("Unexpected resync file from player %d", msg->getPlayerID()));
 			return;
 		}
 		s_fileCommandMap[msg->getID()] = realFileName;	// the announcement can be late
+		if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: got file '%s' from %d as %d\n", timeGetTime(), realFileName.str(), (Int)msg->getPlayerID(), (Int)msg->getID()); fflush(stdout); }
 	}
 
 	if (TheFileSystem->doesFileExist(realFileName.str()))
@@ -2318,7 +2330,11 @@ UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte
 
 	theFile->close();
 
+	// TheSuperHackers @fix The file ids of different senders can be the same. A spot repair table is announced only to the
+	// packet router, so that it doesn't replace the name of another file with that id at the other players.
 	Int announceMask = 0xff ^ (1 << m_localSlot);
+	if (isSpotRepairFile(path))
+		announceMask &= playerMask;
 	NetFileAnnounceCommandMsg *announceMsg = newInstance(NetFileAnnounceCommandMsg);
 	announceMsg->setPlayerID(m_localSlot);
 	if (DoesCommandRequireACommandID(announceMsg->getNetCommandType()) == TRUE) {

@@ -531,9 +531,18 @@ static void startCommandLineLanTest()
 		{
 			slot.setState(levels[level]);
 		}
-		slot.setPlayerTemplate(findPlayerTemplateIndex(factions[i % ARRAY_SIZE(factions)]));
-		slot.setColor(i);
-		slot.setStartPos(i);
+		if (i == FrameShots::getLanTestObserver())
+		{
+			slot.setPlayerTemplate(PLAYERTEMPLATE_OBSERVER);
+			slot.setColor(-1);
+			slot.setStartPos(-1);
+		}
+		else
+		{
+			slot.setPlayerTemplate(findPlayerTemplateIndex(factions[i % ARRAY_SIZE(factions)]));
+			slot.setColor(i);
+			slot.setStartPos(i);
+		}
 		slot.setTeamNumber(-1);
 		game->setSlot(i, slot);
 	}

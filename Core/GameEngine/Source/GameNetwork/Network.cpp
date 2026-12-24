@@ -63,6 +63,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/SpotRepair.h"
 #include "GameNetwork/GameInfo.h"
 
 
@@ -210,10 +211,13 @@ protected:
 	Bool requestResync();
 	Bool serviceResync();
 	Bool sendResyncFile(const AsciiString &path);
-	Bool receiveResyncFile(const AsciiString &path);
+	Bool receiveResyncFile(const AsciiString &path, UnsignedInt silenceTimeout);
 	Bool unpackResyncFile(const AsciiString &path);
 	Bool loadResyncSave();
 	void deleteResyncFiles();
+	enum SpotResult { SPOT_DONE, SPOT_FULL, SPOT_FAILED };
+	SpotResult performSpotRepair(Bool isHost);
+	Bool collectSpotTables(std::vector<SpotRepair::Bytes> &tables);
 	void endMatchByCRCMismatch();
 
 	ConnectionManager *m_conMgr;																	///< The connection manager object
@@ -245,6 +249,10 @@ protected:
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
 	UnsignedInt m_lastResyncFrame;
+	Bool m_spotRepairAllowed;				///< The next mismatch is repaired with a spot repair first.
+	Bool m_lastRepairWasSpot;
+	Bool m_lastRepairSkipped;				///< The last spot repair stopped because the host was lost, the next mismatch tries a spot repair again.
+	UnsignedInt m_spotRepairCount;
 	std::vector<UnsignedInt> m_CRC[MAX_SLOTS];
 	std::list<Int> m_playersToDisconnect;
 	GameWindow *m_messageWindow;
@@ -311,6 +319,10 @@ Network::Network()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_spotRepairAllowed = TRUE;
+	m_lastRepairWasSpot = FALSE;
+	m_lastRepairSkipped = FALSE;
+	m_spotRepairCount = 0;
 	m_conMgr = nullptr;
 	m_messageWindow = nullptr;
 
@@ -389,6 +401,10 @@ void Network::init()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_spotRepairAllowed = TRUE;
+	m_lastRepairWasSpot = FALSE;
+	m_lastRepairSkipped = FALSE;
+	m_spotRepairCount = 0;
 
 	DEBUG_LOG(("Network timing values:"));
 	DEBUG_LOG(("NetworkFPSHistoryLength: %d", TheGlobalData->m_networkFPSHistoryLength));
@@ -429,6 +445,7 @@ namespace
 		RESYNC_FILE_TIMEOUT = 60 * 1000,
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
+		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
 		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024
 	};
 
@@ -455,6 +472,19 @@ namespace
 		return path;
 	}
 
+	// Spot repair: the table of a player, or the packet of the packet router with slot -1.
+	AsciiString getSpotFilePath(UnsignedInt number, Int slot)
+	{
+		AsciiString name;
+		if (slot < 0)
+			name.format("spot_%u.rsp", number);
+		else
+			name.format("spot_%u_%d.rsp", number, slot);
+		AsciiString path = TheGameState->getFilePathInSaveDirectory(name);
+		path.toLower();
+		return path;
+	}
+
 	Bool readWholeFile(const AsciiString &path, std::vector<UnsignedByte> &data)
 	{
 		data.clear();
@@ -474,6 +504,17 @@ namespace
 		return ok;
 	}
 
+	long fileSize(const AsciiString &path)
+	{
+		FILE *fp = fopen(path.str(), "rb");
+		if (fp == nullptr)
+			return 0;
+		fseek(fp, 0, SEEK_END);
+		const long size = ftell(fp);
+		fclose(fp);
+		return size;
+	}
+
 	Bool writeWholeFile(const AsciiString &path, const void *first, size_t firstSize, const void *second, size_t secondSize)
 	{
 		FILE *fp = fopen(path.str(), "wb");
@@ -485,6 +526,50 @@ namespace
 		if (fclose(fp) != 0)
 			ok = FALSE;
 		return ok;
+	}
+
+	// TheSuperHackers @feature A short text log of the spot repairs in the user data folder, to find the causes of mismatches.
+	// No window. It starts anew when it has grown big.
+	void appendSpotLog(const AsciiString &text)
+	{
+		static Bool s_checkedSize = FALSE;
+		AsciiString path;
+		path.format("%sSpotRepair.log", TheGlobalData->getPath_UserData().str());
+		const char *mode = "a";
+		if (!s_checkedSize)
+		{
+			s_checkedSize = TRUE;
+			if (fileSize(path) > 1024 * 1024)
+				mode = "w";
+		}
+		FILE *fp = fopen(path.str(), mode);
+		if (fp == nullptr)
+			return;
+		SYSTEMTIME now;
+		GetLocalTime(&now);
+		fprintf(fp, "%04d-%02d-%02d %02d:%02d:%02d %s", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, text.str());
+		fclose(fp);
+	}
+
+	// The files of the spot repair are compressed; the shroud of a map is big but alike.
+	Bool writeCompressedFile(const AsciiString &path, std::vector<UnsignedByte> &data)
+	{
+		const Int maxSize = CompressionManager::getMaxCompressedSize((Int)data.size(), COMPRESSION_ZLIB5);
+		std::vector<UnsignedByte> compressed(maxSize);
+		const Int size = CompressionManager::compressData(COMPRESSION_ZLIB5, &data[0], (Int)data.size(), &compressed[0], maxSize);
+		return size > 0 && writeWholeFile(path, &compressed[0], size, nullptr, 0);
+	}
+
+	Bool readCompressedFile(const AsciiString &path, std::vector<UnsignedByte> &data)
+	{
+		std::vector<UnsignedByte> compressed;
+		if (!readWholeFile(path, compressed) || !CompressionManager::isDataCompressed(&compressed[0], (Int)compressed.size()))
+			return FALSE;
+		const Int size = CompressionManager::getUncompressedSize(&compressed[0], (Int)compressed.size());
+		if (size <= 0 || size > RESYNC_MAX_SAVE_SIZE)
+			return FALSE;
+		data.resize(size);
+		return CompressionManager::decompressData(&compressed[0], (Int)compressed.size(), &data[0], size) == size;
 	}
 
 	UnsignedInt computeCRC(const std::vector<UnsignedByte> &data)
@@ -500,6 +585,9 @@ void Network::deleteResyncFiles()
 	for (UnsignedInt i = 1; i <= max(m_resyncCount, (UnsignedInt)32); ++i)
 	{
 		DeleteFile(getResyncFilePath(i).str());
+		DeleteFile(getSpotFilePath(i, -1).str());
+		for (Int slot = 0; slot < MAX_SLOTS; ++slot)
+			DeleteFile(getSpotFilePath(i, slot).str());
 	}
 	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
 }
@@ -518,13 +606,32 @@ Bool Network::requestResync()
 		if (frame < m_lastResyncFrame + MAX_FRAMES_AHEAD)
 			return TRUE;	// these checksums were made before the last resync
 
-		if (frame < m_lastResyncFrame + 2 * NET_CRC_INTERVAL + MAX_FRAMES_AHEAD)
-			++m_resyncFailures;
+		// A mismatch right after a spot repair goes to the full resync, one right after a full resync counts as a failure.
+		const Bool isRecent = frame < m_lastResyncFrame + 2 * NET_CRC_INTERVAL + MAX_FRAMES_AHEAD;
+		if (m_lastRepairSkipped)
+		{
+			m_lastRepairSkipped = FALSE;
+			m_spotRepairAllowed = TRUE;
+		}
+		else if (isRecent && m_lastRepairWasSpot)
+		{
+			m_spotRepairAllowed = FALSE;
+		}
 		else
-			m_resyncFailures = 0;
+		{
+			if (isRecent)
+				++m_resyncFailures;
+			else
+				m_resyncFailures = 0;
 
-		if (m_resyncFailures >= RESYNC_MAX_FAILURES)
-			return FALSE;
+			if (m_resyncFailures >= RESYNC_MAX_FAILURES)
+				return FALSE;
+			m_spotRepairAllowed = !isRecent;
+		}
+	}
+	else
+	{
+		m_spotRepairAllowed = TRUE;
 	}
 
 	m_resyncRequested = TRUE;
@@ -586,7 +693,7 @@ Bool Network::sendResyncFile(const AsciiString &path)
 	return TRUE;
 }
 
-Bool Network::receiveResyncFile(const AsciiString &path)
+Bool Network::receiveResyncFile(const AsciiString &path, UnsignedInt silenceTimeout)
 {
 	// The packet router can still be behind, because it misses the commands of a lost player that this computer got. It comes to
 	// the resync when the disconnect handling has given it these frames, so it is waited for as long as it is there.
@@ -597,7 +704,7 @@ Bool Network::receiveResyncFile(const AsciiString &path)
 		if (timeGetTime() - startTime > RESYNC_LOAD_TIMEOUT)
 			return FALSE;
 		if ((Int)m_conMgr->getPacketRouterSlot() != host || !m_conMgr->isPlayerConnected(host)
-				|| timeGetTime() - m_conMgr->getLastPacketTime(host) > RESYNC_SILENCE_TIMEOUT)
+				|| timeGetTime() - m_conMgr->getLastPacketTime(host) > silenceTimeout)
 		{
 			m_resyncHostLost = TRUE;
 			return FALSE;
@@ -710,6 +817,21 @@ Bool Network::performResync()
 	m_isResyncing = TRUE;
 	m_conMgr->beginResync(m_lastResyncFrame);
 
+	if (m_spotRepairAllowed)
+	{
+		m_lastRepairWasSpot = TRUE;
+		const SpotResult spotResult = performSpotRepair(isPacketRouter());
+		m_lastRepairSkipped = spotResult == SPOT_FAILED && m_resyncHostLost;
+		if (spotResult != SPOT_FULL)
+		{
+			m_conMgr->endResync();
+			m_isResyncing = FALSE;
+			m_nextFrameTime = 0;
+			return TRUE;
+		}
+	}
+	m_lastRepairWasSpot = FALSE;
+
 	TheInGameUI->message(TheGameText->FETCH_OR_SUBSTITUTE("GUI:Resync", L"The players are out of sync. Synchronizing with the host..."));
 	TheDisplay->draw();
 
@@ -717,7 +839,7 @@ Bool Network::performResync()
 	const AsciiString path = getResyncFilePath(m_resyncCount);
 	const UnsignedInt startTime = timeGetTime();
 	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: resync %u begins at frame %u as %s\n", startTime, m_resyncCount, m_lastResyncFrame, isHost ? "host" : "client"); fflush(stdout); }
-	Bool ok = isHost ? sendResyncFile(path) : receiveResyncFile(path);
+	Bool ok = isHost ? sendResyncFile(path) : receiveResyncFile(path, RESYNC_SILENCE_TIMEOUT);
 	const UnsignedInt transferTime = timeGetTime();
 	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: transfer %s\n", transferTime, ok ? "ok" : "failed"); fflush(stdout); }
 	ok = ok && unpackResyncFile(path) && loadResyncSave();
@@ -753,6 +875,158 @@ Bool Network::performResync()
 	if (!ok && !m_resyncHostLost && !TheGameEngine->getQuitting())
 		endMatchByCRCMismatch();
 	return TRUE;
+}
+
+/**
+ * The packet router collects the tables of everybody who is still there.
+ */
+Bool Network::collectSpotTables(std::vector<SpotRepair::Bytes> &tables)
+{
+	const UnsignedInt startTime = timeGetTime();
+	UnsignedByte waiting = m_conMgr->getConnectedPlayerMask();
+	tables.clear();
+	while (waiting != 0)
+	{
+		const UnsignedByte connected = m_conMgr->getConnectedPlayerMask();
+		const UnsignedInt now = timeGetTime();
+		for (Int slot = 0; slot < MAX_SLOTS; ++slot)
+		{
+			if (!(waiting & (1 << slot)))
+				continue;
+			const AsciiString path = getSpotFilePath(m_resyncCount, slot);
+			if (FrameShots::getLanTestSlot() >= 0 && now - startTime < 2) { printf("RS %u: waiting for '%s'\n", now, path.str()); fflush(stdout); }
+			// The tables of two clients can come with the same file id, so the file itself tells that it is there. It is
+			// written at once when it arrives, and the files of earlier matches were deleted.
+			if (GetFileAttributesA(path.str()) != INVALID_FILE_ATTRIBUTES)
+			{
+				SpotRepair::Bytes table;
+				if (readCompressedFile(path, table))
+					tables.push_back(table);
+				DeleteFile(path.str());
+				waiting &= ~(1 << slot);
+			}
+			else if (!(connected & (1 << slot)) || now - m_conMgr->getLastPacketTime(slot) > SPOT_SILENCE_TIMEOUT)
+			{
+				waiting &= ~(1 << slot);	// lost, the disconnect handling removes this player
+			}
+		}
+		if (waiting == 0)
+			break;
+		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT || !serviceResync())
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/**
+ * TheSuperHackers @feature Spot repair. Everybody stops at the same frame as for the resync. The clients send the hashes of their
+ * match to the packet router, it sends the objects that differ anywhere to everybody, and everybody loads them, the packet
+ * router too. Whatever the spot repair cannot handle goes on to the full resync at the same frame.
+ */
+Network::SpotResult Network::performSpotRepair(Bool isHost)
+{
+	++m_spotRepairCount;
+	const UnsignedInt startTime = timeGetTime();
+	const AsciiString packetPath = getSpotFilePath(m_resyncCount, -1);
+	const Int host = (Int)m_conMgr->getPacketRouterSlot();
+
+	SpotRepair::Bytes table;
+	SpotRepair::buildTable(table);
+	FrameShots::spotTestStop(1);
+	const UnsignedInt tableTime = timeGetTime();
+
+	SpotRepair::Bytes packet;
+	AsciiString report;
+	Bool ok = TRUE;
+	SpotResult result = SPOT_FAILED;
+	Int packetFileSize = 0;
+	if (isHost)
+	{
+		std::vector<SpotRepair::Bytes> tables;
+		ok = collectSpotTables(tables);
+		if (ok)
+		{
+			// The packet router repairs itself first, the same way as everybody, and tells its table after the repair.
+			if (SpotRepair::buildPacket(table, tables, packet, report))
+			{
+				SpotRepair::applyPacket(packet, report);
+				SpotRepair::finishPacket(packet);
+				result = SPOT_DONE;
+			}
+			const UnsignedByte mask = m_conMgr->getConnectedPlayerMask();
+			ok = writeCompressedFile(packetPath, packet);
+			packetFileSize = ok ? (Int)fileSize(packetPath) : 0;
+			if (ok && mask != 0)
+			{
+				const UnsignedShort fileID = m_conMgr->sendFileAnnounce(packetPath, mask);
+				if (fileID != 0)
+					m_conMgr->sendFile(packetPath, mask, fileID);
+			}
+		}
+	}
+	else
+	{
+		const AsciiString tablePath = getSpotFilePath(m_resyncCount, getLocalPlayerID());
+		ok = writeCompressedFile(tablePath, table);
+		if (ok)
+		{
+			const UnsignedShort fileID = m_conMgr->sendFileAnnounce(tablePath, (UnsignedByte)(1 << host));
+			if (fileID != 0)
+				m_conMgr->sendFile(tablePath, (UnsignedByte)(1 << host), fileID);
+		}
+		ok = ok && receiveResyncFile(packetPath, SPOT_SILENCE_TIMEOUT) && readCompressedFile(packetPath, packet);
+		packetFileSize = ok ? (Int)fileSize(packetPath) : 0;
+		DeleteFile(tablePath.str());
+	}
+	FrameShots::spotTestStop(2);
+	const UnsignedInt exchangeTime = timeGetTime();
+
+	if (isHost)
+	{
+		if (ok && result != SPOT_DONE)
+			result = SPOT_FULL;
+	}
+	else if (ok && SpotRepair::isSpotPacket(packet, m_lastResyncFrame))
+	{
+		result = SPOT_DONE;
+		if (!SpotRepair::applyPacket(packet, report))
+		{
+			// The next mismatch, if there is one, goes to the full resync.
+			report.concat("the match still differs\n");
+		}
+	}
+	else if (ok)
+	{
+		result = SPOT_FULL;
+	}
+	const UnsignedInt applyTime = timeGetTime();
+
+	if (result == SPOT_DONE)
+	{
+		FrameShots::spotTestStop(3);
+		m_conMgr->setFileProgress(packetPath, RESYNC_LOADED);
+		while (!m_conMgr->isEveryoneAtFileProgress(packetPath, RESYNC_LOADED, SPOT_SILENCE_TIMEOUT))
+		{
+			if (timeGetTime() - applyTime > RESYNC_LOAD_TIMEOUT || !serviceResync())
+				break;
+		}
+	}
+	DeleteFile(packetPath.str());
+
+	const char *const resultNames[] = { "ok", "FULL RESYNC", m_resyncHostLost ? "HOST LOST, match goes on" : "FAILED, match goes on" };
+	AsciiString line;
+	line.format("Spot repair %u at frame %u as %s: %s, hold %u ms (table %u ms, exchange %u ms, apply %u ms, wait %u ms), packet %d bytes (%d sent), table %d bytes\n",
+		m_spotRepairCount, m_lastResyncFrame, isHost ? "host" : "client", resultNames[result], timeGetTime() - startTime, tableTime - startTime,
+		exchangeTime - tableTime, applyTime - exchangeTime, timeGetTime() - applyTime, (Int)packet.size(), packetFileSize, (Int)table.size());
+	line.concat(report);
+	DEBUG_LOG(("%s", line.str()));
+	appendSpotLog(line);
+	if (TheGlobalData->m_headless)
+	{
+		printf("%s", line.str());
+		fflush(stdout);
+	}
+	return result;
 }
 
 void Network::setSawCRCMismatch()

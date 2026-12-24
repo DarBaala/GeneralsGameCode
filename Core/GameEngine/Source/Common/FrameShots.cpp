@@ -39,6 +39,15 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/SpotRepair.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "Common/Money.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
 
 #include <algorithm>
 #include <vector>
@@ -49,6 +58,7 @@ Int FrameShots::s_failureExitCode = 0;
 Int FrameShots::s_lanTestSlot = -1;
 Int FrameShots::s_lanTestPlayers = 0;
 Int FrameShots::s_lanTestNet = 0;
+Int FrameShots::s_lanTestObserver = -1;
 
 namespace
 {
@@ -57,7 +67,15 @@ namespace
 	size_t s_nextSaveIndex = 0; ///< First listed save frame that the logic has not reached yet.
 	std::vector<UnsignedInt> s_desyncFrames; ///< Logic frames at which this copy damages its match (-desyncFrames), ascending and unique.
 	size_t s_nextDesyncIndex = 0;
+	std::vector<AsciiString> s_desyncKinds; ///< -desyncKind, one entry per desync frame, the last one repeats.
+	UnsignedInt s_spotSetupFrame = 0;
+	std::vector<UnsignedInt> s_spotTestFrames;
+	std::vector<UnsignedInt> s_spotTestAfter;
+	size_t s_nextSpotTestIndex = 0;
+	Bool s_spotSelfTest = FALSE;
 	Int s_testPacketLoss = 0; ///< Percent (-lanLoss).
+	Int s_spotStopPhase = 0; ///< -spotTestStop, 0 when there is none.
+	Int s_spotStopSeconds = 0;
 	UnsignedInt s_lastOrderFrame = 0; ///< Logic frame of the last -lanTest order.
 	UnsignedInt s_reloadFrame = 0; ///< Logic frame of the test reload (-reloadFrame), 0 when there is none.
 	FILE *s_savesCsv = nullptr;
@@ -172,15 +190,71 @@ void FrameShots::setDesyncFrames(const char *commaSeparatedFrames)
 	updateEnabled();
 }
 
+void FrameShots::setDesyncKinds(const char *kinds)
+{
+	s_desyncKinds.clear();
+	AsciiString rest = kinds;
+	AsciiString token;
+	while (rest.nextToken(&token, ","))
+		s_desyncKinds.push_back(token);
+}
+
+void FrameShots::setSpotSetupFrame(UnsignedInt frame)
+{
+	s_spotSetupFrame = frame;
+	updateEnabled();
+}
+
+void FrameShots::setSpotTestFrames(const char *commaSeparatedFrames)
+{
+	parseFrameList(commaSeparatedFrames, s_spotTestFrames);
+	s_nextSpotTestIndex = 0;
+	updateEnabled();
+}
+
+void FrameShots::setSpotTestAfter(const char *commaSeparatedFrames)
+{
+	parseFrameList(commaSeparatedFrames, s_spotTestAfter);
+	updateEnabled();
+}
+
+void FrameShots::setSpotSelfTest(Bool on)
+{
+	s_spotSelfTest = on;
+}
+
 void FrameShots::setLanTest(const char *slotAndPlayers)
 {
 	int slot = 0;
 	int players = 2;
 	int net = 0;
-	sscanf(slotAndPlayers, "%d/%d/%d", &slot, &players, &net);
+	int observer = -1;
+	sscanf(slotAndPlayers, "%d/%d/%d/%d", &slot, &players, &net, &observer);
+	s_lanTestObserver = observer;
 	s_lanTestNet = clamp(0, (Int)net, 255);
 	s_lanTestPlayers = clamp(1, (Int)players, (Int)MAX_SLOTS);
 	s_lanTestSlot = clamp(0, (Int)slot, s_lanTestPlayers - 1);
+}
+
+void FrameShots::setSpotTestStop(const char *phaseAndSeconds)
+{
+	int phase = 0;
+	int seconds = 0;
+	sscanf(phaseAndSeconds, "%d:%d", &phase, &seconds);
+	s_spotStopPhase = phase;
+	s_spotStopSeconds = seconds;
+}
+
+void FrameShots::spotTestStop(Int phase)
+{
+	if (phase != s_spotStopPhase)
+		return;
+	s_spotStopPhase = 0;
+	printf("Spot test stop at phase %d for %d s\n", phase, s_spotStopSeconds);
+	fflush(stdout);
+	if (s_spotStopSeconds <= 0)
+		ExitProcess(3);
+	Sleep(s_spotStopSeconds * 1000);
 }
 
 void FrameShots::setTestPacketLoss(Int percent)
@@ -219,6 +293,183 @@ void FrameShots::breakSync(UnsignedInt frame)
 	fflush(stdout);
 }
 
+namespace
+{
+	// A unit that is not controlled here, so that no order of this computer touches it.
+	Object *findTestUnit(Bool needsAI)
+	{
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		{
+			if (obj->isKindOf(KINDOF_VEHICLE) && !obj->isEffectivelyDead() && !obj->isLocallyControlled() && obj->getContainedBy() == nullptr
+					&& (!needsAI || obj->getAIUpdateInterface() != nullptr))
+				return obj;
+		}
+		return nullptr;
+	}
+}
+
+// Damages one part of the match of this copy, see -desyncKind. Several kinds are joined with '+'.
+void FrameShots::breakSync(UnsignedInt frame, const AsciiString &kinds)
+{
+	AsciiString rest = kinds;
+	AsciiString kind;
+	while (rest.nextToken(&kind, "+"))
+	{
+		Object *unit = findTestUnit(kind == "ai");
+		AsciiString done;
+		if (kind == "kill")
+		{
+			breakSync(frame);
+			continue;
+		}
+		else if (kind == "pos" && unit != nullptr)
+		{
+			Coord3D pos = *unit->getPosition();
+			pos.x += 25.0f;
+			pos.y += 25.0f;
+			unit->setPosition(&pos);
+			done.format("moved object %d", (Int)unit->getID());
+		}
+		else if (kind == "health" && unit != nullptr && unit->getBodyModule() != nullptr)
+		{
+			unit->getBodyModule()->internalChangeHealth(-30.0f);
+			done.format("hurt object %d", (Int)unit->getID());
+		}
+		else if (kind == "money")
+		{
+			ThePlayerList->getLocalPlayer()->getMoney()->deposit(777, FALSE);
+			done = "added money";
+		}
+		else if (kind == "ai" && unit != nullptr)
+		{
+			Coord3D pos = *unit->getPosition();
+			pos.x += 200.0f;
+			unit->getAIUpdateInterface()->aiMoveToPosition(&pos, CMD_FROM_AI);
+			done.format("sent object %d away", (Int)unit->getID());
+		}
+		else if (kind == "seed")
+		{
+			GameLogicRandomValue(0, 1000);
+			done = "used a random number";
+		}
+		else if (kind == "missing" && unit != nullptr)
+		{
+			done.format("removed object %d", (Int)unit->getID());
+			TheGameLogic->destroyObject(unit);
+		}
+		else if (kind == "extra" && unit != nullptr)
+		{
+			Object *extra = TheThingFactory->newObject(unit->getTemplate(), unit->getTeam());
+			Coord3D pos = *unit->getPosition();
+			pos.x += 30.0f;
+			extra->setPosition(&pos);
+			done.format("made extra object %d", (Int)extra->getID());
+		}
+		else if (kind == "transport")
+		{
+			for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+			{
+				ContainModuleInterface *contain = obj->getContain();
+				if (contain == nullptr || contain->getContainCount() == 0 || obj->isKindOf(KINDOF_STRUCTURE))
+					continue;
+				Object *passenger = contain->getContainedItemsList()->front();
+				contain->removeFromContain(passenger);
+				done.format("let object %d out of object %d", (Int)passenger->getID(), (Int)obj->getID());
+				break;
+			}
+		}
+		else if (kind == "production")
+		{
+			for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+			{
+				ProductionUpdateInterface *production = obj->getProductionUpdateInterface();
+				if (production == nullptr || production->getProductionCount() == 0)
+					continue;
+				production->cancelAndRefundAllProduction();
+				done.format("cancelled the production of object %d", (Int)obj->getID());
+				break;
+			}
+		}
+		if (done.isEmpty())
+			done.format("nothing to damage for %s", kind.str());
+		printf("Desync at frame %u: %s\n", frame, done.str());
+	}
+	fflush(stdout);
+}
+
+// The same on every copy: a transport of the owner of the first unit with two passengers next to that unit.
+void FrameShots::setUpSpotTest(UnsignedInt frame)
+{
+	Object *unit = nullptr;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+	{
+		if (obj->isKindOf(KINDOF_VEHICLE) && !obj->isEffectivelyDead())
+		{
+			unit = obj;
+			break;
+		}
+	}
+	const ThingTemplate *transportType = TheThingFactory->findTemplate("AmericaVehicleHumvee");
+	const ThingTemplate *passengerType = TheThingFactory->findTemplate("AmericaInfantryRanger");
+	if (unit == nullptr || transportType == nullptr || passengerType == nullptr)
+	{
+		printf("Spot setup at frame %u: nothing made\n", frame);
+		return;
+	}
+	Object *transport = TheThingFactory->newObject(transportType, unit->getTeam());
+	Coord3D pos = *unit->getPosition();
+	pos.x += 40.0f;
+	transport->setPosition(&pos);
+	for (Int i = 0; i < 2; ++i)
+	{
+		Object *passenger = TheThingFactory->newObject(passengerType, unit->getTeam());
+		passenger->setPosition(&pos);
+		if (transport->getContain() != nullptr && transport->getContain()->isValidContainerFor(passenger, TRUE))
+			transport->getContain()->addToContain(passenger);
+	}
+	printf("Spot setup at frame %u: transport %d with %d passengers\n", frame, (Int)transport->getID(),
+		transport->getContain() ? (Int)transport->getContain()->getContainCount() : 0);
+	fflush(stdout);
+}
+
+void FrameShots::runSpotTest(UnsignedInt frame)
+{
+	const Int64 start = queryTicks();
+	SpotRepair::Bytes table;
+	AsciiString timing;
+	SpotRepair::buildTable(table, &timing);
+	const Int64 built = queryTicks();
+	AsciiString name;
+	name.format("spot_%u.tbl", frame);
+	FILE *fp = fopen(TheGameState->getFilePathInSaveDirectory(name).str(), "wb");
+	if (fp != nullptr)
+	{
+		fwrite(&table[0], 1, table.size(), fp);
+		fclose(fp);
+	}
+	{
+		AsciiString parts;
+		SpotRepair::describeObjects(parts);
+		name.format("spot_%u.txt", frame);
+		FILE *partsFile = fopen(TheGameState->getFilePathInSaveDirectory(name).str(), "wb");
+		if (partsFile != nullptr)
+		{
+			fwrite(parts.str(), 1, parts.getLength(), partsFile);
+			fclose(partsFile);
+		}
+	}
+	printf("Spot table at frame %u: %u objects, %d bytes, %.1f ms (%s)\n", frame, TheGameLogic->getObjectCount(), (Int)table.size(),
+		ticksToMilliseconds(built - start), timing.str());
+	if (s_spotSelfTest)
+	{
+		AsciiString report;
+		const Int64 testStart = queryTicks();
+		const Int changed = SpotRepair::selfTest(report);
+		printf("Spot self test at frame %u: %d objects changed, %.1f ms\n%s", frame, changed, ticksToMilliseconds(queryTicks() - testStart), report.str());
+	}
+	fflush(stdout);
+}
+
 // Selects the first unit of the local player and sends it to changing places, through the network like the orders of a person.
 void FrameShots::giveLanTestOrders()
 {
@@ -247,7 +498,8 @@ void FrameShots::giveLanTestOrders()
 
 void FrameShots::updateEnabled()
 {
-	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0;
+	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0
+		|| s_spotSetupFrame != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -469,10 +721,29 @@ void FrameShots::onLogicUpdated()
 		}
 	}
 
+	if (s_spotSetupFrame != 0 && s_spotSetupFrame == frame)
+		setUpSpotTest(frame);
+
 	while (s_nextDesyncIndex < s_desyncFrames.size() && s_desyncFrames[s_nextDesyncIndex] <= frame)
 	{
+		if (s_desyncKinds.empty())
+			breakSync(frame);
+		else
+			breakSync(frame, s_desyncKinds[min(s_nextDesyncIndex, s_desyncKinds.size() - 1)]);
 		++s_nextDesyncIndex;
-		breakSync(frame);
+	}
+
+	while (s_nextSpotTestIndex < s_spotTestFrames.size() && s_spotTestFrames[s_nextSpotTestIndex] <= frame)
+	{
+		++s_nextSpotTestIndex;
+		runSpotTest(frame);
+	}
+
+	if (!s_spotTestAfter.empty())
+	{
+		const UnsignedInt repairFrame = SpotRepair::getLastApplyFrame();
+		if (repairFrame != 0 && frame >= repairFrame && std::binary_search(s_spotTestAfter.begin(), s_spotTestAfter.end(), frame - repairFrame))
+			runSpotTest(frame);
 	}
 
 	if (s_reloadFrame != 0 && s_reloadFrame == frame)

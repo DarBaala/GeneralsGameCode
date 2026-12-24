@@ -47,18 +47,38 @@ public:
 	static Bool isUnlimitedSpeedTest(); ///< -testLogicFps asks for more than a match can ever need: network matches don't wait for the clock then.
 	static void injectTestInput(); ///< Call once per client update after the device messages were appended to the stream.
 
-	/// Network matches between copies of the game on this computer: "-skirmish <map> -skirmishAI <n> -lanTest <slot>/<players>[/<net>]" joins
-	/// such a match without the menus. Copy <slot> has the address 127.0.<net>.<slot + 1>. The copies order their first unit around.
+	/// Network matches between copies of the game on this computer: "-skirmish <map> -skirmishAI <n> -lanTest <slot>/<players>[/<net>[/<observer>]]"
+	/// joins such a match without the menus. Copy <slot> has the address 127.0.<net>.<slot + 1>. The copies order their first unit
+	/// around. The player in slot <observer> watches.
 	static void setLanTest(const char *slotAndPlayers);
 	static Int getLanTestSlot() { return s_lanTestSlot; } ///< -1 without -lanTest.
 	static Int getLanTestPlayers() { return s_lanTestPlayers; }
 	static Int getLanTestNet() { return s_lanTestNet; }
+	static Int getLanTestObserver() { return s_lanTestObserver; } ///< The slot that watches, -1 without one.
 
 	/// -desyncFrames <list>: damages the match of this copy only at the listed logic frames, so that a mismatch follows.
 	static void setDesyncFrames(const char *commaSeparatedFrames);
 
+	/// -desyncKind <list>: what the n-th desync frame damages, for example "pos,money+seed": kill (the default: kills a unit, adds
+	/// money, uses a random number), pos, health, money, ai, seed, missing, extra, transport, production.
+	static void setDesyncKinds(const char *kinds);
+
+	/// -spotSetup <frame>: every copy puts a transport with two passengers into the match at this frame, the same everywhere.
+	static void setSpotSetupFrame(UnsignedInt frame);
+
+	/// -spotTest <list>: writes the spot repair table at the listed frames to Save\spot_<frame>.tbl; -spotSelfTest also loads every
+	/// object again from its own data there and reports what changed.
+	static void setSpotTestFrames(const char *commaSeparatedFrames);
+	static void setSpotSelfTest(Bool on);
+	/// -spotTestAfter <list>: the same, the listed numbers of frames after each spot repair.
+	static void setSpotTestAfter(const char *commaSeparatedFrames);
+
 	/// -lanLoss <percent>: loses this share of the received packets.
 	static void setTestPacketLoss(Int percent);
+	/// -spotTestStop <phase>:<seconds>: in a spot repair, this copy stops for so many seconds (0: quits at once, like a crash)
+	/// at phase 1 (table made), 2 (tables and packet exchanged) or 3 (packet loaded, before the wait for everybody).
+	static void setSpotTestStop(const char *phaseAndSeconds);
+	static void spotTestStop(Int phase);
 	static Bool isTestPacketLost();
 
 	static Bool isEnabled() { return s_enabled; }
@@ -81,6 +101,9 @@ private:
 	static void reloadSave(UnsignedInt frame);
 	static void updateEnabled();
 	static void breakSync(UnsignedInt frame);
+	static void breakSync(UnsignedInt frame, const AsciiString &kind);
+	static void setUpSpotTest(UnsignedInt frame);
+	static void runSpotTest(UnsignedInt frame);
 	static void giveLanTestOrders();
 
 	static Bool s_enabled;
@@ -88,4 +111,5 @@ private:
 	static Int s_lanTestSlot;
 	static Int s_lanTestPlayers;
 	static Int s_lanTestNet;
+	static Int s_lanTestObserver;
 };
