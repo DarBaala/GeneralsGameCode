@@ -3720,7 +3720,15 @@ Bool W3DModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 
 	Bool handled = false;
 
-	if (specificBarrelToUse < 0 || specificBarrelToUse > wbvec.size())
+	// TheSuperHackers @bugfix The recoil list of this drawable has one entry per barrel of its state. It is made when the
+	// drawable takes the state, but the barrels of a state are found only during a logic update or a load. A drawable that took
+	// its state at another time (an object made between two logic updates) got an empty list and kept it after the barrels
+	// were found, and the shot below wrote to the empty list. The list follows the barrels now.
+	WeaponRecoilInfoVec& recoils = m_weaponRecoilInfoVec[wslot];
+	if (recoils.size() != wbvec.size())
+		recoils.resize(wbvec.size());
+
+	if (specificBarrelToUse < 0 || specificBarrelToUse >= (Int)wbvec.size())
 		specificBarrelToUse = 0;
 
 	const ModelConditionInfo::WeaponBarrelInfo& info = wbvec[specificBarrelToUse];
@@ -3767,7 +3775,7 @@ Bool W3DModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 	if (info.m_recoilBone || info.m_muzzleFlashBone)
 	{
 		//DEBUG_LOG(("START muzzleflash %08lx for Draw %08lx state %s at frame %d",info.m_muzzleFlashBone,this,m_curState->m_description.str(),TheGameLogic->getFrame()));
-		WeaponRecoilInfo& recoil = m_weaponRecoilInfoVec[wslot][specificBarrelToUse];
+		WeaponRecoilInfo& recoil = recoils[specificBarrelToUse];
 		recoil.m_state = WeaponRecoilInfo::RECOIL_START;
 		recoil.m_recoilRate = getW3DModelDrawModuleData()->m_initialRecoil;
 		if (info.m_muzzleFlashBone != 0)
