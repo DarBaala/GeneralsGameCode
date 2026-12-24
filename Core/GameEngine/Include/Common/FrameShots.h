@@ -68,6 +68,15 @@ public:
 	/// -recoilTest <frame>: every copy puts two Humvees into the match between two logic updates. One drives a bit and stops,
 	/// the other stands next to an enemy command center and is told to attack it 60 frames later, without moving.
 	static void setRecoilTestFrame(UnsignedInt frame);
+	/// -soak <frames>[:<matches>]: a status line every 1800 frames (slowest frame, objects, players, memory). The match ends
+	/// at this frame or 300 frames after it is won; then the next command line skirmish starts in the same process, with the
+	/// seed one higher and the sides moved on by one, until so many matches are played. Then the game quits.
+	static void setSoak(const char *framesAndMatches);
+	/// -skirmishSides <list>: the factions of the slots of -skirmish and -lanTest, comma separated, for example
+	/// "FactionAmericaLaserGeneral,FactionGLAToxinGeneral". Slot i takes entry i (plus the match number of -soak).
+	static void setSkirmishSides(const char *commaSeparatedSides);
+	static AsciiString getSkirmishSide(Int slot, const char *fallback);
+	static Bool isSoakRestartPending();
 
 	/// -spotTest <list>: writes the spot repair table at the listed frames to Save\spot_<frame>.tbl; -spotSelfTest also loads every
 	/// object again from its own data there and reports what changed.

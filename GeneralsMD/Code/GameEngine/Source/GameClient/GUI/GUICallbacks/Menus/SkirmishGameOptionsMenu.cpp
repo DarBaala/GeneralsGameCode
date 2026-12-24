@@ -539,14 +539,14 @@ static void startCommandLineLanTest()
 		}
 		else
 		{
-			slot.setPlayerTemplate(findPlayerTemplateIndex(factions[i % ARRAY_SIZE(factions)]));
+			slot.setPlayerTemplate(findPlayerTemplateIndex(FrameShots::getSkirmishSide(i, factions[i % ARRAY_SIZE(factions)]).str()));
 			slot.setColor(i);
 			slot.setStartPos(i);
 		}
 		slot.setTeamNumber(-1);
 		game->setSlot(i, slot);
 	}
-	game->setSeed(COMMAND_LINE_SKIRMISH_SEED);
+	game->setSeed(TheGlobalData->m_fixedSeed >= 0 ? TheGlobalData->m_fixedSeed : COMMAND_LINE_SKIRMISH_SEED);
 	game->setStartingCash(TheMultiplayerSettings->getDefaultStartingMoney());
 	game->setSuperweaponRestriction(0);
 	game->setMap(mapName);
@@ -596,14 +596,14 @@ void StartCommandLineSkirmish()
 	{
 		GameSlot ai;
 		ai.setState(levels[level]);
-		ai.setPlayerTemplate(findPlayerTemplateIndex(factions[i % ARRAY_SIZE(factions)]));
+		ai.setPlayerTemplate(findPlayerTemplateIndex(FrameShots::getSkirmishSide(i, factions[i % ARRAY_SIZE(factions)]).str()));
 		ai.setColor(i);
 		ai.setStartPos(i);
 		ai.setTeamNumber(-1);
 		TheSkirmishGameInfo->setSlot(i + 1, ai);
 	}
 
-	TheSkirmishGameInfo->setSeed(COMMAND_LINE_SKIRMISH_SEED);
+	TheSkirmishGameInfo->setSeed(TheGlobalData->m_fixedSeed >= 0 ? TheGlobalData->m_fixedSeed : COMMAND_LINE_SKIRMISH_SEED);
 	TheSkirmishGameInfo->setStartingCash(TheMultiplayerSettings->getDefaultStartingMoney());
 	TheSkirmishGameInfo->setSuperweaponRestriction(0);
 	TheSkirmishGameInfo->setMap(mapName);

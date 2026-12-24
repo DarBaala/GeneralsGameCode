@@ -35,6 +35,7 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
 
 #include "GameLogic/GameLogic.h"
@@ -42,6 +43,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/SpotRepair.h"
+#include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -50,8 +52,10 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 
+#include <psapi.h>
 #include <algorithm>
 #include <vector>
+
 
 
 Bool FrameShots::s_enabled = FALSE;
@@ -71,6 +75,17 @@ namespace
 	std::vector<AsciiString> s_desyncKinds; ///< -desyncKind, one entry per desync frame, the last one repeats.
 	UnsignedInt s_spotSetupFrame = 0;
 	UnsignedInt s_recoilTestFrame = 0; ///< -recoilTest
+	UnsignedInt s_soakFrames = 0; ///< -soak
+	Int s_soakMatches = 1;
+	Int s_soakMatch = 1;
+	Bool s_soakEnding = FALSE;
+	Bool s_soakInMatch = FALSE;
+	Bool s_soakRestartPending = FALSE;
+	Int s_soakWait = 0;
+	Int64 s_soakLastTicks = 0;
+	double s_soakMaxMs = 0.0;
+	UnsignedInt s_soakMaxFrame = 0;
+	std::vector<AsciiString> s_skirmishSides; ///< -skirmishSides
 	ObjectID s_recoilShooter = INVALID_ID;
 	ObjectID s_recoilTarget = INVALID_ID;
 	std::vector<UnsignedInt> s_spotTestFrames;
@@ -562,10 +577,129 @@ void FrameShots::giveLanTestOrders()
 	}
 }
 
+void FrameShots::setSoak(const char *framesAndMatches)
+{
+	int frames = 0;
+	int matches = 1;
+	sscanf(framesAndMatches, "%d:%d", &frames, &matches);
+	s_soakFrames = (UnsignedInt)max(frames, 0);
+	s_soakMatches = max(matches, 1);
+	updateEnabled();
+}
+
+void FrameShots::setSkirmishSides(const char *commaSeparatedSides)
+{
+	s_skirmishSides.clear();
+	AsciiString rest = commaSeparatedSides;
+	AsciiString side;
+	while (rest.nextToken(&side, ","))
+		s_skirmishSides.push_back(side);
+}
+
+AsciiString FrameShots::getSkirmishSide(Int slot, const char *fallback)
+{
+	if (s_skirmishSides.empty())
+		return AsciiString(fallback);
+	return s_skirmishSides[(size_t)(slot + s_soakMatch - 1) % s_skirmishSides.size()];
+}
+
+Bool FrameShots::isSoakRestartPending()
+{
+	// Clearing a match also happens when the next one starts, so this holds for the whole run; the end quits with s_exitRequested.
+	return s_soakFrames != 0 && s_soakMatches > 1;
+}
+
+static double getPrivateMegabytes()
+{
+	PROCESS_MEMORY_COUNTERS_EX counters;
+	counters.cb = sizeof(counters);
+	if (!K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&counters, sizeof(counters)))
+		return 0.0;
+	return counters.PrivateUsage / (1024.0 * 1024.0);
+}
+
+static void printSoakLine(const char *what, UnsignedInt frame)
+{
+	Int objects = 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		++objects;
+	Int alive = 0;
+	AsciiString players;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		if (player == nullptr || player->getPlayerTemplate() == nullptr || !player->isPlayerActive())
+			continue;
+		const AsciiString side = player->getSide();
+		if (side.isEmpty() || side.compareNoCase("Civilian") == 0 || side.compareNoCase("Observer") == 0)
+			continue;
+		const Bool defeated = TheVictoryConditions->hasSinglePlayerBeenDefeated(player);
+		if (!defeated)
+			++alive;
+		players.concat(side);
+		players.concat(defeated ? "- " : " ");
+	}
+	printf("Soak match %d %s at frame %u: slowest frame %.1f ms at %u, objects %d, players alive %d (%s), memory %.0f MB\n",
+		s_soakMatch, what, frame, s_soakMaxMs, s_soakMaxFrame, objects, alive, players.str(), getPrivateMegabytes());
+	fflush(stdout);
+}
+
+static void updateSoak(UnsignedInt frame)
+{
+	const Int64 now = queryTicks();
+	if (frame == 0 || !TheGameLogic->isInGame())
+	{
+		s_soakLastTicks = 0;
+		return;
+	}
+	if (frame == 1)
+	{
+		s_soakEnding = FALSE;
+		s_soakInMatch = TRUE;
+		s_soakMaxMs = 0.0;
+		s_soakMaxFrame = 0;
+		printSoakLine("starts", frame);
+	}
+	else if (s_soakLastTicks != 0)
+	{
+		LARGE_INTEGER frequency;
+		QueryPerformanceFrequency(&frequency);
+		const double ms = 1000.0 * (double)(now - s_soakLastTicks) / (double)frequency.QuadPart;
+		if (ms > s_soakMaxMs)
+		{
+			s_soakMaxMs = ms;
+			s_soakMaxFrame = frame;
+		}
+	}
+	s_soakLastTicks = now;
+
+	if (s_soakEnding)
+		return;
+	if (frame % 1800 == 0)
+		printSoakLine("runs", frame);
+	const UnsignedInt endFrame = TheVictoryConditions != nullptr ? TheVictoryConditions->getEndFrame() : 0;
+	const Bool won = endFrame != 0 && frame >= endFrame + 300;
+	if (frame >= s_soakFrames || won)
+	{
+		s_soakEnding = TRUE;
+		printSoakLine(won ? "won" : "ends", frame);
+		if (s_soakMatch < s_soakMatches)
+		{
+			TheGameLogic->exitGame();
+			s_soakRestartPending = TRUE;
+			s_soakWait = 0;
+		}
+		else
+		{
+			s_exitRequested = TRUE;	// quits after the next client update
+		}
+	}
+}
+
 void FrameShots::updateEnabled()
 {
 	s_enabled = !s_frames.empty() || !s_saveFrames.empty() || !s_desyncFrames.empty() || s_reloadFrame != 0
-		|| s_spotSetupFrame != 0 || s_recoilTestFrame != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
+		|| s_spotSetupFrame != 0 || s_recoilTestFrame != 0 || s_soakFrames != 0 || !s_spotTestFrames.empty() || !s_spotTestAfter.empty();
 }
 
 void FrameShots::setNoImage(Bool noImage)
@@ -791,6 +925,8 @@ void FrameShots::onLogicUpdated()
 		setUpSpotTest(frame);
 	if (s_recoilTestFrame != 0)
 		runRecoilTest(frame);
+	if (s_soakFrames != 0)
+		updateSoak(frame);
 
 	while (s_nextDesyncIndex < s_desyncFrames.size() && s_desyncFrames[s_nextDesyncIndex] <= frame)
 	{
@@ -880,6 +1016,39 @@ void FrameShots::onClientUpdated()
 	if (s_gameStarted)
 	{
 		++s_engineUpdatesSinceGameStart;
+	}
+
+	// -soak: a match that the game ended itself, for example after the victory screen.
+	if (s_soakInMatch && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
+	{
+		s_soakInMatch = FALSE;
+		if (!s_soakEnding)
+		{
+			printf("Soak match %d was ended by the game after frame %u, memory %.0f MB\n", s_soakMatch, s_lastLogicFrame, getPrivateMegabytes());
+			fflush(stdout);
+			s_soakEnding = TRUE;
+			if (s_soakMatch < s_soakMatches)
+			{
+				s_soakRestartPending = TRUE;
+				s_soakWait = 0;
+			}
+			else
+			{
+				s_exitRequested = TRUE;
+			}
+		}
+	}
+
+	// -soak: the next match, once the last one is cleared away and the menu had a moment.
+	if (s_soakRestartPending && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap() && ++s_soakWait > 30)
+	{
+		s_soakRestartPending = FALSE;
+		++s_soakMatch;
+		if (TheGlobalData->m_fixedSeed >= 0)
+			++TheWritableGlobalData->m_fixedSeed;
+		s_gameStarted = FALSE;
+		s_soakLastTicks = 0;
+		StartCommandLineSkirmish();
 	}
 
 	if (s_exitRequested)

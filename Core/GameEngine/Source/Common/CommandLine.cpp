@@ -1208,6 +1208,26 @@ Int parseSpotSetup(char *args[], int num)
 	return 1;
 }
 
+Int parseSoak(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSoak(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseSkirmishSides(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setSkirmishSides(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRecoilTest(char *args[], int num)
 {
 	if (num > 1)
@@ -1825,6 +1845,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-desyncKind", parseDesyncKind },
 	{ "-spotSetup", parseSpotSetup },
 	{ "-recoilTest", parseRecoilTest },
+	{ "-soak", parseSoak },
+	{ "-skirmishSides", parseSkirmishSides },
 	{ "-spotTest", parseSpotTest },
 	{ "-spotSelfTest", parseSpotSelfTest },
 	{ "-spotTestAfter", parseSpotTestAfter },
