@@ -514,6 +514,14 @@ Bool LocalFile::flush()
 	return fflush(m_file) != EOF;
 }
 
+void *LocalFile::getOSHandle()
+{
+	if (m_file == nullptr)
+		return nullptr;
+	const intptr_t handle = _get_osfhandle(_fileno(m_file));
+	return (handle == -1) ? nullptr : (void *)handle;
+}
+
 //=================================================================
 // LocalFile::scanInt
 //=================================================================

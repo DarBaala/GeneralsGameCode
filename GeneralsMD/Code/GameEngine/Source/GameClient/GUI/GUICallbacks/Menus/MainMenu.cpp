@@ -30,6 +30,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameNetwork/DisconnectManager.h"
 #include "gamespy/ghttp/ghttp.h"
 
 #include "Common/GameEngine.h"
@@ -789,6 +790,13 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	{
 		return;
 	}
+	// TheSuperHackers @feature The reason why the lost player flow ended the last match, once.
+	{
+		const UnicodeString matchEndReason = DisconnectManager::takeMatchEndReason();
+		if (!matchEndReason.isEmpty())
+			MessageBoxOk(UnicodeString(L"\x041C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D / The match has ended"), matchEndReason, nullptr);
+	}
+
 	if(DontShowMainMenu && justEntered)
 		justEntered = FALSE;
 

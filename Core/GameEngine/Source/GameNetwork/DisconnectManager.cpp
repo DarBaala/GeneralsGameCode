@@ -25,6 +25,9 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/CrashRecord.h"
+#include "Common/FramePacer.h"
+#include "Common/MatchLog.h"
 #include "Common/Recorder.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/InGameUI.h"
@@ -44,7 +47,42 @@ static const time_t LEFT_PLAYER_SCREEN_WAIT_TIME = 200;
 
 // a leave notice of another player only counts once the player itself sent no keepalive for this long
 static const time_t LEAVE_NOTICE_QUIET_TIME = 3000;
+
+// TheSuperHackers @feature The flow for a lost player. A player that sends nothing is removed after
+// m_networkPlayerTimeoutTime (60 s) as before. A player whose keepalives still come but whose commands for the frame do not
+// (one-way loss, a link that only passes small packets) is removed this much later, so that the removal of a lost packet
+// router comes first and the commands it relayed can flow again.
+static const time_t FRAME_DATA_TIMEOUT_EXTRA = 15000;
+// Whatever the reason, no stall of one frame lasts longer: this computer then leaves the match the normal way.
+static const time_t STALL_HARD_LIMIT_TIME = 90000;
+static const time_t STALL_LIMIT_WARNING_TIME = 80000;
+// A player that sent nothing for this long counts as silent for the question whether this computer hears anybody at all.
+static const time_t SILENT_PLAYER_TIME = 5000;
+static const time_t STALL_LOG_TIME = 10000;
+static const time_t STALL_RECORD_TIME = 1000;
 #endif
+
+static Bool s_leaveRequested = FALSE;
+static UnicodeString s_matchEndReason;
+
+Bool DisconnectManager::takeLeaveRequest()
+{
+	const Bool requested = s_leaveRequested;
+	s_leaveRequested = FALSE;
+	return requested;
+}
+
+void DisconnectManager::setMatchEndReason(const UnicodeString &reason)
+{
+	s_matchEndReason = reason;
+}
+
+UnicodeString DisconnectManager::takeMatchEndReason()
+{
+	UnicodeString reason = s_matchEndReason;
+	s_matchEndReason.clear();
+	return reason;
+}
 
 
 DisconnectManager::DisconnectManager()
@@ -81,6 +119,16 @@ DisconnectManager::DisconnectManager()
 	}
 #if !RETAIL_COMPATIBLE_NETWORKING
 	m_leftPlayerHold = FALSE;
+	for (i = 0; i < MAX_SLOTS - 1; ++i) {
+		m_frameWaitStart[i] = 0;
+	}
+	m_hearsNoOne = FALSE;
+	m_noConnectionShown = FALSE;
+	m_limitWarningShown = FALSE;
+	m_leaving = FALSE;
+	m_stallLogged = FALSE;
+	m_lastStallLog = 0;
+	m_lastStallRecord = 0;
 #endif
 
 	for( i = 0; i < MAX_SLOTS; ++i) {
@@ -158,8 +206,17 @@ void DisconnectManager::init() {
 	for (i = 0; i < MAX_SLOTS - 1; ++i) {
 		m_playerLeft[i] = FALSE;
 		m_ownLeaveReceived[i] = FALSE;
+		m_frameWaitStart[i] = 0;
 	}
 	m_leftPlayerHold = FALSE;
+	m_hearsNoOne = FALSE;
+	m_noConnectionShown = FALSE;
+	m_limitWarningShown = FALSE;
+	m_leaving = FALSE;
+	m_stallLogged = FALSE;
+	m_lastStallLog = 0;
+	m_lastStallRecord = 0;
+	s_leaveRequested = FALSE;
 #endif
 
 	m_pingFrame = 0;
@@ -171,6 +228,15 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 	if (m_lastFrameTime == -1) {
 		m_lastFrameTime = timeGetTime();
 	}
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// a repair or resync has its own limit; its time does not count for the stall of the frame
+	if (TheNetwork != nullptr && TheNetwork->isResyncing()) {
+		m_lastFrameTime = timeGetTime();
+		for (Int i = 0; i < MAX_SLOTS - 1; ++i) {
+			m_frameWaitStart[i] = 0;
+		}
+	}
+#endif
 
 	// The game logic stalls on the frame we are currently waiting for commands on,
 	// so we have to check for the current logic frame being one higher than
@@ -190,6 +256,9 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 			}
 			sendKeepAlive(conMgr);
 		}
+#if !RETAIL_COMPATIBLE_NETWORKING
+		updateStallFlow(conMgr, curTime - m_lastFrameTime);
+#endif
 	} else {
 		nextFrame(TheGameLogic->getFrame(), conMgr);
 	}
@@ -198,6 +267,7 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 	sendPendingRelays(conMgr);
 #else
 	processHeldRemovals(conMgr);
+	TheFramePacer->setWaitingForPlayers(m_disconnectState == DISCONNECTSTATETYPE_SCREENON || (TheNetwork != nullptr && TheNetwork->isResyncing()));
 #endif
 
 	if (m_disconnectState != DISCONNECTSTATETYPE_SCREENOFF) {
@@ -327,6 +397,19 @@ void DisconnectManager::updateDisconnectStatus(ConnectionManager *conMgr) {
 					}
 				}
 
+#if !RETAIL_COMPATIBLE_NETWORKING
+				if (m_frameWaitStart[slot] != 0) {
+					const time_t frameTime = TheGlobalData->m_networkPlayerTimeoutTime + FRAME_DATA_TIMEOUT_EXTRA - (curTime - m_frameWaitStart[slot]);
+					if (frameTime < newTime) {
+						newTime = frameTime;
+					}
+				}
+				if (m_hearsNoOne == TRUE) {
+					// this computer is the lost one: it does not remove the others and continue alone, it leaves at the timeout
+					TheDisconnectMenu->setPlayerTimeoutTime(slot, newTime > 0 ? newTime : 0);
+					continue;
+				}
+#endif
 				if ((newTime < 0) || (isPlayerVotedOut(slot, conMgr) == TRUE)) {
 					newTime = 0;
 					DEBUG_LOG(("DisconnectManager::updateDisconnectStatus - player %d(translated slot %d) has been voted out or timed out", i, slot));
@@ -664,6 +747,7 @@ void DisconnectManager::applyDisconnectVote(Int slot, UnsignedInt frame, Int fro
 	m_playerVotes[slot][fromSlot].vote = TRUE;
 	m_playerVotes[slot][fromSlot].frame = frame;
 	Int numVotes = countVotesForPlayer(slot);
+	MatchLog::event("vote of slot %d to remove slot %d, %d votes", fromSlot, slot, numVotes);
 	DEBUG_LOG(("DisconnectManager::applyDisconnectVote - added a vote to disconnect slot %d, from slot %d, for frame %d, current votes are %d", slot, fromSlot, frame, numVotes));
 	Int transSlot = translatedSlotPosition(slot, conMgr->getLocalPlayerID());
 	if (transSlot != -1) {
@@ -672,6 +756,19 @@ void DisconnectManager::applyDisconnectVote(Int slot, UnsignedInt frame, Int fro
 }
 
 void DisconnectManager::nextFrame(UnsignedInt frame, ConnectionManager *conMgr) {
+#if !RETAIL_COMPATIBLE_NETWORKING
+	if (m_stallLogged == TRUE) {
+		MatchLog::event("stall ends: the match goes on after %d ms", (Int)(timeGetTime() - m_lastFrameTime));
+		CrashRecord::setStall(nullptr);
+		m_stallLogged = FALSE;
+	}
+	for (Int i = 0; i < MAX_SLOTS - 1; ++i) {
+		m_frameWaitStart[i] = 0;
+	}
+	m_noConnectionShown = FALSE;
+	m_limitWarningShown = FALSE;
+	m_hearsNoOne = FALSE;
+#endif
 	m_lastFrame = frame;
 	m_lastFrameTime = timeGetTime();
 	resetPlayerTimeouts(conMgr);
@@ -812,6 +909,9 @@ void DisconnectManager::turnOnScreen(ConnectionManager *conMgr) {
 
 void DisconnectManager::disconnectPlayer(Int slot, ConnectionManager *conMgr) {
 	DEBUG_LOG(("DisconnectManager::disconnectPlayer - Disconnecting slot number %d on frame %d", slot, TheGameLogic->getFrame()));
+	if ((slot >= 0) && (slot < MAX_SLOTS) && (conMgr->isPlayerConnected(slot) == TRUE)) {
+		MatchLog::event("slot %d is removed from the match", slot);
+	}
 	DM_TRACE(("disconnect player %d", slot));
 	DEBUG_ASSERTCRASH((slot >= 0) && (slot < MAX_SLOTS), ("Attempting to disconnect an invalid slot number"));
 	if ((slot < 0) || (slot >= (MAX_SLOTS))) {
@@ -866,7 +966,8 @@ void DisconnectManager::sendDisconnectCommand(Int slot, ConnectionManager *conMg
 		msg->setID(GenerateNextCommandID());
 	}
 
-	conMgr->sendLocalCommand(msg);
+	conMgr->sendLocalCommand(msg); // a disconnect player command always goes straight to everybody (CommandRequiresDirectSend)
+	MatchLog::event("removal of slot %d sent to the others on frame %u", slot, disconnectFrame);
 
 	DEBUG_LOG(("DisconnectManager::sendDisconnectCommand - Sending disconnect command for slot number %d for frame %d", slot, disconnectFrame));
 	DM_TRACE(("sent disconnect command for %d on frame %u", slot, disconnectFrame));
@@ -984,6 +1085,122 @@ void DisconnectManager::processHeldRemovals(ConnectionManager *conMgr) {
 	}
 }
 
+Bool DisconnectManager::hearsNoOne(ConnectionManager *conMgr) {
+	const time_t now = timeGetTime();
+	Int others = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		if ((i == (Int)conMgr->getLocalPlayerID()) || (conMgr->isPlayerConnected(i) == FALSE)) {
+			continue;
+		}
+		++others;
+		const UnsignedInt last = conMgr->getLastPacketTime(i);
+		if ((last != 0) && ((time_t)(now - last) < SILENT_PLAYER_TIME)) {
+			return FALSE;
+		}
+	}
+	return others > 0;
+}
+
+void DisconnectManager::describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size) {
+	const time_t now = timeGetTime();
+	Int used = snprintf(text, size, "frame %u stands for %d s", TheGameLogic->getFrame(), (Int)(stalledTime / 1000));
+	for (Int i = 0; (i < MAX_SLOTS) && (used > 0) && ((size_t)used < size); ++i) {
+		const Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
+		if ((slot == -1) || (conMgr->isPlayerConnected(i) == FALSE)) {
+			continue;
+		}
+		const UnsignedInt last = conMgr->getLastPacketTime(i);
+		char lastText[32];
+		if (last == 0) {
+			strlcpy(lastText, "nothing yet", sizeof(lastText));
+		} else {
+			snprintf(lastText, sizeof(lastText), "%.1f s ago", (now - last) / 1000.0f);
+		}
+		const Int n = snprintf(text + used, size - used, "; slot %d: last packet %s, commands %s%s", i, lastText,
+			(m_frameWaitStart[slot] != 0) ? "missing" : "there", hasPlayerTimedOut(slot) ? ", timed out" : "");
+		if (n > 0) {
+			used += n;
+		}
+		if ((m_frameWaitStart[slot] != 0) && ((size_t)used < size)) {
+			const Int m = snprintf(text + used, size - used, " for %d s", (Int)((now - m_frameWaitStart[slot]) / 1000));
+			if (m > 0) {
+				used += m;
+			}
+		}
+	}
+	if (m_hearsNoOne && ((size_t)used < size)) {
+		snprintf(text + used, size - used, "; this computer hears no other player");
+	}
+}
+
+void DisconnectManager::requestLeave(const char *why, const UnicodeString &text) {
+	if (m_leaving == TRUE) {
+		return;
+	}
+	m_leaving = TRUE;
+	MatchLog::event("this computer leaves the match: %s", why);
+	CrashRecord::setStall(why);
+	DM_TRACE(("leave: %s", why));
+	s_matchEndReason = text;
+	s_leaveRequested = TRUE;
+}
+
+void DisconnectManager::updateStallFlow(ConnectionManager *conMgr, time_t stalledTime) {
+	if (m_leaving == TRUE) {
+		return;
+	}
+	const time_t now = timeGetTime();
+	const UnsignedInt frame = TheGameLogic->getFrame();
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		const Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
+		if (slot == -1) {
+			continue;
+		}
+		if ((conMgr->isPlayerConnected(i) == FALSE) || (conMgr->isPlayerFrameReady(i, frame) == TRUE)) {
+			m_frameWaitStart[slot] = 0;
+		} else if (m_frameWaitStart[slot] == 0) {
+			m_frameWaitStart[slot] = now;
+		}
+	}
+	m_hearsNoOne = hearsNoOne(conMgr);
+
+	if (stalledTime <= TheGlobalData->m_networkDisconnectTime) {
+		return;
+	}
+
+	// what this computer sees of the others: in the record every second, in the log every 10 seconds
+	if ((now - m_lastStallRecord >= STALL_RECORD_TIME) || (m_stallLogged == FALSE)) {
+		char text[600];
+		describeStall(conMgr, stalledTime, text, sizeof(text));
+		CrashRecord::setStall(text);
+		m_lastStallRecord = now;
+		if ((m_stallLogged == FALSE) || (now - m_lastStallLog >= STALL_LOG_TIME)) {
+			MatchLog::event("stall: %s", text);
+			m_lastStallLog = now;
+			m_stallLogged = TRUE;
+		}
+	}
+
+	if ((m_hearsNoOne == TRUE) && (m_noConnectionShown == FALSE)) {
+		m_noConnectionShown = TRUE;
+		TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438 / No connection to the other players"));
+		MatchLog::event("this computer hears no other player");
+	}
+	if ((m_hearsNoOne == TRUE) && (stalledTime > TheGlobalData->m_networkPlayerTimeoutTime)) {
+		requestLeave("no connection to the other players", UnicodeString(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438: \x043C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D. / No connection to the other players: the match has ended."));
+		return;
+	}
+	if ((stalledTime > STALL_LIMIT_WARNING_TIME) && (m_limitWarningShown == FALSE)) {
+		m_limitWarningShown = TRUE;
+		TheDisconnectMenu->showStatusText(UnicodeString(L"\x041C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0438\x0442\x0441\x044F \x0447\x0435\x0440\x0435\x0437 10 \x0441 / The match ends in 10 s"));
+	}
+	if (stalledTime > STALL_HARD_LIMIT_TIME) {
+		char why[96];
+		snprintf(why, sizeof(why), "hard limit: frame %u stood for %d s", frame, (Int)(stalledTime / 1000));
+		requestLeave(why, UnicodeString(L"\x041C\x0430\x0442\x0447 \x0441\x0442\x043E\x044F\x043B 90 \x0441 \x0438 \x0431\x044B\x043B \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D. / The match stood for 90 s and was ended."));
+	}
+}
+
 #endif
 
 Bool DisconnectManager::isLocalPlayerNextPacketRouter(ConnectionManager *conMgr) {
@@ -1025,6 +1242,13 @@ Bool DisconnectManager::hasPlayerTimedOut(Int slot) {
 	if (newTime <= 0) {
 		return TRUE;
 	}
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// keepalives come, commands do not
+	if ((m_frameWaitStart[slot] != 0) && ((timeGetTime() - m_frameWaitStart[slot]) > TheGlobalData->m_networkPlayerTimeoutTime + FRAME_DATA_TIMEOUT_EXTRA)) {
+		return TRUE;
+	}
+#endif
 
 	return FALSE;
 }

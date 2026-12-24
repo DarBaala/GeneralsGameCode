@@ -33,6 +33,7 @@
 
 #include "Win32Device/Common/Win32GameEngine.h"
 #include "Common/PerfTimer.h"
+#include "Common/CrashRecord.h"
 
 #include "GameNetwork/LANAPICallbacks.h"
 
@@ -135,6 +136,9 @@ void Win32GameEngine::serviceWindowsOS()
 {
 	MSG msg;
   Int returnValue;
+
+	// TheSuperHackers @feature The watchdog of the main thread sees that the game still comes round to the Windows messages.
+	CrashRecord::heartbeat();
 
 	//
 	// see if we have any messages to process, a nullptr window handle tells the

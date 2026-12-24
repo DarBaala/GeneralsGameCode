@@ -33,6 +33,8 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
 #include "Common/CRCDebug.h"
+#include "Common/CrashRecord.h"
+#include "Common/MatchLog.h"
 #include "Common/FramePacer.h"
 #include "Common/FrameShots.h"
 #include "Common/GameAudio.h"
@@ -1134,6 +1136,9 @@ void GameLogic::setGameMode( GameMode mode )
 // ------------------------------------------------------------------------------------------------
 void GameLogic::startNewGame( Bool loadingSaveGame )
 {
+	// TheSuperHackers @feature A map or a save loads: the watchdog of the main thread waits longer meanwhile.
+	CrashRecord::setLoading(true);
+	MatchLog::event("map loads: %s%s", TheGlobalData->m_mapName.str(), loadingSaveGame ? " (from a save)" : "");
 	try
 	{
 		tryStartNewGame(loadingSaveGame);
@@ -1145,6 +1150,33 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 			TheGameEngine->setQuitting(TRUE);
 		}
 	}
+	CrashRecord::setLoading(false);
+	logMatchStart();
+}
+
+// TheSuperHackers @feature The match log names the map and who plays in which slot.
+void GameLogic::logMatchStart()
+{
+	if (!isInGame() || isInShellGame())
+		return;
+	char text[512];
+	Int used = snprintf(text, sizeof(text), "match start: map %s, %s", TheGlobalData->m_mapName.str(),
+		isInLanGame() ? "network" : (isInSkirmishGame() ? "skirmish" : (isInInternetGame() ? "online" : "other")));
+	if (TheGameInfo != nullptr)
+	{
+		for (Int i = 0; i < MAX_SLOTS && used > 0 && used < (Int)sizeof(text); ++i)
+		{
+			const GameSlot *slot = TheGameInfo->getConstSlot(i);
+			if (!slot || !slot->isOccupied())
+				continue;
+			const Int n = snprintf(text + used, sizeof(text) - used, "; slot %d: %s%s, side %d, team %d, color %d", i,
+				slot->isHuman() ? "human" : "computer", (TheGameInfo->getLocalSlotNum() == i) ? " (this computer)" : "",
+				slot->getPlayerTemplate(), slot->getTeamNumber(), slot->getColor());
+			if (n > 0)
+				used += n;
+		}
+	}
+	MatchLog::event("%s", text);
 }
 
 void GameLogic::tryStartNewGame( Bool loadingSaveGame )

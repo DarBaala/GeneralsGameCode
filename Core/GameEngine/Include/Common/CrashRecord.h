@@ -59,4 +59,19 @@ namespace CrashRecord
 
 	/// Gives the calling thread room to handle its own stack overflow.
 	void guardThreadStack();
+
+	/// Why the match stands right now (frame, since when, who is silent), or nullptr when it runs. Written with the next update.
+	void setStall(const char *text);
+
+	/// Starts the watchdog on the main thread: see the watchdog in CrashRecord.cpp. Also watches the memory limit.
+	void startWatchdog();
+	/// The main thread came round to the Windows messages. Call it from the message loop.
+	void heartbeat();
+	/// A map or a save loads: the watchdog waits longer.
+	void setLoading(bool loading);
+	/// The game window, for the watchdog.
+	void setWindow(void *window);
+	/// The limit of the game's own memory (private bytes) in MB; 0 = none.
+	void setMemoryLimitMB(unsigned limit);
+	unsigned getMemoryLimitMB();
 }

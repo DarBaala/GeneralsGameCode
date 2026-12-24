@@ -1293,7 +1293,10 @@ void Drawable::updateDrawable(Real timeScale)
   // to see if they are in range. But this messes up non-looping sounds -- they keep looping!
   // End result: a hack of testing the looping bit and only restarting the sound if the looping
   // bit is on and the loop count is 0 (loop forever).
-  if( m_ambientSound && m_ambientSoundEnabled && m_ambientSoundEnabledFromScript &&
+  // TheSuperHackers @performance A headless copy plays no sound, so no ambient sound is ever playing and the restart
+  // below would run for every drawable on every frame and keep a CPU core busy. Client only, the logic does not see it.
+  if( !TheGlobalData->m_headless &&
+      m_ambientSound && m_ambientSoundEnabled && m_ambientSoundEnabledFromScript &&
       !m_ambientSound->getEventName().isEmpty() && !m_ambientSound->isCurrentlyPlaying() )
   {
     const AudioEventInfo * eventInfo = m_ambientSound->getAudioEventInfo();

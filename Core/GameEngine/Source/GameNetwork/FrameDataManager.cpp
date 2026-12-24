@@ -104,6 +104,10 @@ FrameDataReturnType FrameDataManager::allCommandsReady(UnsignedInt frame, Bool d
 	return m_frameData[frameindex].allCommandsReady(debugSpewage);
 }
 
+Bool FrameDataManager::isFrameReady(UnsignedInt frame) const {
+	return m_frameData[frame % FRAME_DATA_LENGTH].isReady();
+}
+
 /**
  * Returns the command list for the given frame.
  */

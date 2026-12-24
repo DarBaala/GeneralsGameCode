@@ -41,8 +41,21 @@ namespace
 		UnsignedInt breakFrame;
 		Int breakSeconds;
 		UnsignedInt seed;
+		Int breakDelayMs;		///< the break starts this long after the frame was reached
+		Int breakDir;			///< 1 = only sent packets, 2 = only received packets, 3 = both
+		UnsignedInt breakPeers;	///< bit per slot (-lanTest address 127.0.N.slot+1); 0 = all
+		Int flapOnMs;			///< during the break: packets pass for this long ...
+		Int flapOffMs;			///< ... after they were dropped for this long; 0 = no flapping
+		Int breakBigBytes;		///< during the break only packets bigger than this are dropped; 0 = all
 	};
-	Options s_options = { FALSE, 0, 0, 0.0f, 0.0f, 0, 0, 0, 1 };
+	Options s_options = { FALSE, 0, 0, 0.0f, 0.0f, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0 };
+
+	/// The slot of a -lanTest copy from its address in host order, or -1.
+	Int slotOfAddress(UnsignedInt ipHostOrder)
+	{
+		const Int low = (Int)(ipHostOrder & 0xFF);
+		return (low >= 1 && low <= 8) ? low - 1 : -1;
+	}
 
 	const size_t MAX_QUEUED = 8192;
 	const Int MAX_DATA = 2048;
@@ -83,6 +96,7 @@ struct NetworkSimulation::Impl
 	UnsignedInt lastTokenTime;
 	UnsignedInt uploadWaits;
 	UnsignedInt breakStart;
+	UnsignedInt breakReached;
 	UnsignedInt lastLog;
 	Int lastReadResult;
 
@@ -104,18 +118,43 @@ struct NetworkSimulation::Impl
 		{
 			if (TheGameLogic == nullptr || !TheGameLogic->isInGame() || TheGameLogic->getFrame() < s_options.breakFrame)
 				return FALSE;
+			if (breakReached == 0)
+				breakReached = now;
+			if (now - breakReached < (UnsignedInt)s_options.breakDelayMs)
+				return FALSE;
 			breakStart = now;
-			printf("netsim port %u: break of %d s starts at frame %u\n", (unsigned)port, s_options.breakSeconds, TheGameLogic->getFrame());
+			printf("netsim port %u: break of %d s starts at frame %u (%u ms after the frame was reached)\n", (unsigned)port,
+				s_options.breakSeconds, TheGameLogic->getFrame(), now - breakReached);
 			fflush(stdout);
 		}
 		const Bool active = now - breakStart < (UnsignedInt)s_options.breakSeconds * 1000;
 		if (!active && breakStart != 1)
 		{
-			printf("netsim port %u: break ends\n", (unsigned)port);
+			printf("netsim port %u: break ends at frame %u\n", (unsigned)port, TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0);
 			fflush(stdout);
 			breakStart = 1;	// over, never again
 		}
-		return active && breakStart != 1;
+		if (!active || breakStart == 1)
+			return FALSE;
+		if (s_options.flapOffMs > 0)
+		{
+			// dropped for flapOffMs, then passing for flapOnMs, again and again
+			const UnsignedInt period = (UnsignedInt)(s_options.flapOffMs + s_options.flapOnMs);
+			return (now - breakStart) % period < (UnsignedInt)s_options.flapOffMs;
+		}
+		return TRUE;
+	}
+
+	/// TRUE when the break drops this packet: direction 1 = sent, 2 = received.
+	Bool breakDrops(UnsignedInt now, Int direction, Int peerSlot, Int len)
+	{
+		if ((s_options.breakDir & direction) == 0)
+			return FALSE;
+		if (s_options.breakPeers != 0 && (peerSlot < 0 || (s_options.breakPeers & (1u << peerSlot)) == 0))
+			return FALSE;
+		if (s_options.breakBigBytes > 0 && len <= s_options.breakBigBytes)
+			return FALSE;
+		return inBreak(now);
 	}
 
 	/// Half of the loss between two copies happens on each side.
@@ -143,7 +182,9 @@ struct NetworkSimulation::Impl
 	void enqueue(Direction &d, UnsignedInt now, const unsigned char *msg, Int len, UnsignedInt ip, UnsignedShort toPort, const sockaddr_in *from)
 	{
 		++d.packets;
-		if (inBreak(now)) { ++d.lostInBreak; return; }
+		const Int direction = (from == nullptr) ? 1 : 2;
+		const Int peerSlot = slotOfAddress(from == nullptr ? ip : ntohl(from->sin_addr.s_addr));
+		if (breakDrops(now, direction, peerSlot, len)) { ++d.lostInBreak; return; }
 		if (lose()) { ++d.lost; return; }
 		if (d.queue.size() >= MAX_QUEUED || len > MAX_DATA) { ++d.queueFull; return; }
 		Packet p;
@@ -189,13 +230,26 @@ void NetworkSimulation::setOptions(const char *spec)
 			else if (stricmp(name, "up") == 0) o.upKbit = atoi(value);
 			else if (stricmp(name, "break") == 0) { unsigned f = 0; int s = 0; sscanf(value, "%u:%d", &f, &s); o.breakFrame = f; o.breakSeconds = s; }
 			else if (stricmp(name, "seed") == 0) o.seed = (UnsignedInt)strtoul(value, nullptr, 10);
+			else if (stricmp(name, "breakdelay") == 0) o.breakDelayMs = atoi(value);
+			else if (stricmp(name, "dir") == 0) o.breakDir = (stricmp(value, "out") == 0) ? 1 : ((stricmp(value, "in") == 0) ? 2 : 3);
+			else if (stricmp(name, "peers") == 0)
+			{
+				o.breakPeers = 0;
+				for (const char *c = value; *c != '\0'; ++c)
+					if (*c >= '0' && *c <= '7') o.breakPeers |= 1u << (*c - '0');
+			}
+			else if (stricmp(name, "flap") == 0) { int on = 0, off = 0; sscanf(value, "%d:%d", &on, &off); o.flapOnMs = on * 1000; o.flapOffMs = off * 1000; }
+			else if (stricmp(name, "big") == 0) o.breakBigBytes = atoi(value);
+			else printf("netsim: unknown option %s\n", name);
 		}
 		const char *comma = strchr(p, ',');
 		p = comma != nullptr ? comma + 1 : nullptr;
 	}
 	s_options = o;
-	printf("netsim: delay %d ms, jitter %d ms, loss %.2f %%, held back %.2f %%, upload %d kbit/s, break %d s at frame %u, seed %u\n",
-		o.delayMs, o.jitterMs, (double)o.lossPercent, (double)o.reorderPercent, o.upKbit, o.breakSeconds, o.breakFrame, o.seed);
+	printf("netsim: delay %d ms, jitter %d ms, loss %.2f %%, held back %.2f %%, upload %d kbit/s, break %d s at frame %u + %d ms"
+		" (direction %d, peers mask %X, flap %d/%d ms, only bigger than %d bytes), seed %u\n",
+		o.delayMs, o.jitterMs, (double)o.lossPercent, (double)o.reorderPercent, o.upKbit, o.breakSeconds, o.breakFrame, o.breakDelayMs,
+		o.breakDir, o.breakPeers, o.flapOnMs, o.flapOffMs, o.breakBigBytes, o.seed);
 	fflush(stdout);
 }
 
@@ -213,6 +267,7 @@ NetworkSimulation::NetworkSimulation(UnsignedShort port)
 	m_impl->lastTokenTime = timeGetTime();
 	m_impl->uploadWaits = 0;
 	m_impl->breakStart = 0;
+	m_impl->breakReached = 0;
 	m_impl->lastLog = timeGetTime();
 	m_impl->lastReadResult = 0;
 }

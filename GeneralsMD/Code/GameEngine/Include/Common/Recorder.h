@@ -190,6 +190,7 @@ protected:
 
 	void logGameStart(AsciiString options);
 	void logGameEnd();
+	void keepUnfinishedReplay(const AsciiString &path);
 
 	AsciiString readAsciiString();										///< Read the next string from m_file using ascii characters.
 	UnicodeString readUnicodeString();								///< Read the next string from m_file using unicode characters.

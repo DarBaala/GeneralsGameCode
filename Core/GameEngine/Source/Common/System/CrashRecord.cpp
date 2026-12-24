@@ -19,6 +19,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/CrashRecord.h"
+#include "Common/MatchLog.h"
 #include "gitinfo.h"
 
 #include <windows.h>
@@ -29,7 +30,14 @@
 namespace
 {
 	// Everything is kept in fixed buffers, so that a fatal error can be written without the heap.
-	HANDLE s_file = INVALID_HANDLE_VALUE;
+	// TheSuperHackers @bugfix The record was rewritten in place, so a hard reset of the computer could leave half of it. It is now
+	// written to a new file that is forced to the disk and then put in place of the old one, by the writer thread of MatchLog.
+	bool s_open = false;
+	WCHAR s_path[MAX_PATH] = L"";
+	char s_stall[300] = "";
+	char s_watchdog[300] = "";
+	char s_stack[1200] = "";
+	char s_previous[400] = "";
 	char s_start[32] = "";
 	char s_mode[32] = "start";
 	char s_map[260] = "";
@@ -92,10 +100,12 @@ namespace
 			used = (used + (size_t)n < sizeof(s_buffer)) ? used + (size_t)n : sizeof(s_buffer) - 1;
 	}
 
-	// Rewrites the whole file in place. Call with the lock held.
+	void fillMemory();
+
+	// Writes the whole record: through the writer thread, or at once when it matters (start, fatal, end). Call with the lock held.
 	void writeRecord(bool flush)
 	{
-		if (s_file == INVALID_HANDLE_VALUE)
+		if (!s_open)
 			return;
 		char now[32];
 		timeText(now, sizeof(now));
@@ -117,17 +127,21 @@ namespace
 		addField(used, "reason", s_reason);
 		addField(used, "where", s_where);
 		addField(used, "later", s_later);
+		addField(used, "stall", s_stall);
+		addField(used, "watchdog", s_watchdog);
+		addField(used, "stack", s_stack);
+		addField(used, "previous_run", s_previous);
+		if (s_fatal == 0)
+			fillMemory();
 		addField(used, "memory", s_memory);
 		addField(used, "device", s_device);
 		addField(used, "dump_small", s_smallDump);
 		addField(used, "dump_full", s_fullDump);
 
-		DWORD written = 0;
-		SetFilePointer(s_file, 0, nullptr, FILE_BEGIN);
-		WriteFile(s_file, s_buffer, (DWORD)used, &written, nullptr);
-		SetEndOfFile(s_file);
 		if (flush)
-			FlushFileBuffers(s_file);
+			MatchLog::writeRecordFileNow(s_path, s_buffer, (unsigned int)used);
+		else
+			MatchLog::writeRecordFile(s_path, s_buffer, (unsigned int)used);
 	}
 
 	void fillMemory()
@@ -238,6 +252,68 @@ namespace
 		}
 	}
 
+	/// A record of an earlier run whose process is gone and that still says state=running did not end cleanly, and nobody
+	/// took it (the computer was reset, or the reporter was not there). It is kept under a name that no later run uses.
+	void keepUnfinishedRuns(const WCHAR *dir)
+	{
+		WCHAR pattern[MAX_PATH];
+		swprintf_s(pattern, L"%s\\lastrun_*.txt*", dir);
+		WIN32_FIND_DATAW data;
+		HANDLE find = FindFirstFileW(pattern, &data);
+		if (find == INVALID_HANDLE_VALUE)
+			return;
+		int kept = 0;
+		do
+		{
+			WCHAR file[MAX_PATH];
+			swprintf_s(file, L"%s\\%s", dir, data.cFileName);
+			const unsigned long pid = wcstoul(data.cFileName + 8, nullptr, 10);
+			HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+			if (process != nullptr)
+			{
+				DWORD code = 0;
+				const bool alive = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+				CloseHandle(process);
+				if (alive)
+					continue;	// another game runs, or the pid is used again by something else: leave it alone
+			}
+			const size_t length = wcslen(data.cFileName);
+			if (length > 4 && wcscmp(data.cFileName + length - 4, L".new") == 0)
+			{
+				DeleteFileW(file);	// a record that was being written; the one before it is complete
+				continue;
+			}
+			char text[2048] = "";
+			HANDLE in = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+			if (in != INVALID_HANDLE_VALUE)
+			{
+				DWORD got = 0;
+				ReadFile(in, text, sizeof(text) - 1, &got, nullptr);
+				text[got] = '\0';
+				CloseHandle(in);
+			}
+			if (strncmp(text, "state=running", 13) != 0 && text[0] != '\0')
+				continue;	// fatal or clean: the reporter handles these as before
+			WCHAR kept_name[MAX_PATH];
+			SYSTEMTIME t;
+			FILETIME local;
+			FileTimeToLocalFileTime(&data.ftLastWriteTime, &local);
+			FileTimeToSystemTime(&local, &t);
+			swprintf_s(kept_name, L"%s\\unfinished_%04u%02u%02u_%02u%02u%02u_pid%lu.txt", dir, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, pid);
+			if (MoveFileExW(file, kept_name, MOVEFILE_WRITE_THROUGH) && kept < 3)
+			{
+				char note[300];
+				snprintf(note, sizeof(note), "pid %lu did not end cleanly, last written %04u-%02u-%02u %02u:%02u:%02u, kept as unfinished_..._pid%lu.txt",
+					pid, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, pid);
+				if (s_previous[0] == '\0')
+					copyLine(s_previous, sizeof(s_previous), note);
+				MatchLog::event("an earlier run %s", note);
+				++kept;
+			}
+		} while (FindNextFileW(find, &data));
+		FindClose(find);
+	}
+
 	void startReporter(const char *userDataDir)
 	{
 		WCHAR exePath[MAX_PATH];
@@ -335,6 +411,167 @@ namespace
 		else
 			snprintf(s_reporter, sizeof(s_reporter), "failed (error %lu)", error);
 	}
+
+	// ---- watchdog -------------------------------------------------------------------------------------------------------
+	// TheSuperHackers @feature A thread that watches the main thread. When the main thread has not come round to the Windows
+	// messages for WATCHDOG_STALL_MS (longer while a map loads), it writes the stack of the main thread into the record and the
+	// log, takes the game window out of topmost, frees the cursor and minimizes the window, so the computer can be used. It uses
+	// only calls that do not wait for the main thread, never ends the game, and does nothing while a debugger is attached.
+	// It also ends the game with a record when the game's own memory goes above the limit, so a leak cannot fill the computer.
+	const DWORD WATCHDOG_STALL_MS = 20000;
+	const DWORD WATCHDOG_LOADING_MS = 180000;	///< a map or a save loads; slow disks need long
+	const DWORD WATCHDOG_CHECK_MS = 1000;
+	const unsigned MEMORY_LIMIT_DEFAULT_MB = 6144;
+
+	HANDLE s_watchdogThread = nullptr;
+	HANDLE s_watchdogStop = nullptr;
+	DWORD s_mainThreadId = 0;
+	HANDLE s_mainThread = nullptr;
+	volatile LONG64 s_lastBeat = 0;
+	volatile LONG s_loading = 0;
+	volatile HWND s_window = nullptr;
+	unsigned s_memoryLimitMB = MEMORY_LIMIT_DEFAULT_MB;
+	volatile LONG s_watchdogFired = 0;
+
+	/// The return addresses of the suspended main thread. Nothing here may take a lock the main thread could hold.
+	int walkStack(HANDLE thread, DWORD64 *addresses, int maxCount)
+	{
+		CONTEXT context;
+		ZeroMemory(&context, sizeof(context));
+		context.ContextFlags = CONTEXT_FULL;
+		if (!GetThreadContext(thread, &context))
+			return 0;
+		int count = 0;
+#if defined(_M_X64)
+		while (count < maxCount && context.Rip != 0)
+		{
+			addresses[count++] = context.Rip;
+			DWORD64 imageBase = 0;
+			PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr);
+			if (function == nullptr)
+			{
+				// a leaf function: the return address is on top of the stack
+				if (context.Rsp == 0 || IsBadReadPtr((const void *)context.Rsp, sizeof(DWORD64)))
+					break;
+				context.Rip = *(DWORD64 *)context.Rsp;
+				context.Rsp += 8;
+				continue;
+			}
+			PVOID handlerData = nullptr;
+			DWORD64 establisher = 0;
+			RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
+		}
+#else
+		addresses[count++] = context.Eip;
+#endif
+		return count;
+	}
+
+	void describeStack(const DWORD64 *addresses, int count)
+	{
+		size_t used = 0;
+		s_stack[0] = '\0';
+		for (int i = 0; i < count && used + 80 < sizeof(s_stack); ++i)
+		{
+			char address[200];
+			describeAddress(address, sizeof(address), (const void *)addresses[i]);
+			// only module+offset, the absolute address is of no use in another process
+			char *paren = strstr(address, " (0x");
+			if (paren != nullptr)
+				*paren = '\0';
+			const int n = snprintf(s_stack + used, sizeof(s_stack) - used, "%s%s", i == 0 ? "" : " < ", address);
+			if (n > 0)
+				used += (size_t)n;
+		}
+	}
+
+	void freeTheComputer(HWND window)
+	{
+		if (window != nullptr && IsWindow(window))
+		{
+			// the asynchronous forms: they do not wait for the hanging thread that owns the window
+			SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+			ShowWindowAsync(window, SW_MINIMIZE);
+		}
+		ClipCursor(nullptr);
+		restoreDisplay();
+	}
+
+	void checkMemory()
+	{
+		PROCESS_MEMORY_COUNTERS_EX counters;
+		counters.cb = sizeof(counters);
+		if (!K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&counters, sizeof(counters)))
+			return;
+		const unsigned long long privMB = counters.PrivateUsage >> 20;
+		if (s_memoryLimitMB == 0 || privMB <= s_memoryLimitMB)
+			return;
+		char reason[200];
+		snprintf(reason, sizeof(reason), "memory limit: the game uses %llu MB of its own memory, the limit is %u MB", privMB, s_memoryLimitMB);
+		MatchLog::event("%s, the game ends", reason);
+		CrashRecord::fatal(reason, "memory watch");
+		freeTheComputer(s_window);
+		MatchLog::shutdown();
+		TerminateProcess(GetCurrentProcess(), 0xE0000010);
+	}
+
+	DWORD WINAPI watchdogThread(LPVOID)
+	{
+		for (;;)
+		{
+			if (WaitForSingleObject(s_watchdogStop, WATCHDOG_CHECK_MS) == WAIT_OBJECT_0)
+				break;
+			checkMemory();
+			if (IsDebuggerPresent() || s_lastBeat == 0)
+				continue;
+			const ULONGLONG now = GetTickCount64();
+			const ULONGLONG silent = now - (ULONGLONG)s_lastBeat;
+			const DWORD limit = s_loading != 0 ? WATCHDOG_LOADING_MS : WATCHDOG_STALL_MS;
+			if (silent < limit)
+			{
+				if (s_watchdogFired != 0)
+				{
+					InterlockedExchange(&s_watchdogFired, 0);
+					MatchLog::event("watchdog: the main thread works again");
+					lockRecord();
+					strlcat(s_watchdog, ", the main thread worked again", sizeof(s_watchdog));
+					writeRecord(false);
+					unlockRecord();
+				}
+				continue;
+			}
+			if (s_watchdogFired != 0)
+				continue;
+			InterlockedExchange(&s_watchdogFired, 1);
+
+			DWORD64 addresses[32];
+			int count = 0;
+			if (s_mainThread != nullptr && SuspendThread(s_mainThread) != (DWORD)-1)
+			{
+				count = walkStack(s_mainThread, addresses, 32);
+				ResumeThread(s_mainThread);
+			}
+			lockRecord();
+			describeStack(addresses, count);
+			snprintf(s_watchdog, sizeof(s_watchdog), "the main thread made no progress for %llu s%s; the window was taken out of topmost and minimized",
+				silent / 1000, s_loading != 0 ? " while loading" : "");
+			writeRecord(true);
+			unlockRecord();
+			MatchLog::event("watchdog: %s; main thread: %s", s_watchdog, s_stack);
+			freeTheComputer(s_window);
+		}
+		return 0;
+	}
+
+	void stopWatchdog()
+	{
+		if (s_watchdogThread == nullptr)
+			return;
+		SetEvent(s_watchdogStop);
+		WaitForSingleObject(s_watchdogThread, 3000);
+		CloseHandle(s_watchdogThread);
+		s_watchdogThread = nullptr;
+	}
 }
 
 namespace CrashRecord
@@ -348,7 +585,7 @@ void guardThreadStack()
 
 void init(const char *userDataDir)
 {
-	if (s_file != INVALID_HANDLE_VALUE || userDataDir == nullptr)
+	if (s_open || userDataDir == nullptr)
 		return;
 	guardThreadStack();
 
@@ -362,13 +599,12 @@ void init(const char *userDataDir)
 	path[used] = L'\0';
 	wcscat_s(path, L"CrashDumps");
 	CreateDirectoryW(path, nullptr);
+	keepUnfinishedRuns(path);
 	WCHAR name[40];
 	swprintf_s(name, L"\\lastrun_%lu.txt", GetCurrentProcessId());
 	wcscat_s(path, name);
-	s_file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
-		FILE_ATTRIBUTE_NORMAL, nullptr);
-	if (s_file == INVALID_HANDLE_VALUE)
-		return;
+	wcscpy_s(s_path, path);
+	s_open = true;
 
 	timeText(s_start, sizeof(s_start));
 	startReporter(userDataDir);
@@ -379,12 +615,12 @@ void init(const char *userDataDir)
 
 bool isDue()
 {
-	return s_file != INVALID_HANDLE_VALUE && s_fatal == 0 && GetTickCount64() >= s_nextUpdate;
+	return s_open && s_fatal == 0 && GetTickCount64() >= s_nextUpdate;
 }
 
 void update(unsigned int frame, const char *mode, const char *map, const char *replay)
 {
-	if (s_file == INVALID_HANDLE_VALUE || s_fatal != 0)
+	if (!s_open || s_fatal != 0)
 		return;
 	s_nextUpdate = GetTickCount64() + 1000;
 	lockRecord();
@@ -408,7 +644,7 @@ void setDisplayRestoreFunction(DisplayRestoreFunction function)
 
 void fatal(const char *reason, const char *where)
 {
-	if (s_file == INVALID_HANDLE_VALUE)
+	if (!s_open)
 		return;
 	const bool first = InterlockedExchange(&s_fatal, 1) == 0;
 	lockRecord();
@@ -463,7 +699,7 @@ void fatalException(const _EXCEPTION_POINTERS *e_info, const char *note, unsigne
 
 void setDumps(const char *smallDump, const char *fullDump)
 {
-	if (s_file == INVALID_HANDLE_VALUE)
+	if (!s_open)
 		return;
 	lockRecord();
 	copyLine(s_smallDump, sizeof(s_smallDump), smallDump);
@@ -477,9 +713,56 @@ bool isFatal()
 	return s_fatal != 0;
 }
 
+void setStall(const char *text)
+{
+	if (!s_open)
+		return;
+	lockRecord();
+	copyLine(s_stall, sizeof(s_stall), text);
+	unlockRecord();
+}
+
+void startWatchdog()
+{
+	if (s_watchdogThread != nullptr)
+		return;
+	s_mainThreadId = GetCurrentThreadId();
+	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &s_mainThread,
+		THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0);
+	s_watchdogStop = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+	s_watchdogThread = CreateThread(nullptr, 128 * 1024, watchdogThread, nullptr, 0, nullptr);
+}
+
+void heartbeat()
+{
+	if (GetCurrentThreadId() == s_mainThreadId)
+		InterlockedExchange64(&s_lastBeat, (LONG64)GetTickCount64());
+}
+
+void setLoading(bool loading)
+{
+	InterlockedExchange(&s_loading, loading ? 1 : 0);
+	heartbeat();
+}
+
+void setWindow(void *window)
+{
+	s_window = (HWND)window;
+}
+
+void setMemoryLimitMB(unsigned limit)
+{
+	s_memoryLimitMB = limit;
+}
+
+unsigned getMemoryLimitMB()
+{
+	return s_memoryLimitMB;
+}
+
 void finish(int exitCode)
 {
-	if (s_file == INVALID_HANDLE_VALUE)
+	if (!s_open)
 		return;
 	char text[64];
 	snprintf(text, sizeof(text), "the game ended with exit code %d", exitCode);
@@ -490,9 +773,9 @@ void finish(int exitCode)
 	if (s_fatal == 0)
 		s_state = "clean_exit";
 	writeRecord(true);
-	CloseHandle(s_file);
-	s_file = INVALID_HANDLE_VALUE;
+	s_open = false;
 	unlockRecord();
+	stopWatchdog();
 }
 
 } // namespace CrashRecord

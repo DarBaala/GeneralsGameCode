@@ -169,6 +169,7 @@ class Mouse : public SubsystemInterface
 		CursorCaptureBlockReason_Paused,
 		CursorCaptureBlockReason_Unfocused,
 		CursorCaptureBlockReadon_CursorIsOutside,
+		CursorCaptureBlockReason_Waiting,
 
 		CursorCaptureBlockReason_Count
 	};
@@ -320,6 +321,7 @@ public:
 	void onResolutionChanged();
 	void onGameModeChanged(GameMode prev, GameMode next);
 	void onGamePaused(Bool paused);
+	void onWaitingForPlayers(Bool waiting); ///< the cursor stays free while the match waits for players
 
 	Bool isClick(
 		UnsignedInt mouseClickTimeMs0,

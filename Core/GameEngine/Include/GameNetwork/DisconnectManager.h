@@ -58,6 +58,12 @@ public:
 
 	void voteForPlayerDisconnect(Int slot, ConnectionManager *conMgr);
 
+	/// TRUE once when this computer decided to leave the match (hard limit, or no connection to anybody). Network quits then.
+	static Bool takeLeaveRequest();
+	/// The reason of the last such leave for the menu, once; empty when there is none.
+	static UnicodeString takeMatchEndReason();
+	static void setMatchEndReason(const UnicodeString &reason);
+
 	// For disconnect blame assignment
 	UnsignedInt getPingFrame();
 	Int getPingsSent();
@@ -84,6 +90,10 @@ protected:
 	Bool hasPlayerLeft(Int slot);
 	Bool isLeftPlayerConnected(ConnectionManager *conMgr);
 	void processHeldRemovals(ConnectionManager *conMgr); ///< removes the players whose held removal now comes from the acting packet router.
+	void updateStallFlow(ConnectionManager *conMgr, time_t stalledTime);	///< waits per player, log, lost player, hard limit
+	Bool hearsNoOne(ConnectionManager *conMgr);	///< no other player that is still in the match sent anything for a while
+	void requestLeave(const char *why, const UnicodeString &text);
+	void describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size);
 #endif
 	Bool hasPlayerTimedOut(Int slot); ///< returns true if this player has timed out.
 	void sendPlayerDestruct(Int slot, ConnectionManager *conMgr); ///< send a destruct player network message.
@@ -126,6 +136,14 @@ protected:
 	Bool m_leftPlayerHold;
 	Int m_heldRemovalFrom[MAX_SLOTS];	///< The sender of a removal of the slot that came before it was the acting packet router here, or -1.
 	UnsignedInt m_heldRemovalFrame[MAX_SLOTS];	///< The frame of that removal.
+	time_t m_frameWaitStart[MAX_SLOTS - 1];	///< Since when the commands of the translated slot for the current frame are missing, or 0.
+	Bool m_hearsNoOne;
+	Bool m_noConnectionShown;
+	Bool m_limitWarningShown;
+	Bool m_leaving;
+	Bool m_stallLogged;
+	time_t m_lastStallLog;
+	time_t m_lastStallRecord;
 #endif
 	time_t m_packetRouterTimeout;
 

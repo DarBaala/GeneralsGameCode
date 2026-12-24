@@ -111,6 +111,7 @@
 
 #include "Common/version.h"
 #include "Common/CrashRecord.h"
+#include "Common/MatchLog.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -966,6 +967,27 @@ void GameEngine::update()
 
 	// TheSuperHackers @feature Keeps the record of this run up to date. Headless replay simulation calls it from its own loop.
 	CrashRecord::updateFromGame();
+
+	// TheSuperHackers @feature The match log: the frame of each line, and every 10 seconds memory, frame rate and the links.
+	{
+		static UnsignedInt s_lastTick = 0;
+		static UnsignedInt s_longestFrame = 0;
+		const UnsignedInt tick = timeGetTime();
+		if (s_lastTick != 0 && tick - s_lastTick > s_longestFrame)
+			s_longestFrame = tick - s_lastTick;
+		s_lastTick = tick;
+		const UnsignedInt frame = (TheGameLogic != nullptr) ? TheGameLogic->getFrame() : 0;
+		MatchLog::setFrame(frame);
+		if (MatchLog::isPeriodicDue())
+		{
+			char network[480];
+			network[0] = '\0';
+			if (TheNetwork != nullptr)
+				TheNetwork->describeLinks(network, sizeof(network));
+			MatchLog::periodic(frame, TheFramePacer->getUpdateFps(), (Real)s_longestFrame, network);
+			s_longestFrame = 0;
+		}
+	}
 }
 
 // Horrible reference, but we really, really need to know if we are windowed.

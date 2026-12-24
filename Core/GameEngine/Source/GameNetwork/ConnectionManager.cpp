@@ -2493,9 +2493,36 @@ Bool ConnectionManager::hasDirectLink(Int slot) const
 	return m_localSlot == m_packetRouterSlot || slot == m_packetRouterSlot;
 }
 
+Bool ConnectionManager::isPlayerFrameReady(Int slot, UnsignedInt frame) const
+{
+	if (slot < 0 || slot >= MAX_SLOTS || m_frameData[slot] == nullptr || m_frameData[slot]->getIsQuitting())
+		return TRUE;
+	return m_frameData[slot]->isFrameReady(frame);
+}
+
 UnsignedInt ConnectionManager::getLastPacketTime(Int slot) const
 {
 	return (slot >= 0 && slot < MAX_SLOTS) ? m_lastPacketTime[slot] : 0;
+}
+
+void ConnectionManager::describeLinks(char *text, Int size) const
+{
+	const UnsignedInt now = timeGetTime();
+	Int used = snprintf(text, size, "this computer slot %d, router %d", m_localSlot, m_packetRouterSlot);
+	for (Int i = 0; i < MAX_SLOTS && used > 0 && used < size; ++i)
+	{
+		if (i == m_localSlot || m_connections[i] == nullptr)
+			continue;
+		const UnsignedInt last = m_lastPacketTime[i];
+		Int n;
+		if (last == 0)
+			n = snprintf(text + used, size - used, ", slot %d%s: no packet yet", i, m_connections[i]->isQuitting() ? " (quitting)" : "");
+		else
+			n = snprintf(text + used, size - used, ", slot %d%s: last packet %.1f s ago, latency %.3f", i,
+				m_connections[i]->isQuitting() ? " (quitting)" : "", (now - last) / 1000.0f, m_latencyAverages[i]);
+		if (n > 0)
+			used += n;
+	}
 }
 
 UnsignedByte ConnectionManager::getConnectedPlayerMask()

@@ -108,7 +108,8 @@ public:
 
 	// TheSuperHackers @feature After a mismatch the match continues from a save of the packet router instead of ending.
 	virtual Bool isResyncRequested() const = 0;									///< A mismatch was found in this logic update.
-	virtual Bool isResyncing() const = 0;												///< The match is being replaced by the save of the packet router.
+	virtual Bool isResyncing() const = 0;
+	virtual void describeLinks(char *text, Int size) const { if (size > 0) text[0] = '\0'; }	///< For the match log.												///< The match is being replaced by the save of the packet router.
 	virtual Bool performResync() = 0;														///< Call between two logic updates. Returns FALSE when the match is gone.
 
 	virtual Bool isPlayerConnected(Int playerID) = 0;

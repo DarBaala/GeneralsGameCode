@@ -49,7 +49,10 @@
 #include "Common/CRCDebug.h"
 #include "Common/OptionPreferences.h"
 #include "Common/version.h"
+#include "Common/MatchLog.h"
 #include <Utility/bit_adapter.h>
+#include <algorithm>
+#include <vector>
 
 constexpr const char s_genrep[] = "GENREP";
 constexpr const UnsignedInt replayBufferBytes = 8192;
@@ -231,6 +234,53 @@ void RecorderClass::logCRCMismatch()
 #endif
 }
 
+// TheSuperHackers @feature The replay of a match that never ended (crash, reset, killed) still has no end time in its header.
+// It would be overwritten by the next match, so it is kept under another name first; the last few of them stay.
+void RecorderClass::keepUnfinishedReplay(const AsciiString &path)
+{
+	FILE *fp = fopen(path.str(), "rb");
+	if (fp == nullptr)
+		return;
+	char magic[sizeof(s_genrep) - 1];
+	replay_time_t start = 0, end = 1;
+	const Bool ok = fread(magic, sizeof(magic), 1, fp) == 1 && memcmp(magic, s_genrep, sizeof(magic)) == 0
+		&& fread(&start, sizeof(start), 1, fp) == 1 && fread(&end, sizeof(end), 1, fp) == 1;
+	fclose(fp);
+	if (!ok || end != 0)
+		return;
+
+	time_t when = (start != 0) ? (time_t)start : time(nullptr);
+	struct tm *t = localtime(&when);
+	AsciiString kept;
+	kept.format("%sUnfinished_%04d%02d%02d_%02d%02d%02d%s", getReplayDir().str(), t ? t->tm_year + 1900 : 0, t ? t->tm_mon + 1 : 0,
+		t ? t->tm_mday : 0, t ? t->tm_hour : 0, t ? t->tm_min : 0, t ? t->tm_sec : 0, getReplayExtention().str());
+	if (MoveFileExA(path.str(), kept.str(), MOVEFILE_REPLACE_EXISTING))
+		MatchLog::event("the replay of an unfinished match was kept as %s", kept.str());
+
+	// keep the newest few
+	const Int KEEP_UNFINISHED = 10;
+	AsciiString pattern;
+	pattern.format("%sUnfinished_*%s", getReplayDir().str(), getReplayExtention().str());
+	std::vector<AsciiString> names;
+	WIN32_FIND_DATAA data;
+	HANDLE find = FindFirstFileA(pattern.str(), &data);
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			names.push_back(AsciiString(data.cFileName));
+		} while (FindNextFileA(find, &data));
+		FindClose(find);
+	}
+	std::sort(names.begin(), names.end(), [](const AsciiString &a, const AsciiString &b) { return strcmp(a.str(), b.str()) < 0; });
+	for (size_t i = 0; i + KEEP_UNFINISHED < names.size(); ++i)
+	{
+		AsciiString old = getReplayDir();
+		old.concat(names[i]);
+		DeleteFileA(old.str());
+	}
+}
+
 void RecorderClass::logGameEnd()
 {
 	if (!m_file)
@@ -391,6 +441,7 @@ void RecorderClass::init() {
  */
 void RecorderClass::reset() {
 	if (m_file != nullptr) {
+		MatchLog::clearReplayFile();
 		m_file->close();
 		m_file = nullptr;
 	}
@@ -534,11 +585,14 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	m_fileName = getLastReplayFileName();
 	m_fileName.concat(getReplayExtention());
 	filepath.concat(m_fileName);
+	keepUnfinishedReplay(filepath);
 	m_file = TheFileSystem->openFile(filepath.str(), File::WRITE | File::BINARY);
 	if (m_file == nullptr) {
 		DEBUG_ASSERTCRASH(m_file != nullptr, ("Failed to create replay file"));
 		return;
 	}
+	// TheSuperHackers @feature The writer thread of the match log forces the replay to the disk every few seconds.
+	MatchLog::setReplayFile(m_file->getOSHandle());
 	// TheSuperHackers @info the null terminator needs to be ignored to maintain retail replay file layout
 	m_file->writeFormat("%s", s_genrep);
 
@@ -704,8 +758,10 @@ void RecorderClass::stopRecording() {
 		}
 	}
 	if (m_file != nullptr) {
+		MatchLog::clearReplayFile();
 		m_file->close();
 		m_file = nullptr;
+		MatchLog::event("replay closed: %s", m_fileName.str());
 
 		if (m_archiveReplays)
 			archiveReplay(m_fileName);

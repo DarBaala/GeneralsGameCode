@@ -148,6 +148,7 @@ public:
 
 	// super hack
 	void startNewGame( Bool loadSaveGame );
+	void logMatchStart(); ///< writes the map and the slots into the match log
 	void loadMapINI( AsciiString mapName );
 
 	void updateLoadProgress( Int progress );

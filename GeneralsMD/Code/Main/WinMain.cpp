@@ -69,6 +69,7 @@
 #include "MiniDumper/MiniDumper.h"
 #endif
 #include "Common/CrashRecord.h"
+#include "Common/MatchLog.h"
 #include <exception>
 #include <signal.h>
 #include <stdlib.h>
@@ -799,6 +800,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 
 	// save our application window handle for future use
 	ApplicationHWnd = hWnd;
+	CrashRecord::setWindow(hWnd);
 	gInitializing = false;
 	if (!runWindowed) {
 		gDoPaint = false;
@@ -1000,7 +1002,10 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup
 		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'Z');
 #endif
+		// TheSuperHackers @feature The match log of this run, written to the disk by its own thread; the record of the run uses it too.
+		MatchLog::init(TheGlobalData->getPath_UserData().str());
 		CrashRecord::init(TheGlobalData->getPath_UserData().str());
+		CrashRecord::startWatchdog();
 
 		// register windows class and create application window
 		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, TheGlobalData->m_windowed) == false)
@@ -1082,6 +1087,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	MiniDumper::shutdownMiniDumper();
 #endif
 	CrashRecord::finish( exitcode );
+	MatchLog::shutdown();
 	TheUnicodeStringCriticalSection = nullptr;
 	TheDmaCriticalSection = nullptr;
 	TheMemoryPoolCriticalSection = nullptr;

@@ -35,6 +35,8 @@ public:
 		IgnoreHaltedGame = 1<<1, ///< Ignore halted game for the query
 	};
 
+	enum { WaitingFps = 30 }; ///< frame rate limit while the match waits for players
+
 	FramePacer();
 	~FramePacer();
 
@@ -47,6 +49,9 @@ public:
 	Bool isFramesPerSecondLimitEnabled() const; ///< Returns whether the fps limit is enabled here.
 	Bool isActualFramesPerSecondLimitEnabled() const; ///< Returns whether the fps limit is actually enabled when considering all game settings and setups.
 	void setMatchRenderLimitDisabled( Bool disabled ); ///< Switch the render fps limit off for the running match only. Does not change the user's limit settings.
+	/// The match waits for players (disconnect screen, repair): the window is not topmost, the cursor is free and the frame rate is limited.
+	void setWaitingForPlayers( Bool waiting );
+	Bool isWaitingForPlayers() const { return m_waitingForPlayers; }
 	Bool isMatchRenderLimitDisabled() const;
 	Bool isScriptFastForward() const; ///< Returns whether a script or the tactical view fast forwards the game time.
 	Int  getActualFramesPerSecondLimit() const; ///< Get the actual update fps limit. Outside of network games it is raised to the logic time scale fps.
@@ -86,6 +91,8 @@ protected:
 
 	Bool m_enableFpsLimit;
 	Bool m_matchRenderLimitDisabled;
+	Bool m_waitingForPlayers;
+	Bool m_wasTopmost;
 	Bool m_enableLogicTimeScale;
 	Bool m_isTimeFrozen;
 	Bool m_isGameHalted;

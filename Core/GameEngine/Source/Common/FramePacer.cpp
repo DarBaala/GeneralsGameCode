@@ -20,6 +20,7 @@
 #include "Common/FramePacer.h"
 
 #include "GameClient/View.h"
+#include "GameClient/Mouse.h"
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
@@ -41,6 +42,8 @@ FramePacer::FramePacer()
 	m_logicFramePhase = 1.0f;
 	m_enableFpsLimit = FALSE;
 	m_matchRenderLimitDisabled = FALSE;
+	m_waitingForPlayers = FALSE;
+	m_wasTopmost = FALSE;
 	// TheSuperHackers @tweak The logic time scale is enabled by default so that the simulation runs at
 	// LOGICFRAMES_PER_SECOND outside of network games, independent of the render frame rate.
 	m_enableLogicTimeScale = TRUE;
@@ -57,7 +60,10 @@ FramePacer::~FramePacer()
 void FramePacer::update()
 {
 	// Uses a high resolution counter to cap the frame rate more accurately to the desired limit than retail did.
-	const UnsignedInt maxFps = getActualFramesPerSecondLimit();
+	UnsignedInt maxFps = getActualFramesPerSecondLimit();
+	// TheSuperHackers @feature While the match waits for players the game needs little of the computer.
+	if (m_waitingForPlayers && maxFps > WaitingFps)
+		maxFps = WaitingFps;
 	m_updateTime = m_frameRateLimit.wait(maxFps);
 
 	if (TheGameLogic != nullptr)
@@ -75,6 +81,31 @@ void FramePacer::update()
 		{
 			m_logicFramePhase = min(1.0f, m_logicFramePhase + timeScale);
 		}
+	}
+}
+
+void FramePacer::setWaitingForPlayers( Bool waiting )
+{
+	if (m_waitingForPlayers == waiting)
+		return;
+	m_waitingForPlayers = waiting;
+	if (TheMouse != nullptr)
+		TheMouse->onWaitingForPlayers(waiting);
+	extern HWND ApplicationHWnd;
+	if (ApplicationHWnd == nullptr || TheGlobalData == nullptr || TheGlobalData->m_headless)
+		return;
+	// Other windows, Alt+Tab and the Windows key work normally while the match waits. Only asynchronous window calls.
+	if (waiting)
+	{
+		m_wasTopmost = (GetWindowLongPtr(ApplicationHWnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+		if (m_wasTopmost)
+			SetWindowPos(ApplicationHWnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+	}
+	else if (m_wasTopmost)
+	{
+		m_wasTopmost = FALSE;
+		if (GetForegroundWindow() == ApplicationHWnd)
+			SetWindowPos(ApplicationHWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
 	}
 }
 

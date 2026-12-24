@@ -66,6 +66,7 @@ const char *const Mouse::CursorCaptureBlockReasonNames[] = {
 	"CursorCaptureBlockReason_Paused",
 	"CursorCaptureBlockReason_Unfocused",
 	"CursorCaptureBlockReason_CursorIsOutside",
+	"CursorCaptureBlockReason_Waiting",
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -645,6 +646,19 @@ void Mouse::onResolutionChanged()
 void Mouse::onGameModeChanged(GameMode prev, GameMode next)
 {
 	refreshCursorCapture();
+}
+
+//-------------------------------------------------------------------------------------------------
+void Mouse::onWaitingForPlayers(Bool waiting)
+{
+	if (waiting)
+	{
+		blockCapture(CursorCaptureBlockReason_Waiting);
+	}
+	else
+	{
+		unblockCapture(CursorCaptureBlockReason_Waiting);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

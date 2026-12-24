@@ -65,6 +65,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/SpotRepair.h"
 #include "GameNetwork/GameInfo.h"
+#include "GameNetwork/DisconnectManager.h"
+#include "Common/MatchLog.h"
 
 
 #if defined(DEBUG_CRC) && !RETAIL_COMPATIBLE_NETWORKING
@@ -182,7 +184,15 @@ public:
 	virtual Bool sawCRCMismatch() override { return m_sawCRCMismatch; }
 	virtual Bool isResyncRequested() const override { return m_resyncRequested; }
 	virtual Bool isResyncing() const override { return m_isResyncing; }
+	virtual void describeLinks(char *text, Int size) const override
+	{
+		if (m_conMgr != nullptr)
+			m_conMgr->describeLinks(text, size);
+		else if (size > 0)
+			text[0] = '\0';
+	}
 	virtual Bool performResync() override;
+	Bool performResyncSteps();
 	virtual Bool isPlayerConnected( Int playerID ) override;
 
 	virtual void notifyOthersOfCurrentFrame() override;														///< Tells all the other players what frame we are on.
@@ -245,6 +255,12 @@ protected:
 	Bool m_isResyncing;
 	Bool m_resyncGameLost;						///< The old match was given up and the save did not load.
 	Bool m_resyncHostLost;						///< The packet router was lost before its save arrived, the match goes on as it is.
+	Bool m_resyncAbandoned;						///< The repair hit its limit or the player left it: this computer leaves the match.
+	Bool m_resyncDrawAllowed;					///< The picture may be drawn while waiting (not once the save of the host is loading).
+	UnsignedInt m_resyncStartTime;
+	UnsignedInt m_resyncLastDraw;
+	UnsignedInt m_resyncLastNotice;
+	void leaveAfterResync();
 	Int m_resyncBytes;
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
@@ -315,6 +331,11 @@ Network::Network()
 	m_isResyncing = FALSE;
 	m_resyncGameLost = FALSE;
 	m_resyncHostLost = FALSE;
+	m_resyncAbandoned = FALSE;
+	m_resyncDrawAllowed = FALSE;
+	m_resyncStartTime = 0;
+	m_resyncLastDraw = 0;
+	m_resyncLastNotice = 0;
 	m_resyncBytes = 0;
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
@@ -444,6 +465,9 @@ namespace
 		RESYNC_LOADED = 200,
 		RESYNC_FILE_TIMEOUT = 60 * 1000,
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
+		RESYNC_HARD_LIMIT = 90 * 1000,					// a whole repair or resync never holds the match longer; this computer leaves then
+		RESYNC_NOTICE_TIME = 5 * 1000,
+		RESYNC_DRAW_TIME = 100,
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
 		SPOT_LOAD_FAILED = 300,									// file progress of a computer whose spot repair did not work
 		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
@@ -647,7 +671,72 @@ Bool Network::serviceResync()
 	TheGameEngine->serviceWindowsOS();
 	liteupdate();
 	Sleep(1);
-	return !TheGameEngine->getQuitting();
+	if (TheGameEngine->getQuitting())
+		return FALSE;
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @feature One limit over the whole repair, a way out, who is waited for, and a picture that stays alive.
+	const UnsignedInt now = timeGetTime();
+	const UnsignedInt waited = now - m_resyncStartTime;
+	if (m_resyncAbandoned)
+		return FALSE;
+	extern HWND ApplicationHWnd;
+	const Bool escape = !TheGlobalData->m_headless && ApplicationHWnd != nullptr && GetForegroundWindow() == ApplicationHWnd
+		&& (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+	if (waited > RESYNC_HARD_LIMIT || escape)
+	{
+		m_resyncAbandoned = TRUE;
+		MatchLog::event("repair given up after %u ms: %s", waited, escape ? "the player left with Esc" : "hard limit");
+		if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: repair given up after %u ms (%s)\n", now, waited, escape ? "Esc" : "hard limit"); fflush(stdout); }
+		return FALSE;
+	}
+	if (now - m_resyncLastNotice >= RESYNC_NOTICE_TIME && waited >= RESYNC_NOTICE_TIME)
+	{
+		m_resyncLastNotice = now;
+		UnicodeString silent;
+		char logText[200];
+		Int used = snprintf(logText, sizeof(logText), "repair waits %u s", waited / 1000);
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if (i == (Int)getLocalPlayerID() || !m_conMgr->isPlayerConnected(i))
+				continue;
+			const UnsignedInt last = m_conMgr->getLastPacketTime(i);
+			if (last != 0 && now - last < 5000)
+				continue;
+			const GameSlot *slot = TheGameInfo ? TheGameInfo->getConstSlot(i) : nullptr;
+			if (!silent.isEmpty())
+				silent.concat(L", ");
+			silent.concat(slot ? slot->getName() : UnicodeString(L"?"));
+			if (used > 0 && used < (Int)sizeof(logText))
+				used += snprintf(logText + used, sizeof(logText) - used, "; slot %d silent for %.1f s", i, last ? (now - last) / 1000.0f : -1.0f);
+		}
+		MatchLog::event("%s", logText);
+		UnicodeString line;
+		line.format(L"\x0412\x043E\x0441\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435: %u \x0441 \x0438\x0437 %u. Esc \x2014 \x0432\x044B\x0439\x0442\x0438 / Repairing: %u s of %u. Esc leaves the match.",
+			waited / 1000, (UnsignedInt)RESYNC_HARD_LIMIT / 1000, waited / 1000, (UnsignedInt)RESYNC_HARD_LIMIT / 1000);
+		TheInGameUI->message(line);
+		if (!silent.isEmpty())
+		{
+			UnicodeString who;
+			who.format(L"\x041C\x043E\x043B\x0447\x0430\x0442 / Silent: %ls", silent.str());
+			TheInGameUI->message(who);
+		}
+	}
+	if (m_resyncDrawAllowed && !TheGlobalData->m_headless && now - m_resyncLastDraw >= RESYNC_DRAW_TIME)
+	{
+		m_resyncLastDraw = now;
+		TheDisplay->draw();
+	}
+#endif
+	return TRUE;
+}
+
+// TheSuperHackers @feature The repair took too long or the player left it: this computer leaves the match the normal way.
+void Network::leaveAfterResync()
+{
+	MatchLog::event("back to the menu: the repair was given up");
+	DisconnectManager::setMatchEndReason(UnicodeString(L"\x0412\x043E\x0441\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435 \x0441\x0438\x043D\x0445\x0440\x043E\x043D\x0438\x0437\x0430\x0446\x0438\x0438 \x043D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430 90 \x0441 \x0438\x043B\x0438 \x0431\x044B\x043B\x043E \x043F\x0440\x0435\x0440\x0432\x0430\x043D\x043E. / The repair did not finish within 90 s or was left."));
+	quitGame();
 }
 
 Bool Network::sendResyncFile(const AsciiString &path)
@@ -809,6 +898,13 @@ Bool Network::loadResyncSave()
 
 Bool Network::performResync()
 {
+	const Bool result = performResyncSteps();
+	TheFramePacer->setWaitingForPlayers(FALSE);
+	return result;
+}
+
+Bool Network::performResyncSteps()
+{
 	m_resyncRequested = FALSE;
 	++m_resyncCount;
 	m_lastResyncFrame = TheGameLogic->getFrame();
@@ -816,6 +912,13 @@ Bool Network::performResync()
 	m_resyncHostLost = FALSE;
 	m_resyncBytes = 0;
 	m_isResyncing = TRUE;
+	m_resyncAbandoned = FALSE;
+	m_resyncDrawAllowed = TRUE;
+	TheFramePacer->setWaitingForPlayers(TRUE);
+	m_resyncStartTime = timeGetTime();
+	m_resyncLastDraw = m_resyncStartTime;
+	m_resyncLastNotice = m_resyncStartTime;
+	MatchLog::event("repair %u begins at frame %u (%s)", m_resyncCount, m_lastResyncFrame, m_spotRepairAllowed ? "spot repair first" : "full resync");
 	m_conMgr->beginResync(m_lastResyncFrame);
 
 	if (m_spotRepairAllowed)
@@ -828,8 +931,12 @@ Bool Network::performResync()
 			m_conMgr->endResync();
 			m_isResyncing = FALSE;
 			m_nextFrameTime = 0;
+			MatchLog::event("spot repair %s after %u ms", spotResult == SPOT_FAILED ? "failed" : "done", timeGetTime() - m_resyncStartTime);
+			if (m_resyncAbandoned)
+				leaveAfterResync();
 			return TRUE;
 		}
+		MatchLog::event("spot repair asks for a full resync");
 	}
 	m_lastRepairWasSpot = FALSE;
 
@@ -843,6 +950,7 @@ Bool Network::performResync()
 	Bool ok = isHost ? sendResyncFile(path) : receiveResyncFile(path, RESYNC_SILENCE_TIMEOUT);
 	const UnsignedInt transferTime = timeGetTime();
 	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: transfer %s\n", transferTime, ok ? "ok" : "failed"); fflush(stdout); }
+	m_resyncDrawAllowed = FALSE;
 	ok = ok && unpackResyncFile(path) && loadResyncSave();
 	const UnsignedInt loadTime = timeGetTime();
 	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: load %s\n", loadTime, ok ? "ok" : "failed"); fflush(stdout); }
@@ -868,8 +976,17 @@ Bool Network::performResync()
 		fflush(stdout);
 	}
 
+	MatchLog::event("resync %s after %u ms (transfer %u ms, %d bytes, load %u ms)", ok ? "done" : (m_resyncHostLost ? "without the host" : "failed"),
+		timeGetTime() - m_resyncStartTime, transferTime - startTime, m_resyncBytes, loadTime - transferTime);
+
 	if (m_resyncGameLost)
 		return FALSE;
+
+	if (m_resyncAbandoned && !TheGameEngine->getQuitting())
+	{
+		leaveAfterResync();
+		return TRUE;
+	}
 
 	// Without the packet router the match goes on unchanged. The lost player is removed by the disconnect handling, and the next
 	// checksum mismatch starts a resync from the new packet router.
@@ -1409,6 +1526,19 @@ void Network::update()
 	}
 
 	liteupdate();
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @feature The lost player flow decided that this computer leaves: hard limit of a stall, or no connection to anybody.
+	if (DisconnectManager::takeLeaveRequest() && (m_localStatus == NETLOCALSTATUS_INGAME)) {
+		if (FrameShots::getLanTestSlot() >= 0) {
+			printf("lost flow: this computer leaves the match at frame %u\n", TheGameLogic->getFrame());
+			fflush(stdout);
+		}
+		MatchLog::event("back to the menu: the match was left by the lost player flow");
+		quitGame();
+		return;
+	}
+#endif
 
 	if (m_localStatus == NETLOCALSTATUS_LEFT) {
 		// || (m_localStatus == NETLOCALSTATUS_LEAVING)) {

@@ -277,6 +277,14 @@ void DisconnectMenu::quitGame() {
 	TheNetwork->quitGame();
 }
 
+void DisconnectMenu::showStatusText(const UnicodeString &text) {
+	NameKeyType displayID = TheNameKeyGenerator->nameToKey(m_textDisplayControlName);
+	GameWindow *displayControl = TheWindowManager->winGetWindowFromId(nullptr, displayID);
+	if (displayControl != nullptr) {
+		GadgetListBoxAddEntryText(displayControl, text, GameMakeColor(255, 200, 80, 255), -1, -1);
+	}
+}
+
 void DisconnectMenu::removePlayer(Int slot, UnicodeString playerName) {
 	hidePlayerControls(slot);
 

@@ -93,7 +93,9 @@ public:
 	Bool isEveryoneAtFileProgress(const AsciiString &path, Int progress, UnsignedInt silenceTime);	///< Players that are gone or silent for this long don't count.
 	UnsignedByte getConnectedPlayerMask();														///< The other players.
 	Bool hasDirectLink(Int slot) const;																///< Packets of this player come straight from it, not through the packet router.
-	UnsignedInt getLastPacketTime(Int slot) const;										///< 0 when nothing came in yet.
+	Bool isPlayerFrameReady(Int slot, UnsignedInt frame) const;					///< All commands of this player for the frame are there (or it quits).
+	UnsignedInt getLastPacketTime(Int slot) const;
+	void describeLinks(char *text, Int size) const;										///< For the match log: the router and per player the time since its last packet.										///< 0 when nothing came in yet.
 
 	UnsignedInt getLocalPlayerID();
 	UnicodeString getPlayerName(Int playerNum);

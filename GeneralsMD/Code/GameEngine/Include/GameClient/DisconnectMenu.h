@@ -58,6 +58,7 @@ public:
 
 	void quitGame();
 	void removePlayer(Int slot, UnicodeString playerName);
+	void showStatusText(const UnicodeString &text);	///< a line in the text box of the waiting window
 	void voteForPlayer(Int slot);
 	void updateVotes(Int slot, Int votes);
 
