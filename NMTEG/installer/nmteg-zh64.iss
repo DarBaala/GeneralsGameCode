@@ -1,0 +1,1011 @@
+﻿; NMTEG Zero Hour 64 - installer for friends (Inno Setup 6). Installs over a bought Zero Hour, no original game files inside.
+; Build (the game exe is a required parameter, the final build does not exist yet):
+;   ISCC.exe /DGameExe="D:\path\generalszh.exe" [/DRussianDir="<folder with 00RussianZH.big and Russian_VS_small.bik>"]
+;            [/DRussianBik=<path of Russian_VS_small.bik>] [/DTexturesBig=...] [/DReporterDir=...] [/DCrtDir=...] [/DPatchVersion=...] nmteg-zh64.iss
+;
+; Layout: the 64-bit exe, its Visual C++ runtime and the crash reporter go into {app}\NMTEG64 (so 32-bit programs in the game
+; folder never pick up 64-bit runtime DLLs); the shortcut starts it with -useCwd and the game folder as working folder.
+; Textures and the Russian localisation go into the game folder itself.
+; Every file this setup may replace is listed in KeptFiles ([Code]). Before the first file is copied, SaveAll() (in
+; PrepareToInstall) moves each of them away and checks the result: on the first install into {app}\NMTEG64\backup (or a
+; ".none" mark if there was none), on a reinstall into {app}\NMTEG64\backup\run. If one fails, everything moved goes back,
+; nothing is copied, setup shows a message and ends with an error (code 7 when silent). If the copying fails or is cancelled
+; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
+; Saves, replays and an existing Options.ini are never touched.
+; An old 32-bit "NMTEG Patch" (AppId 6B0C1C4E-...) is offered for removal with its own uninstaller before the files are copied.
+
+#ifndef GameExe
+  #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
+#endif
+#ifndef PatchVersion
+  #define PatchVersion "2.0.0"
+#endif
+#ifndef TexturesBig
+  #define TexturesBig "D:\zh64\textures\pack_light\!ZH_HD_Textures.big"
+#endif
+#ifndef ReporterDir
+  #define ReporterDir "D:\zh64\reporter"
+#endif
+#ifndef CrtDir
+  ; app-local Visual C++ 2015-2019 runtime, same toolset (14.29) as the game build
+  #define CrtDir "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Redist\MSVC\14.29.30133\x64\Microsoft.VC142.CRT"
+#endif
+#ifdef RussianDir
+  #ifndef RussianBik
+    #define RussianBik RussianDir + "\Russian_VS_small.bik"
+  #endif
+#endif
+#define ExeName "zh_nmteg64.exe"
+#define GameSub "NMTEG64"
+#define DataDir "NMTEG64"
+#define OldAppKey "{6B0C1C4E-3C1B-4E0B-9A57-7F2C52A0D6E1}_is1"
+#ifndef OutName
+  #define OutName "NMTEG-ZH64-Setup-" + PatchVersion
+#endif
+#define GameMutex "685EAFF2-3216-4265-B047-251C5F4B82F3"
+
+[Setup]
+AppId={{9E3F6A21-5B7C-4D2E-8F14-3A6C0B9D7E52}
+AppName=NMTEG Zero Hour 64
+AppVersion={#PatchVersion}
+AppPublisher=NMTEG
+AppPublisherURL=https://t.me/nmteg
+AppSupportURL=https://t.me/nmteg
+AppComments={cm:Comments}
+DefaultDirName={code:GetGameDir}
+AppendDefaultDirName=no
+UsePreviousAppDir=no
+DirExistsWarning=no
+DisableWelcomePage=yes
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+UninstallFilesDir={app}\{#DataDir}
+UninstallDisplayIcon={app}\{#GameSub}\{#ExeName}
+; tests (/TestMode=1) leave no entry in the list of programs
+CreateUninstallRegKey=not TestMode
+UninstallDisplayName=NMTEG Zero Hour 64
+OutputDir=out
+OutputBaseFilename={#OutName}
+Compression=lzma2/max
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=2
+WizardStyle=modern
+MinVersion=10.0
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
+; the game (original and 64-bit) holds this mutex while it runs: setup and uninstall ask to close it
+AppMutex={#GameMutex}
+CloseApplications=no
+
+[Languages]
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "INFO_RU.txt"
+Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "INFO_EN.txt"
+
+[CustomMessages]
+ru.Comments=Неофициальная 64-битная версия Zero Hour. Не связана с Electronic Arts.
+en.Comments=Unofficial 64-bit version of Zero Hour. Not affiliated with Electronic Arts.
+ru.Shortcut=Zero Hour 64 (NMTEG)
+en.Shortcut=Zero Hour 64 (NMTEG)
+ru.RunGame=Запустить игру
+en.RunGame=Start the game
+ru.NotFound=Игра Zero Hour не найдена на этом компьютере. Нужна купленная и установленная игра (например, в Steam).%n%nДа - открыть страницу игры в Steam%nНет - указать папку с игрой вручную
+en.NotFound=Zero Hour was not found on this computer. A bought and installed copy is needed (for example on Steam).%n%nYes - open the game page on Steam%nNo - choose the game folder by hand
+ru.Searching=Ищу игру Zero Hour на всех дисках...%nЭто займёт не больше минуты.
+en.Searching=Looking for Zero Hour on all drives...%nThis takes at most a minute.
+ru.PickTitle=Выбор игры
+en.PickTitle=Choose the game
+ru.PickSub=Найдено несколько копий Zero Hour
+en.PickSub=Several copies of Zero Hour were found
+ru.PickText=Выберите, в какую из них установить.
+en.PickText=Choose where to install.
+ru.Other=Другая папка...
+en.Other=Another folder...
+ru.NoGameHere=В этой папке нет игры Zero Hour. Выберите папку, где лежат файлы INIZH.big и WindowZH.big.
+en.NoGameHere=This folder does not hold Zero Hour. Choose the folder with INIZH.big and WindowZH.big.
+ru.Protected=Папка игры защищена от записи. Windows спросит разрешение администратора, нажмите «Да».
+en.Protected=The game folder is write-protected. Windows will ask for administrator permission, press "Yes".
+ru.NoGameAt=В папке нет игры Zero Hour: %1
+en.NoGameAt=This folder does not hold Zero Hour: %1
+ru.NoWrite=Нет прав на запись в папку игры. Запустите установщик от имени администратора.
+en.NoWrite=No permission to write into the game folder. Run the setup as administrator.
+ru.BackupFail=Не удалось сохранить копию файла %1. Установка остановлена, игра не изменена.
+en.BackupFail=Could not save a copy of %1. Setup stopped, the game was not changed.
+ru.CopyFail=Установка не завершилась. Все заменённые файлы возвращены, игра в прежнем состоянии.
+en.CopyFail=Setup did not finish. All replaced files were put back, the game is as it was before.
+ru.UndoFail=Установка не завершилась, и файл %1 вернуть не удалось. Его копия лежит в %2.
+en.UndoFail=Setup did not finish, and the file %1 could not be put back. Its copy is in %2.
+ru.SteamOnce=Один раз запустите игру через Steam (кнопка «Играть»), чтобы Steam закончил её настройку. Потом запускайте ярлыком «Zero Hour 64 (NMTEG)».
+en.SteamOnce=Start the game once through Steam (the "Play" button) so that Steam finishes its set-up. Then use the "Zero Hour 64 (NMTEG)" shortcut.
+ru.NeedGenerals=Для Zero Hour нужна ещё и обычная игра Generals, а записи о её установке в Windows нет. Если игра не запустится, переустановите Generals и Zero Hour.
+en.NeedGenerals=Zero Hour also needs the base game Generals, and Windows has no record of it. If the game does not start, reinstall Generals and Zero Hour.
+ru.OldTitle=Старая версия
+en.OldTitle=Old version
+ru.OldSub=Найден старый 32-битный NMTEG Patch
+en.OldSub=The old 32-bit NMTEG Patch was found
+ru.OldText=Новая 64-битная версия его заменяет. Старый патч будет удалён его собственным деинсталлятором до установки, файлы игры он не трогает.
+en.OldText=The new 64-bit version replaces it. The old patch is removed with its own uninstaller before the setup copies files; it does not touch the game files.
+ru.OldRemove=Удалить старый NMTEG Patch (рекомендуется)
+en.OldRemove=Remove the old NMTEG Patch (recommended)
+ru.OldFail=Старый NMTEG Patch удалить не удалось. Его можно удалить потом в Параметрах Windows - Приложения.
+en.OldFail=The old NMTEG Patch could not be removed. You can remove it later in Windows Settings - Apps.
+ru.TestAdmin=Тестовый режим: нужны права администратора, тест остановлен.
+en.TestAdmin=Test mode: administrator rights would be needed, test stopped.
+ru.RestoreFail=Не удалось вернуть исходный файл %1. Его копия лежит в %2.
+en.RestoreFail=Could not put back the original file %1. Its copy is in %2.
+
+[Files]
+; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
+Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags: ignoreversion
+; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
+Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#CrtDir}\vcruntime140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#CrtDir}\vcruntime140_1.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+; light HD textures
+Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "!ZH_HD_Textures.big"; Flags: ignoreversion overwritereadonly uninsremovereadonly
+; crash reporter (the ini holds the report address; nothing is sent without the player's press)
+Source: "{#ReporterDir}\NMTEGReport.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#ReporterDir}\NMTEGReport.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "README_RU.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
+Source: "README_EN.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
+Source: "LICENSE.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
+Source: "THIRD_PARTY.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
+#ifdef RussianDir
+; Siberian Studio localisation, as in the old script: an existing one is neither replaced nor removed.
+; Missing() is checked when the file is copied, i.e. after an old patch was removed in PrepareToInstall.
+Source: "{#RussianDir}\00RussianZH.big"; DestDir: "{app}"; Check: Missing('00RussianZH.big')
+Source: "{#RussianBik}"; DestName: "Russian_VS_small.bik"; DestDir: "{app}\Data\Movies"; Check: Missing('Data\Movies\Russian_VS_small.bik')
+#endif
+
+[Icons]
+; in /TestMode the shortcuts go to /TestDesktop and /TestPrograms, never to the user's desktop or Start menu
+Name: "{code:DesktopDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#ExeName}"
+Name: "{code:ProgramsDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#ExeName}"
+
+[Run]
+Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; Description: "{cm:RunGame}"; Flags: postinstall nowait skipifsilent unchecked; Check: not TestMode
+
+[Code]
+const
+  GameFolder = 'Command & Conquer Generals - Zero Hour';
+  GameRegKey = 'SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour';
+  BaseRegKey = 'SOFTWARE\Electronic Arts\EA Games\Generals';
+  SteamUrl = 'https://store.steampowered.com/app/2732960';
+  DRIVE_FIXED = 3;
+  SearchDepth = 6;
+  SearchTimeLimit = 60000;
+  { every file Keep() may save; uninstall walks this list }
+  KeptFiles = '{#GameSub}\{#ExeName}|{#GameSub}\msvcp140.dll|{#GameSub}\msvcp140_atomic_wait.dll|{#GameSub}\vcruntime140.dll|{#GameSub}\vcruntime140_1.dll|!ZH_HD_Textures.big|{#GameSub}\NMTEGReport.exe|{#GameSub}\NMTEGReport.ini';
+
+var
+  FoundDir: String;
+  Games: TStringList;
+  GamePage: TInputOptionWizardPage;
+  OldPage: TInputOptionWizardPage;
+  OldUninstaller: String;
+  Restarting: Boolean;
+  { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
+  MovedNames, MovedTo, MarksMade: TStringList;
+  CopyStarted, CopyDone: Boolean;
+
+{ Test switches (for TESTPLAN.md; harmless in normal use):
+  /TestMode=1          test run: registry only from HKCU\Software\NMTEGTest\<usual path>, Steam only from /SteamRoot,
+                       drive search only below /ScanRoot, no usual launcher folders, no entry in the list of programs,
+                       shortcuts only to /TestDesktop and /TestPrograms, Options.ini only to /TestDocs, never runas
+  /FindOnly=<file>     only search for the game, write the found folders to <file>, end without a window
+  /SteamRoot=<dir>     use this folder as the Steam folder
+  /ScanRoot=<dir>      drive search starts here instead of all fixed drives
+  /NoDriveScan=1       no drive search }
+function TestMode: Boolean;
+begin
+  Result := ExpandConstant('{param:TestMode|0}') = '1';
+end;
+
+function RegTest: Boolean;
+begin
+  Result := TestMode or (ExpandConstant('{param:RegTest|0}') = '1');
+end;
+
+function TestPlace(const Param: String; const Normal: String): String;
+begin
+  if TestMode then
+  begin
+    Result := ExpandConstant('{param:' + Param + '|}');
+    if Result = '' then
+      Result := ExpandConstant('{tmp}\nmteg_test_' + Param);   { removed with the setup's temp folder }
+  end
+  else
+    Result := ExpandConstant(Normal);
+end;
+
+function DesktopDir(Param: String): String;
+begin
+  Result := TestPlace('TestDesktop', '{userdesktop}');
+end;
+
+function ProgramsDir(Param: String): String;
+begin
+  Result := TestPlace('TestPrograms', '{userprograms}');
+end;
+
+function RK(const Key: String): String;
+begin
+  if RegTest then
+    Result := 'Software\NMTEGTest\' + Key
+  else
+    Result := Key;
+end;
+
+function GetSystemMetrics(Index: Integer): Integer;
+external 'GetSystemMetrics@user32.dll stdcall';
+
+function GetDriveType(Root: String): Cardinal;
+external 'GetDriveTypeW@kernel32.dll stdcall';
+
+function GetTickCount: DWORD;
+external 'GetTickCount@kernel32.dll stdcall';
+
+{ Zero Hour itself: its data archives. WindowZH.big is in every edition (Steam, EA App, Origin, First Decade, disc). }
+function IsGameDir(const Dir: String): Boolean;
+begin
+  Result := (Dir <> '') and FileExists(AddBackslash(Dir) + 'INIZH.big') and
+    (FileExists(AddBackslash(Dir) + 'WindowZH.big') or FileExists(AddBackslash(Dir) + 'BINKW32.DLL'));
+end;
+
+procedure AddGame(Dir: String);
+var
+  I: Integer;
+begin
+  StringChangeEx(Dir, '/', '\', True);
+  Dir := RemoveBackslashUnlessRoot(RemoveQuotes(Trim(Dir)));
+  if not IsGameDir(Dir) then
+    exit;
+  for I := 0 to Games.Count - 1 do
+    if CompareText(Games[I], Dir) = 0 then
+      exit;
+  Games.Add(Dir);
+end;
+
+{ Launchers register either the game folder itself, a folder above it, or a file inside it. }
+procedure AddGameNear(Dir: String);
+var
+  Find: TFindRec;
+begin
+  StringChangeEx(Dir, '/', '\', True);
+  Dir := RemoveBackslashUnlessRoot(RemoveQuotes(Trim(Dir)));
+  if Length(Dir) < 4 then
+    exit;
+  if FileExists(Dir) then
+    Dir := ExtractFileDir(Dir);
+  AddGame(Dir);
+  if FindFirst(AddBackslash(Dir) + '*', Find) then
+  try
+    repeat
+      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Find.Name <> '.') and (Find.Name <> '..') then
+        AddGame(AddBackslash(Dir) + Find.Name);
+    until not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+{ Library path from a libraryfolders.vdf line. New format:  "path"  "D:\\SteamLibrary"
+  Old format (before 2021):  "1"  "D:\\SteamLibrary" }
+function VdfPath(Line: String): String;
+var
+  Tok: array of String;
+  P, N: Integer;
+begin
+  Result := '';
+  SetArrayLength(Tok, 0);
+  N := 0;
+  while N < 2 do
+  begin
+    P := Pos('"', Line);
+    if P = 0 then
+      break;
+    Delete(Line, 1, P);
+    P := Pos('"', Line);
+    if P = 0 then
+      break;
+    SetArrayLength(Tok, N + 1);
+    Tok[N] := Copy(Line, 1, P - 1);
+    Delete(Line, 1, P);
+    N := N + 1;
+  end;
+  if N < 2 then
+    exit;
+  if (Lowercase(Tok[0]) = 'path') or ((StrToIntDef(Tok[0], -1) >= 0) and (Pos(':', Tok[1]) > 0)) then
+  begin
+    Result := Tok[1];
+    StringChangeEx(Result, '\\', '\', True);
+  end;
+end;
+
+procedure AddSteamLibraries(const VdfFile: String);
+var
+  Lines: TArrayOfString;
+  Dir: String;
+  I: Integer;
+begin
+  if LoadStringsFromFile(VdfFile, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+    begin
+      Dir := VdfPath(Lines[I]);
+      if Dir <> '' then
+        AddGame(AddBackslash(Dir) + 'steamapps\common\' + GameFolder);
+    end;
+end;
+
+{ Steam: the main folder and every library from libraryfolders.vdf (new and old place of the file). }
+procedure FindInSteam;
+var
+  Steam: String;
+begin
+  Steam := ExpandConstant('{param:SteamRoot|}');
+  if (Steam = '') and RegTest then
+    RegQueryStringValue(HKCU, RK('Software\Valve\Steam'), 'SteamPath', Steam)
+  else if Steam = '' then
+    if not RegQueryStringValue(HKCU, 'Software\Valve\Steam', 'SteamPath', Steam) then
+      if not RegQueryStringValue(HKLM32, 'SOFTWARE\Valve\Steam', 'InstallPath', Steam) then
+        if IsWin64 then
+          RegQueryStringValue(HKLM64, 'SOFTWARE\Valve\Steam', 'InstallPath', Steam);
+  if Steam = '' then
+    exit;
+  StringChangeEx(Steam, '/', '\', True);
+  Steam := AddBackslash(Steam);
+  AddGame(Steam + 'steamapps\common\' + GameFolder);
+  AddSteamLibraries(Steam + 'steamapps\libraryfolders.vdf');
+  AddSteamLibraries(Steam + 'config\libraryfolders.vdf');
+end;
+
+{ Every string value of the key may be a folder: the value names differ between the disc, EA App, Origin and collection editions. }
+procedure FindInKey(Root: Integer; const Key: String);
+var
+  Names: TArrayOfString;
+  Value: String;
+  I: Integer;
+begin
+  if RegGetValueNames(Root, Key, Names) then
+    for I := 0 to GetArrayLength(Names) - 1 do
+      if RegQueryStringValue(Root, Key, Names[I], Value) and (Pos(':\', Value) > 0) then
+      begin
+        Value := RemoveQuotes(Trim(Value));
+        if DirExists(Value) or FileExists(Value) then
+          AddGameNear(Value);
+      end;
+end;
+
+function IsGameName(const Name: String): Boolean;
+var
+  S: String;
+begin
+  S := Lowercase(Name);
+  Result := (Pos('zero hour', S) > 0) or (Pos('zerohour', S) > 0) or (Pos('generals', S) > 0) or
+    (Pos('command and conquer', S) > 0) or (Pos('command & conquer', S) > 0) or (Pos('first decade', S) > 0) or
+    (Pos('ultimate collection', S) > 0);
+end;
+
+procedure FindInSubkeys(Root: Integer; const Key: String; All: Boolean);
+var
+  Names: TArrayOfString;
+  I: Integer;
+begin
+  if RegGetSubkeyNames(Root, Key, Names) then
+    for I := 0 to GetArrayLength(Names) - 1 do
+      if All or IsGameName(Names[I]) then
+        FindInKey(Root, Key + '\' + Names[I]);
+end;
+
+procedure FindInUninstall(Root: Integer);
+var
+  Names: TArrayOfString;
+  Key, Name, Dir: String;
+  I: Integer;
+begin
+  Key := RK('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall');
+  if RegGetSubkeyNames(Root, Key, Names) then
+    for I := 0 to GetArrayLength(Names) - 1 do
+      if RegQueryStringValue(Root, Key + '\' + Names[I], 'DisplayName', Name) and IsGameName(Name) then
+      begin
+        if RegQueryStringValue(Root, Key + '\' + Names[I], 'InstallLocation', Dir) then
+          AddGameNear(Dir);
+        if RegQueryStringValue(Root, Key + '\' + Names[I], 'DisplayIcon', Dir) then
+        begin
+          if Pos(',', Dir) > 0 then
+            Dir := Copy(Dir, 1, Pos(',', Dir) - 1);
+          AddGameNear(Dir);
+        end;
+      end;
+end;
+
+{ EA App / Origin / retail / The First Decade write their keys under these roots (32-bit view mostly). }
+procedure FindInRegistry;
+var
+  Roots: array of Integer;
+  I: Integer;
+begin
+  SetArrayLength(Roots, 2);
+  Roots[0] := HKLM32;
+  Roots[1] := HKCU;
+  if IsWin64 then
+  begin
+    SetArrayLength(Roots, 3);
+    Roots[2] := HKLM64;
+  end;
+  if RegTest then
+  begin
+    SetArrayLength(Roots, 1);
+    Roots[0] := HKCU;
+  end;
+  for I := 0 to GetArrayLength(Roots) - 1 do
+  begin
+    FindInSubkeys(Roots[I], RK('SOFTWARE\Electronic Arts\EA Games'), False);
+    FindInSubkeys(Roots[I], RK('SOFTWARE\Electronic Arts'), False);
+    FindInSubkeys(Roots[I], RK('SOFTWARE\EA Games'), False);
+    FindInSubkeys(Roots[I], RK('SOFTWARE\Origin Games'), True);   { subkeys are offer ids, not names }
+    FindInUninstall(Roots[I]);
+  end;
+  if RegTest then
+    exit;
+  { usual folders of EA App and Origin }
+  AddGameNear(ExpandConstant('{commonpf64}\EA Games'));
+  AddGameNear(ExpandConstant('{commonpf32}\EA Games'));
+  AddGameNear(ExpandConstant('{commonpf32}\Origin Games'));
+  AddGameNear(ExpandConstant('{commonpf32}\EA Games\Command & Conquer The First Decade'));
+end;
+
+{ Folders that are large and never hold games. }
+function IsSkippedDir(const Name: String; Depth: Integer): Boolean;
+var
+  S: String;
+begin
+  S := Lowercase(Name);
+  Result := (S = '.') or (S = '..') or (S = '$recycle.bin') or (S = 'system volume information') or
+    (Copy(S, 1, 1) = '.') or (S = 'node_modules') or (S = 'appdata') or (S = 'winsxs') or (S = 'windowsapps') or
+    (S = 'windows kits') or (S = 'microsoft visual studio') or (S = 'microsoft sdks') or (S = 'dotnet') or (S = '__pycache__') or
+    (S = 'site-packages') or
+    ((Depth = 0) and ((S = 'windows') or (S = 'windows.old') or (S = 'programdata') or (S = 'recovery')));
+end;
+
+{ Looks through all local drives level by level, so that usual places come first. }
+procedure FindOnDrives;
+var
+  Form: TSetupForm;
+  Text: TNewStaticText;
+  Level, Next: TStringList;
+  Find: TFindRec;
+  Drive, Dir: String;
+  I, Depth: Integer;
+  Start: DWORD;
+begin
+  Level := TStringList.Create;
+  Next := TStringList.Create;
+  Form := nil;
+  try
+    if ExpandConstant('{param:ScanRoot|}') <> '' then
+      Level.Add(ExpandConstant('{param:ScanRoot|}'))
+    else if not TestMode then
+      for I := 0 to 25 do
+      begin
+        Drive := Chr(Ord('A') + I) + ':\';
+        if GetDriveType(Drive) = DRIVE_FIXED then
+          Level.Add(Drive);
+      end;
+    if not WizardSilent then
+    begin
+      Form := CreateCustomForm(ScaleX(380), ScaleY(70), False, False);
+      Form.Caption := 'NMTEG Zero Hour 64';
+      Form.Position := poScreenCenter;
+      Text := TNewStaticText.Create(Form);
+      Text.Parent := Form;
+      Text.Left := ScaleX(16);
+      Text.Top := ScaleY(16);
+      Text.Caption := CustomMessage('Searching');
+      Form.Show;
+      Form.Update;
+    end;
+    Start := GetTickCount;
+    for Depth := 0 to SearchDepth do
+    begin
+      Next.Clear;
+      for I := 0 to Level.Count - 1 do
+      begin
+        if GetTickCount - Start > SearchTimeLimit then
+        begin
+          Log('Drive search stopped by the time limit at depth ' + IntToStr(Depth));
+          exit;
+        end;
+        Dir := AddBackslash(Level[I]);
+        if FileExists(Dir + 'INIZH.big') then
+          AddGame(Dir);
+        if (Depth < SearchDepth) and FindFirst(Dir + '*', Find) then
+        try
+          repeat
+            if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Find.Attributes and FILE_ATTRIBUTE_REPARSE_POINT = 0) and
+              not IsSkippedDir(Find.Name, Depth) then
+              Next.Add(Dir + Find.Name);
+          until not FindNext(Find);
+        finally
+          FindClose(Find);
+        end;
+      end;
+      if Games.Count > 0 then
+        break;
+      Level.Assign(Next);
+    end;
+    Log('Drive search finished in ' + IntToStr(GetTickCount - Start) + ' ms');
+  finally
+    if Form <> nil then
+      Form.Free;
+    Level.Free;
+    Next.Free;
+  end;
+end;
+
+{ /GameDir= wins; /ScanOnly=1 skips Steam and registry (tests with made-up folders); /NoDriveScan=1 skips the drive scan. }
+procedure FindGames;
+var
+  I: Integer;
+begin
+  Games := TStringList.Create;
+  AddGame(ExpandConstant('{param:GameDir|}'));
+  if Games.Count = 0 then
+  begin
+    if not TestMode then
+      AddGame(ExpandConstant('{src}'));
+    if ExpandConstant('{param:ScanOnly|0}') <> '1' then
+    begin
+      FindInSteam;
+      FindInRegistry;
+    end;
+    if (Games.Count = 0) and (ExpandConstant('{param:NoDriveScan|0}') <> '1') then
+      FindOnDrives;
+  end;
+  for I := 0 to Games.Count - 1 do
+    Log('Game found: ' + Games[I]);
+  if Games.Count > 0 then
+    FoundDir := Games[0];
+end;
+
+function GetGameDir(Param: String): String;
+begin
+  Result := FoundDir;
+  if (Result = '') and TestMode then
+  begin
+    Result := ExpandConstant('{param:GameDir|}');
+    if Result = '' then
+      Result := ExpandConstant('{tmp}\nmteg_test_nogame');
+  end
+  else if Result = '' then
+    Result := ExpandConstant('{sd}\');
+end;
+
+function InitializeSetup: Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  FindGames;
+  if ExpandConstant('{param:FindOnly|}') <> '' then
+  begin
+    SaveStringToFile(ExpandConstant('{param:FindOnly|}'), Games.Text, False);
+    Result := False;
+    exit;
+  end;
+  if (FoundDir = '') and not WizardSilent then
+    case MsgBox(CustomMessage('NotFound'), mbConfirmation, MB_YESNOCANCEL) of
+      IDYES:
+        begin
+          ShellExec('open', SteamUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+          Result := False;
+        end;
+      IDCANCEL:
+        Result := False;
+    end;
+end;
+
+{ Old 32-bit NMTEG Patch: its Inno uninstall entry (HKCU for a normal install, HKLM after an administrator install). }
+function FindOldPatch: String;
+var
+  Key, S: String;
+  Roots: array of Integer;
+  I: Integer;
+begin
+  Result := '';
+  Key := RK('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#OldAppKey}');
+  SetArrayLength(Roots, 3);
+  Roots[0] := HKCU;
+  Roots[1] := HKLM32;
+  Roots[2] := HKLM64;
+  if RegTest then
+    SetArrayLength(Roots, 1);
+  for I := 0 to GetArrayLength(Roots) - 1 do
+    if RegQueryStringValue(Roots[I], Key, 'UninstallString', S) then
+    begin
+      S := RemoveQuotes(Trim(S));
+      if FileExists(S) then
+      begin
+        Result := S;
+        exit;
+      end;
+    end;
+end;
+
+{ Runs the old uninstaller silently and waits until it is gone (the Inno uninstaller hands over to a copy in TEMP). }
+function RemoveOldPatch: Boolean;
+var
+  Code: Integer;
+  Start: DWORD;
+begin
+  Result := False;
+  if not Exec(OldUninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    exit;
+  Start := GetTickCount;
+  while FileExists(OldUninstaller) and (GetTickCount - Start < 60000) do
+    Sleep(250);
+  Result := not FileExists(OldUninstaller);
+  Log('Old NMTEG Patch removal: ' + IntToStr(Code) + ', gone: ' + IntToStr(Ord(Result)));
+end;
+
+procedure InitializeWizard;
+var
+  I: Integer;
+begin
+  OldUninstaller := FindOldPatch;
+  if OldUninstaller <> '' then
+  begin
+    OldPage := CreateInputOptionPage(wpWelcome, CustomMessage('OldTitle'), CustomMessage('OldSub'), CustomMessage('OldText'), False, False);
+    OldPage.Add(CustomMessage('OldRemove'));
+    OldPage.Values[0] := ExpandConstant('{param:KeepOld|0}') <> '1';
+  end;
+  if Games.Count < 2 then
+    exit;
+  GamePage := CreateInputOptionPage(wpWelcome, CustomMessage('PickTitle'), CustomMessage('PickSub'), CustomMessage('PickText'), True, True);
+  for I := 0 to Games.Count - 1 do
+    GamePage.Add(Games[I]);
+  GamePage.Add(CustomMessage('Other'));
+  GamePage.SelectedValueIndex := 0;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = wpSelectDir) and (FoundDir <> '');
+  if Result and (GamePage <> nil) then
+    Result := GamePage.SelectedValueIndex < Games.Count;
+end;
+
+function CanWrite(const Dir: String): Boolean;
+var
+  Test: String;
+begin
+  Test := AddBackslash(Dir) + 'nmteg_write_test.tmp';
+  Result := SaveStringToFile(Test, 'x', False);
+  if Result then
+    DeleteFile(Test);
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if Restarting then
+    Confirm := False;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  if WizardSilent then
+    exit;
+  if (GamePage <> nil) and (CurPageID = GamePage.ID) and (GamePage.SelectedValueIndex < Games.Count) then
+    WizardForm.DirEdit.Text := Games[GamePage.SelectedValueIndex];
+  if (CurPageID = wpSelectDir) and not IsGameDir(WizardDirValue) then
+  begin
+    MsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
+    Result := False;
+  end;
+  { Steam lets every user write to its games, other launchers usually do not. }
+  if (CurPageID = wpReady) and not IsAdmin and IsGameDir(WizardDirValue) and not CanWrite(WizardDirValue) then
+  begin
+    Result := False;
+    if TestMode then
+    begin
+      MsgBox(CustomMessage('TestAdmin'), mbError, MB_OK);
+      exit;
+    end;
+    if MsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
+      exit;
+    if ShellExec('runas', ExpandConstant('{srcexe}'), '/GameDir="' + WizardDirValue + '" /LANG=' + ActiveLanguage, '', SW_SHOWNORMAL, ewNoWait, Code) then
+    begin
+      Restarting := True;
+      WizardForm.Close;
+    end;
+  end;
+end;
+
+{ ---- backup of replaced files ---- }
+function GameRoot: String;
+begin
+  Result := ExpandConstant('{app}\');
+end;
+
+function BackupDir: String;
+begin
+  Result := GameRoot + '{#DataDir}\backup\';
+end;
+
+function SplitNames(const List: String): TStringList;
+var
+  Rest: String;
+begin
+  Result := TStringList.Create;
+  Rest := List + '|';
+  while Pos('|', Rest) > 0 do
+  begin
+    if Pos('|', Rest) > 1 then
+      Result.Add(Copy(Rest, 1, Pos('|', Rest) - 1));
+    Delete(Rest, 1, Pos('|', Rest));
+  end;
+end;
+
+{ Puts back everything SaveAll moved in this run (last first) and removes what this run created. }
+procedure UndoAll;
+var
+  I: Integer;
+  Target: String;
+begin
+  if MovedNames = nil then
+    exit;
+  for I := MovedNames.Count - 1 downto 0 do
+  begin
+    Target := GameRoot + MovedNames[I];
+    if FileExists(Target) then
+      DeleteFile(Target);
+    if MovedTo[I] <> '' then
+    begin
+      if RenameFile(MovedTo[I], Target) then
+        Log('Put back ' + MovedNames[I])
+      else
+        SuppressibleMsgBox(FmtMessage(CustomMessage('UndoFail'), [Target, MovedTo[I]]), mbError, MB_OK, IDOK);
+    end;
+  end;
+  for I := 0 to MarksMade.Count - 1 do
+    DeleteFile(MarksMade[I]);
+  MovedNames.Clear;
+  MovedTo.Clear;
+  MarksMade.Clear;
+  DelTree(BackupDir + 'run', True, True, True);
+  { only empty folders go }
+  RemoveDir(BackupDir + '{#GameSub}');
+  RemoveDir(BackupDir);
+  RemoveDir(GameRoot + '{#GameSub}');
+end;
+
+{ Before the first file is copied: move every file this setup replaces out of the way and check it. The first install
+  moves into backup\ (the original, used by uninstall; "<name>.none" = there was no file); a reinstall or update keeps that
+  first copy, so our own file is never taken for the original, and moves the current file into backup\run\ (only for the undo).
+  Returns '' or the name that failed; on a failure everything is already put back. }
+function SaveAll: String;
+var
+  Names: TStringList;
+  I: Integer;
+  Name, Target, Saved: String;
+  Before, After: Int64;
+  Ok: Boolean;
+begin
+  Result := '';
+  if MovedNames = nil then
+  begin
+    MovedNames := TStringList.Create;
+    MovedTo := TStringList.Create;
+    MarksMade := TStringList.Create;
+  end;
+  Names := SplitNames(KeptFiles);
+  try
+    for I := 0 to Names.Count - 1 do
+    begin
+      Name := Names[I];
+      Target := GameRoot + Name;
+      if FileExists(BackupDir + Name) or FileExists(BackupDir + Name + '.none') then
+        Saved := BackupDir + 'run\' + Name
+      else
+        Saved := BackupDir + Name;
+      Ok := not DirExists(Target);
+      if Ok and FileExists(Target) then
+      begin
+        Ok := FileSize64(Target, Before);
+        if Ok then
+          Ok := ForceDirectories(ExtractFileDir(Saved));
+        if Ok and FileExists(Saved) then
+          Ok := DeleteFile(Saved);
+        if Ok then
+          Ok := RenameFile(Target, Saved);
+        if Ok then
+        begin
+          MovedNames.Add(Name);
+          MovedTo.Add(Saved);
+          Ok := not FileExists(Target);
+          if Ok then
+            Ok := FileSize64(Saved, After);
+          if Ok then
+            Ok := After = Before;
+        end;
+        if Ok then
+          Log('Saved ' + Name + ' -> ' + Saved);
+      end
+      else if Ok then
+      begin
+        MovedNames.Add(Name);
+        MovedTo.Add('');
+        if Saved = BackupDir + Name then
+        begin
+          Ok := ForceDirectories(ExtractFileDir(Saved));
+          if Ok then
+            Ok := SaveStringToFile(Saved + '.none', '', False);
+          if Ok then
+            Ok := FileExists(Saved + '.none');
+          if Ok then
+            MarksMade.Add(Saved + '.none');
+        end;
+      end;
+      if not Ok then
+      begin
+        Result := Name;
+        break;
+      end;
+    end;
+  finally
+    Names.Free;
+  end;
+  if Result <> '' then
+  begin
+    Log('Saving ' + Result + ' failed: putting everything back, nothing is copied');
+    UndoAll;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Failed: String;
+begin
+  Result := '';
+  if not IsGameDir(WizardDirValue) then
+  begin
+    Result := FmtMessage(CustomMessage('NoGameAt'), [WizardDirValue]);
+    exit;
+  end;
+  if not CanWrite(WizardDirValue) then
+  begin
+    if TestMode then
+      Result := CustomMessage('TestAdmin')
+    else
+      Result := CustomMessage('NoWrite');
+    exit;
+  end;
+  { old patch first, so that its files are gone before Missing() and SaveAll look at the folder }
+  if (OldPage <> nil) and OldPage.Values[0] then
+    if not RemoveOldPatch then
+      SuppressibleMsgBox(CustomMessage('OldFail'), mbInformation, MB_OK, IDOK);
+  Failed := SaveAll;
+  if Failed <> '' then
+    Result := FmtMessage(CustomMessage('BackupFail'), [Failed]);
+end;
+
+function Missing(const Name: String): Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\') + Name);
+end;
+
+{ The game picks low graphics on modern hardware by itself, so new players get proper defaults. An existing Options.ini stays as it is. }
+procedure WriteDefaultOptions;
+var
+  Leaf, Dir: String;
+begin
+  if not RegQueryStringValue(HKLM32, GameRegKey, 'UserDataLeafName', Leaf) or (Leaf = '') then
+    Leaf := 'Command and Conquer Generals Zero Hour Data';
+  Dir := AddBackslash(TestPlace('TestDocs', '{userdocs}')) + Leaf;
+  { same three keys, ASCII with CRLF, as the game writes; Resolution = current size of the primary monitor (setup is DPI aware) }
+  if FileExists(Dir + '\Options.ini') or not ForceDirectories(Dir) then
+    exit;
+  SaveStringToFile(Dir + '\Options.ini',
+    'IdealStaticGameLOD = High' + #13#10 +
+    'Resolution = ' + IntToStr(GetSystemMetrics(0)) + ' ' + IntToStr(GetSystemMetrics(1)) + #13#10 +
+    'StaticGameLOD = High' + #13#10, False);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Names: TStringList;
+  I: Integer;
+begin
+  if CurStep = ssInstall then
+    CopyStarted := True;
+  if CurStep = ssPostInstall then
+  begin
+    { all files are copied: the moved originals stay in backup\, the undo copies of a reinstall go }
+    CopyDone := True;
+    Names := SplitNames(KeptFiles);
+    try
+      for I := 0 to Names.Count - 1 do
+        if not FileExists(GameRoot + Names[I]) then
+          Log('Warning: missing after copy: ' + Names[I]);
+    finally
+      Names.Free;
+    end;
+    DelTree(BackupDir + 'run', True, True, True);
+    WriteDefaultOptions;
+    if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
+    begin
+      if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then
+        SuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
+    end
+    else if not TestMode and not DirExists(ExpandConstant('{app}\ZH_Generals')) and not RegValueExists(HKLM32, BaseRegKey, 'InstallPath') and
+      not RegValueExists(HKCU, BaseRegKey, 'InstallPath') then
+      SuppressibleMsgBox(CustomMessage('NeedGenerals'), mbInformation, MB_OK, IDOK);
+  end;
+end;
+
+{ Copying failed or was cancelled after SaveAll: Inno has rolled back its own files; now the moved files go back. }
+procedure DeinitializeSetup;
+begin
+  if (MovedNames <> nil) and (MovedNames.Count > 0) and not CopyDone then
+  begin
+    Log('Setup did not finish (copy started: ' + IntToStr(Ord(CopyStarted)) + '): putting the moved files back');
+    UndoAll;
+    SuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
+  end;
+end;
+
+{ Uninstall: Inno has removed our files; now the saved originals go back, then the backup folder is removed. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Names: TStringList;
+  I: Integer;
+  Target, Saved, Rest: String;
+  AllBack: Boolean;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    exit;
+  Names := TStringList.Create;
+  AllBack := True;
+  try
+    Rest := KeptFiles + '|';
+    while Pos('|', Rest) > 0 do
+    begin
+      Names.Add(Copy(Rest, 1, Pos('|', Rest) - 1));
+      Delete(Rest, 1, Pos('|', Rest));
+    end;
+    for I := 0 to Names.Count - 1 do
+    begin
+      Target := ExpandConstant('{app}\') + Names[I];
+      Saved := BackupDir + Names[I];
+      if FileExists(Saved) then
+      begin
+        if FileExists(Target) then
+          DeleteFile(Target);
+        if RenameFile(Saved, Target) or FileCopy(Saved, Target, False) then
+        begin
+          DeleteFile(Saved);
+          Log('Restored original ' + Names[I]);
+        end
+        else
+        begin
+          AllBack := False;
+          SuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFail'), [Target, Saved]), mbError, MB_OK, IDOK);
+        end;
+      end;
+      DeleteFile(Saved + '.none');
+    end;
+  finally
+    Names.Free;
+  end;
+  if AllBack then
+  begin
+    DelTree(ExpandConstant('{app}\{#DataDir}\backup'), True, True, True);
+    RemoveDir(ExpandConstant('{app}\{#DataDir}'));
+  end;
+end;

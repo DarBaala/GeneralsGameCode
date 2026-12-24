@@ -23,4 +23,6 @@ Modified from:
 
 ## License
 
-GNU GPL v3 with the additional terms of Electronic Arts, see [LICENSE.md](LICENSE.md). There is no warranty.
+GNU GPL v3 with the additional terms of Electronic Arts, see [LICENSE.md](LICENSE.md). There is no warranty. Libraries, localisation and pictures used by the setup are listed with their licenses in [THIRD_PARTY.txt](NMTEG/installer/THIRD_PARTY.txt).
+
+The source of the setup and of the crash reporter is in [NMTEG](NMTEG/README.md).

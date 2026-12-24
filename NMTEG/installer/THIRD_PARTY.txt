@@ -1,0 +1,239 @@
+﻿NMTEG Zero Hour 64 - что используется / what is used
+https://t.me/nmteg
+
+Это неофициальная изменённая версия. Она не связана с Electronic Arts и не
+одобрена ею. Command & Conquer, Generals и Zero Hour - товарные знаки
+Electronic Arts. Права на перечисленное ниже принадлежат его авторам.
+This is an unofficial modified version, not affiliated with or endorsed by
+Electronic Arts. Command & Conquer, Generals and Zero Hour are trademarks of
+Electronic Arts. Everything listed below belongs to its authors.
+
+1. КОД ИГРЫ / GAME CODE
+   Лицензия GNU GPL v3 с дополнительными условиями Electronic Arts, см.
+   LICENSE.txt. / GNU GPL v3 with additional terms from Electronic Arts, see
+   LICENSE.txt.
+   - Electronic Arts: исходный код / original source code, (c) 2025
+     Electronic Arts Inc.
+     https://github.com/electronicarts/CnC_Generals_Zero_Hour
+   - GeneralsGameCode: The Super Hackers и участники / and contributors
+     https://github.com/TheSuperHackers/GeneralsGameCode
+   - GeneralsCollectionX64: 64-битная сборка, Direct3D 12 / 64-bit build,
+     Direct3D 12
+     https://github.com/Muhammadbori/GeneralsCollectionX64
+   - NMTEG: изменения, установщик и отчёт о вылетах (декабрь 2026), на тех же
+     условиях / changes, installer and crash reporter (December 2026), under
+     the same terms
+     https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+
+2. БИБЛИОТЕКИ ВНУТРИ ИГРЫ / LIBRARIES INSIDE THE GAME
+   Полные тексты лицензий ниже. / Full licence texts below.
+   - GameSpy SDK, (c) 2011 IGN Entertainment: BSD 3-Clause
+   - GameMath (FreeBSD msun, FDLIBM): BSD 2-Clause, Sun Microsystems
+   - LZH-Light 1.0, (c) 1998 Sergey Ignatchenko
+   - zlib 1.1.4, (c) 1995-2002 Jean-loup Gailly, Mark Adler: zlib
+   - stb, (c) 2017 Sean Barrett: MIT
+   - miniaudio, (c) 2025 David Reid: MIT No Attribution
+   - Microsoft Visual C++ Runtime (msvcp140*.dll, vcruntime140*.dll):
+     (c) Microsoft Corporation, распространяемые файлы Visual Studio /
+     Visual Studio redistributable files
+
+3. РУСИФИКАТОР / RUSSIAN LOCALISATION
+   00RussianZH.big, Russian_VS_small.bik: Siberian Studio, все права
+   принадлежат ей, на него НЕ распространяется GPL. Спасибо за перевод.
+   Made by Siberian Studio, who own all rights; NOT covered by the GPL.
+
+4. КАРТИНКИ / PICTURES
+   !ZH_HD_Textures.big: переработанные картинки из игры. Исходные картинки
+   принадлежат Electronic Arts, на них НЕ распространяется GPL. Нужна
+   купленная игра.
+   Reworked pictures from the game. The originals belong to Electronic Arts
+   and are NOT covered by the GPL. A bought copy of the game is needed.
+   Сделано с помощью / made with:
+   - Real-ESRGAN, (c) 2021 Xintao Wang: BSD 3-Clause
+     https://github.com/xinntao/Real-ESRGAN
+   - texconv (DirectXTex), Microsoft: MIT
+     https://github.com/microsoft/DirectXTex
+   - часть иконок перерисована нейросетью OpenAI / some icons were redrawn
+     with an AI image model by OpenAI
+   Сами эти программы в установщик не входят. / The tools are not included.
+
+5. УСТАНОВЩИК / SETUP
+   Inno Setup, (c) Jordan Russell, Martijn Laan. https://jrsoftware.org
+
+Правообладатель и хотите, чтобы что-то убрали? Напишите: https://t.me/nmteg
+Are you a rights holder and want something removed? Write to
+https://t.me/nmteg
+
+==============================================================================
+GameSpy SDK
+==============================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2011, IGN Entertainment, Inc. ("IGN")
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+GameMath
+==============================================================================
+
+GameMath code derives from the FreeBSD msun implementations, 
+which in turn derives from FDLIBM 5.3. The msun library also includes
+work placed under the public domain, which is noted in the individual
+files.
+
+## FREEBSD MSUN (FreeBSD/2-clause BSD/Simplified BSD License)
+
+       Copyright 1992-2018 The FreeBSD Project. All rights reserved.
+
+       Redistribution and use in source and binary forms, with or without
+       modification, are permitted provided that the following conditions are
+       met:
+
+       1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+       2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+       THIS SOFTWARE IS PROVIDED BY THE FREEBSD PROJECT ``AS IS'' AND ANY
+       EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+       IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+       PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE FREEBSD PROJECT OR
+       CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+       EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+       PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+       PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+       LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+       NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+       SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+       The views and conclusions contained in the software and documentation
+       are those of the authors and should not be interpreted as representing
+       official policies, either expressed or implied, of the FreeBSD
+       Project.
+
+## FDLIBM
+
+      Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+      Developed at SunPro, a Sun Microsystems, Inc. business.
+      Permission to use, copy, modify, and distribute this
+      software is freely granted, provided that this notice
+      is preserved.
+
+==============================================================================
+LZH-Light
+==============================================================================
+
+LZH-Light algorithm implementation v 1.0
+ Copyright (C) Sergey Ignatchenko 1998
+ This  software  is  provided  "as is"  without  express  or implied 
+ warranty.
+
+ Permission to use, copy, modify, distribute and sell this  software 
+ for any purpose is hereby  granted  without  fee,  subject  to  the 
+ following restrictions:
+ 1. this notice may not be removed or altered;
+ 2. altered source versions must be plainly marked as such, and must 
+    not be misrepresented as being the original software.
+
+==============================================================================
+zlib
+==============================================================================
+
+zlib.h -- interface of the 'zlib' general purpose compression library
+  version 1.1.4, March 11th, 2002
+
+  Copyright (C) 1995-2002 Jean-loup Gailly and Mark Adler
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Jean-loup Gailly        Mark Adler
+  jloup@gzip.org          madler@alumni.caltech.edu
+
+
+  The data format used by the zlib library is described by RFCs (Request for
+  Comments) 1950 to 1952 in the files ftp://ds.internic.net/rfc/rfc1950.txt
+  (zlib format), rfc1951.txt (deflate format) and rfc1952.txt (gzip format).
+
+==============================================================================
+stb
+==============================================================================
+
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+miniaudio
+==============================================================================
+
+Copyright 2025 David Reid
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,0 +1,21 @@
+﻿NMTEG Zero Hour 64 - unofficial 64-bit version of Zero Hour
+https://t.me/nmteg
+
+- A bought and installed Zero Hour is needed. The setup holds no original
+  game files; the original generalszh.exe is not changed.
+- Installed: the 64-bit game into the NMTEG64 folder, light HD textures,
+  crash reports (sent only when you press the button) and the Russian
+  localisation if it is not there yet.
+- Replaced files are kept and put back on uninstall. Saves, replays and
+  settings are not changed.
+- Start: the "Zero Hour 64 (NMTEG)" shortcut. The "Play" button in Steam
+  starts the original game.
+- The setup is not signed: Windows may warn about an unknown publisher.
+
+Russian localisation: Siberian Studio (who own its rights).
+Based on GeneralsGameCode by TheSuperHackers and contributors.
+Source code: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+GNU GPL v3 with terms from Electronic Arts, no warranty.
+The pictures are made from pictures of the game, whose rights belong to
+Electronic Arts. Full list of what is used: THIRD_PARTY.txt.
+Not affiliated with or endorsed by Electronic Arts.
