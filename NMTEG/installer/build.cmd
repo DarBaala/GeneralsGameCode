@@ -1,9 +1,9 @@
 @echo off
 rem Builds the setup at low priority (2 LZMA threads, set in the script).
 rem   build.cmd "<64-bit game exe>" [version] [output name]
-rem Refuses to run while D:\zh64\WINDOW_RUN exists (the user is playing).
+rem Refuses to run while C:\zh64\WINDOW_RUN exists (the user is playing).
 setlocal
-if exist "D:\zh64\WINDOW_RUN" ( echo WINDOW_RUN exists: not compiling. & exit /b 9 )
+if exist "C:\zh64\WINDOW_RUN" ( echo WINDOW_RUN exists: not compiling. & exit /b 9 )
 if "%~1"=="" ( echo usage: build.cmd "<game exe>" [version] [output name] & exit /b 2 )
 set "VER=%~2"
 if "%VER%"=="" set "VER=2.0.0"

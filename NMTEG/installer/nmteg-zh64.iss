@@ -21,10 +21,10 @@
   #define PatchVersion "2.2.0"
 #endif
 #ifndef TexturesBig
-  #define TexturesBig "D:\zh64\textures\pack_light\!ZH_HD_Textures.big"
+  #define TexturesBig "C:\zh64\textures\pack_light\!ZH_HD_Textures.big"
 #endif
 #ifndef ReporterDir
-  #define ReporterDir "D:\zh64\reporter"
+  #define ReporterDir "C:\zh64\reporter"
 #endif
 #ifndef CrtDir
   ; app-local Visual C++ 2015-2019 runtime, same toolset (14.29) as the game build
