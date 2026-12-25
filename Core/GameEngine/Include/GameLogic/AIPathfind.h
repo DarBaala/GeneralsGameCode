@@ -192,6 +192,8 @@ public:
 	Bool friend_isLayerUsed(Int layer) { return layer == LAYER_GROUND || (layer > LAYER_GROUND && layer <= LAYER_LAST && !m_layers[layer].isUnused()); }	///< TheSuperHackers @feature For the spot repair
 
 	void setIgnoreObstacleID( ObjectID objID );					///< if non-zero, the pathfinder will ignore the given obstacle
+	/// TheSuperHackers @performance -movementMemo 0|1 (see checkForMovementInSearch)
+	static void setMovementMemoAllowed(Bool allowed) { s_movementMemoAllowed = allowed; }
 
 	Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr );		///< Return true if given position is a valid movement location
 	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const LocomotorSet& locomotorSet, Int x, Int y );					///< Return true if given position is a valid movement location
@@ -281,7 +283,6 @@ protected:
 	/// search, because nothing that it reads (cell flags, units, obstacles) changes while a search runs.
 	Bool checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info);
 	void startMovementMemo();	///< call at the start of every search loop
-	static void setMovementMemoAllowed(Bool allowed) { s_movementMemoAllowed = allowed; }
 	Bool segmentIntersectsTallBuilding(const PathNode *curNode, PathNode *nextNode,
 		ObjectID ignoreBuilding, Coord3D *insertPos1, Coord3D *insertPos2, Coord3D *insertPos3);	///< Return true if the straight line between the given points intersects a tall building.
 	Bool circleClipsTallBuilding(const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo);	///< Return true if the circle at the end of the line between the given points intersects a tall building.
