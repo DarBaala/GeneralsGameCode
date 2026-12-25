@@ -1339,18 +1339,22 @@ Int parseLogDelay(char *args[], int num)
 }
 
 // TheSuperHackers @feature Test only: at logic frame F the main thread stops for S seconds, for the watchdog (-testHang F:S).
+// With F:S:D it stops D seconds after frame F was reached, also when the frame stands (a long frame in the middle of a stall).
 UnsignedInt TheTestHangFrame = 0;
 Int TheTestHangSeconds = 0;
+Int TheTestHangDelay = 0;
 Int parseTestHang(char *args[], int num)
 {
 	if (num > 1)
 	{
 		unsigned f = 0;
 		int s = 0;
-		if (sscanf(args[1], "%u:%d", &f, &s) == 2)
+		int d = 0;
+		if (sscanf(args[1], "%u:%d:%d", &f, &s, &d) >= 2)
 		{
 			TheTestHangFrame = f;
 			TheTestHangSeconds = s;
+			TheTestHangDelay = d;
 		}
 		return 2;
 	}

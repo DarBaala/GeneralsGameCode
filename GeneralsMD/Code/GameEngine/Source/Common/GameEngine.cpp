@@ -972,7 +972,16 @@ void GameEngine::update()
 	{
 		extern UnsignedInt TheTestHangFrame;
 		extern Int TheTestHangSeconds;
-		if (TheTestHangSeconds > 0 && TheGameLogic != nullptr && TheGameLogic->isInGame() && TheGameLogic->getFrame() >= TheTestHangFrame)
+		extern Int TheTestHangDelay;
+		static UnsignedInt s_hangFrameReached = 0;
+		Bool hangNow = TheTestHangSeconds > 0 && TheGameLogic != nullptr && TheGameLogic->isInGame() && TheGameLogic->getFrame() >= TheTestHangFrame;
+		if (hangNow && TheTestHangDelay > 0)
+		{
+			if (s_hangFrameReached == 0)
+				s_hangFrameReached = timeGetTime();
+			hangNow = (timeGetTime() - s_hangFrameReached) >= (UnsignedInt)TheTestHangDelay * 1000;
+		}
+		if (hangNow)
 		{
 			printf("test hang: the main thread stops for %d s at frame %u\n", TheTestHangSeconds, TheGameLogic->getFrame());
 			fflush(stdout);
