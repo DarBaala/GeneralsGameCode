@@ -67,6 +67,9 @@ public:
 	static Bool takeReconnectRequest();
 	static void requestReconnect();
 	Bool isLost() const;	///< this computer heard nobody, was surely removed, and waits for Reconnect or Leave
+	void playerReturned(Int slot, ConnectionManager *conMgr);	///< a removed player is back: its removal state goes
+	void returned(ConnectionManager *conMgr);	///< this lost computer is back in the match
+	void removeFailedReturn(Int slot, ConnectionManager *conMgr);	///< packet router: the returning player did not load
 
 	// For disconnect blame assignment
 	UnsignedInt getPingFrame();

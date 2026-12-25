@@ -974,6 +974,14 @@ void GameEngine::update()
 			}
 		}
 
+		// TheSuperHackers @feature DarBaala 26/12/2026 A lost computer that was taken back loads the match while its frame stands.
+		if (TheNetwork != nullptr && TheNetwork->isReturnLoadRequested() && !TheNetwork->performResync())
+		{
+			delete TheNetwork;
+			TheNetwork = nullptr;
+			TheShell->showShell(TRUE);
+		}
+
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{

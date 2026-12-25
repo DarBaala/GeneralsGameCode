@@ -121,6 +121,7 @@ public:
 
 	void setLastFrameInGame( UnsignedInt frame ) { m_lastFrameInGame = frame; }
 	void markAsDisconnected() { m_disconnected = TRUE; }
+	void markAsReturned() { m_disconnected = FALSE; m_lastFrameInGame = 0; }	///< a removed player came back into the match
 	UnsignedInt lastFrameInGame() const { return m_lastFrameInGame; }
 	Bool disconnected() const { return isHuman() && m_disconnected; }
 

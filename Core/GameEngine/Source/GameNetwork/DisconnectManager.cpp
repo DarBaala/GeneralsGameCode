@@ -1273,6 +1273,54 @@ void DisconnectManager::updateLostState(time_t now) {
 	}
 }
 
+void DisconnectManager::playerReturned(Int slot, ConnectionManager *conMgr) {
+	if ((slot < 0) || (slot >= MAX_SLOTS)) {
+		return;
+	}
+	m_destroySent[slot] = FALSE;
+	m_heldRemovalFrom[slot] = -1;
+	m_heldRemovalFrame[slot] = 0;
+	m_disconnectFrames[slot] = 0;
+	m_disconnectFramesReceived[slot] = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		m_playerVotes[slot][i].vote = FALSE;
+		m_playerVotes[i][slot].vote = FALSE;
+	}
+	const Int transSlot = translatedSlotPosition(slot, conMgr->getLocalPlayerID());
+	if (transSlot != -1) {
+		m_playerLeft[transSlot] = FALSE;
+		m_ownLeaveReceived[transSlot] = FALSE;
+		m_frameWaitStart[transSlot] = 0;
+		m_busy[transSlot] = FALSE;
+		m_busyShown[transSlot] = FALSE;
+		m_playerTimeouts[transSlot] = timeGetTime();
+		TheDisconnectMenu->setPlayerName(transSlot, conMgr->getPlayerName(slot));
+		TheDisconnectMenu->showPlayerControls(transSlot);
+		TheDisconnectMenu->updateVotes(transSlot, 0);
+	}
+	MatchLog::event("slot %d is in the match again", slot);
+}
+
+void DisconnectManager::returned(ConnectionManager *conMgr) {
+	m_lostSince = 0;
+	TheDisconnectMenu->showReconnect(FALSE);
+	init();
+	m_lastFrame = TheGameLogic->getFrame();
+	m_lastFrameTime = timeGetTime();
+	resetPlayerTimeouts(conMgr);
+	MatchLog::event("this computer is back in the match");
+}
+
+void DisconnectManager::removeFailedReturn(Int slot, ConnectionManager *conMgr) {
+	if ((slot < 0) || (slot >= MAX_SLOTS) || (conMgr->isPlayerConnected(slot) == FALSE)) {
+		return;
+	}
+	MatchLog::event("slot %d did not load the match: it is removed again", slot);
+	sendDisconnectCommand(slot, conMgr);
+	disconnectPlayer(slot, conMgr);
+	sendPlayerDestruct(slot, conMgr);
+}
+
 void DisconnectManager::leaveLostState(const char *why) {
 	m_lostSince = 0;
 	TheDisconnectMenu->showReconnect(FALSE);

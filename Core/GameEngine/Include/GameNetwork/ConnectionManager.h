@@ -236,11 +236,56 @@ private:
 public:
 	// ----- TheSuperHackers @feature DarBaala 26/12/2026 Return of a removed player into the match -----
 	enum { MATCH_TOKEN_SIZE = 8 };
-	enum ReturnControlType { RETURN_CONTROL_TOKEN = 1, RETURN_CONTROL_TOKEN_ACK, RETURN_CONTROL_REQUEST, RETURN_CONTROL_REPLY };
+	enum ReturnControlType { RETURN_CONTROL_TOKEN = 1, RETURN_CONTROL_TOKEN_ACK, RETURN_CONTROL_REQUEST, RETURN_CONTROL_REPLY, RETURN_CONTROL_READY };
 	Bool isMatchTokenOf(Int slot, const UnsignedByte *token) const;	///< the token this player sent at the start of the match
 	const UnsignedByte *getLocalMatchToken() const;	///< null if this match has none (no random source)
 	Bool sendReturnControl(Int slot, UnsignedByte type, const void *payload, Int payloadLength);	///< to the address of that slot
+	enum ReturnResult
+	{
+		RETURN_RESULT_ACCEPTED = 1,		///< the match holds at returnFrame, the save comes
+		RETURN_RESULT_UNDER_WAY = 2,	///< the return command is out, wait
+		RETURN_RESULT_TOKEN = 10,		///< refused: wrong token
+		RETURN_RESULT_NAME = 11,			///< refused: wrong name
+		RETURN_RESULT_STILL_IN = 12,	///< refused: the player was not removed (yet)
+		RETURN_RESULT_BUSY = 13,			///< refused: another return or a resync is under way
+		RETURN_RESULT_GONE = 14,			///< refused: the units of the player are gone
+		RETURN_RESULT_TOO_MANY = 15		///< refused: this player came back too often
+	};
+#pragma pack(push, 1)
+	struct ReturnRequestPayload
+	{
+		UnsignedByte token[MATCH_TOKEN_SIZE];
+		UnsignedInt frame;				///< where the lost computer stands
+		WideChar name[16];				///< its player name, cut, zero-terminated
+	};
+	struct ReturnReplyPayload
+	{
+		UnsignedByte result;
+		UnsignedByte routerSlot;
+		UnsignedByte connectedMask;		///< the players in the match, with the router and the returning one
+		UnsignedByte reserved;
+		UnsignedInt returnFrame;
+		UnsignedInt resyncCount;
+		Int runAhead;
+		Int frameRate;
+		UnsignedByte fallback[MAX_SLOTS];	///< packet router fallback plan, 0xff = none
+		UnsignedInt absentSince[MAX_SLOTS];
+		UnsignedByte returnCount[MAX_SLOTS];
+	};
+#pragma pack(pop)
+	Bool takeReturnRequest(Int *slot, ReturnRequestPayload *request);	///< the latest request that came in (packet router)
+	Bool takeReturnReply(Int *from, ReturnReplyPayload *reply);	///< the latest reply that came in (lost computer)
+	Bool takeReturnReady(Int slot);					///< the returning computer is ready for the save
+	Bool isLocalLost() const;						///< this computer is lost and waits for Reconnect
+	void readdPlayer(Int slot);						///< a removed player comes back: its connection and frame data again
+	void prepareReturn(UnsignedByte connectedMask, const UnsignedByte *fallback, Int routerSlot);	///< on the returning computer
+	void finishReturn();								///< on the returning computer, after the save was loaded
+	void startReturnCatchUp(Int slot, UnsignedInt fromFrame, UnsignedInt localLastTick);	///< packet router: frames from fromFrame to the returning player
+	Bool isFileAnnounced(const AsciiString &path) const;
+	void getPacketRouterFallback(UnsignedByte *fallback) const;
+	void removeFailedReturn(Int slot);				///< packet router: the returning player did not load, it is removed again
 protected:
+	void createPlayerLink(Int slot);				///< connection and frame data of a remote player from its game slot
 	void updateReturnControl();					///< token exchange, received control messages
 	void processReturnControl(const UnsignedByte *data, Int len, UnsignedInt addr, UnsignedShort port);
 	UnsignedByte m_matchToken[MAX_SLOTS][MATCH_TOKEN_SIZE];	///< never in a log or a replay
@@ -248,6 +293,15 @@ protected:
 	UnsignedByte m_matchTokenAcked;				///< the players that confirmed our token
 	UnsignedInt m_matchTokenStart;				///< when the exchange began (first frame of the match), 0 = not yet
 	UnsignedInt m_matchTokenLastSend;
+	Bool m_returnRequestValid;
+	Int m_returnRequestSlot;
+	ReturnRequestPayload m_returnRequest;
+	Bool m_returnReplyValid;
+	Int m_returnReplyFrom;
+	ReturnReplyPayload m_returnReply;
+	UnsignedByte m_returnReadyFrom;
+	Int m_catchUpSlot;								///< the frames of the others go to this returning player too, -1 = none
+	UnsignedInt m_catchUpFrom;
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	UnsignedInt m_busyNoteTime[MAX_SLOTS];		///< When the last busy note of this player came in, 0 = none.
 	void updateNetworkThread(Bool isInGame);		///< tells the network thread that this thread runs, takes its arrival times

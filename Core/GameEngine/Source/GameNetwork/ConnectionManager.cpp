@@ -296,6 +296,15 @@ ConnectionManager::ConnectionManager()
 	m_matchTokenAcked = 0;
 	m_matchTokenStart = 0;
 	m_matchTokenLastSend = 0;
+	m_returnRequestValid = FALSE;
+	m_returnRequestSlot = -1;
+	memset(&m_returnRequest, 0, sizeof(m_returnRequest));
+	m_returnReplyValid = FALSE;
+	m_returnReplyFrom = -1;
+	memset(&m_returnReply, 0, sizeof(m_returnReply));
+	m_returnReadyFrom = 0;
+	m_catchUpSlot = -1;
+	m_catchUpFrom = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 		m_busyNoteTime[i] = 0;
@@ -373,6 +382,15 @@ void ConnectionManager::init()
 	m_matchTokenAcked = 0;
 	m_matchTokenStart = 0;
 	m_matchTokenLastSend = 0;
+	m_returnRequestValid = FALSE;
+	m_returnRequestSlot = -1;
+	memset(&m_returnRequest, 0, sizeof(m_returnRequest));
+	m_returnReplyValid = FALSE;
+	m_returnReplyFrom = -1;
+	memset(&m_returnReply, 0, sizeof(m_returnReply));
+	m_returnReadyFrom = 0;
+	m_catchUpSlot = -1;
+	m_catchUpFrom = 0;
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -1381,9 +1399,21 @@ void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendRemoteCommand - sending net command %d of type %s from player %d, relay is 0x%x",
 		msg->getCommand()->getID(), GetNetCommandTypeAsString(msg->getCommand()->getNetCommandType()), msg->getCommand()->getPlayerID(), msg->getRelay()));
 
-	const UnsignedByte relay = msg->getRelay();
+	UnsignedByte relay = msg->getRelay();
 	const UnsignedInt playerID = msg->getCommand()->getPlayerID();
 	FrameDataManager *frameDataMgr = playerID < MAX_SLOTS ? m_frameData[playerID] : nullptr;
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @feature DarBaala 26/12/2026 A command for a frame after the return that was sent before its sender took the
+	// returning player back has no relay to it. This computer passes it on, until no such command can come any more.
+	if (m_catchUpSlot >= 0) {
+		if ((m_connections[m_catchUpSlot] == nullptr) || (getMatchFrame() > m_catchUpFrom + MAX_COMMAND_FRAMES_AHEAD)) {
+			m_catchUpSlot = -1;
+		} else if ((playerID != (UnsignedInt)m_catchUpSlot) && IsCommandSynchronized(msg->getCommand()->getNetCommandType())
+				&& (msg->getCommand()->getExecutionFrame() >= m_catchUpFrom)) {
+			relay |= (UnsignedByte)(1 << m_catchUpSlot);
+		}
+	}
+#endif
 	if ((relay & (1 << m_localSlot)) && (frameDataMgr != nullptr)) {
 		if (IsCommandSynchronized(msg->getCommand()->getNetCommandType())) {
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendRemoteCommand - adding net command of type %s to player %d for frame %d", GetNetCommandTypeAsString(msg->getCommand()->getNetCommandType()), msg->getCommand()->getPlayerID(), msg->getCommand()->getExecutionFrame()));
@@ -2809,9 +2839,230 @@ void ConnectionManager::processReturnControl(const UnsignedByte *data, Int len, 
 			MatchLog::event("slot %d has the match token of this computer", slot);
 		m_matchTokenAcked |= (UnsignedByte)(1 << slot);
 		break;
+	case RETURN_CONTROL_REQUEST:
+		if (payloadLength != (Int)sizeof(ReturnRequestPayload))
+			return;
+		memcpy(&m_returnRequest, payload, sizeof(ReturnRequestPayload));
+		m_returnRequest.name[ARRAY_SIZE(m_returnRequest.name) - 1] = 0;
+		m_returnRequestSlot = slot;
+		m_returnRequestValid = TRUE;
+		break;
+	case RETURN_CONTROL_REPLY:
+		if (payloadLength != (Int)sizeof(ReturnReplyPayload))
+			return;
+		memcpy(&m_returnReply, payload, sizeof(ReturnReplyPayload));
+		m_returnReplyFrom = slot;
+		m_returnReplyValid = TRUE;
+		break;
+	case RETURN_CONTROL_READY:
+		m_returnReadyFrom |= (UnsignedByte)(1 << slot);
+		break;
 	default:
 		break;
 	}
+}
+
+Bool ConnectionManager::takeReturnRequest(Int *slot, ReturnRequestPayload *request)
+{
+	if (!m_returnRequestValid)
+		return FALSE;
+	m_returnRequestValid = FALSE;
+	*slot = m_returnRequestSlot;
+	*request = m_returnRequest;
+	return TRUE;
+}
+
+Bool ConnectionManager::takeReturnReply(Int *from, ReturnReplyPayload *reply)
+{
+	if (!m_returnReplyValid)
+		return FALSE;
+	m_returnReplyValid = FALSE;
+	*from = m_returnReplyFrom;
+	*reply = m_returnReply;
+	return TRUE;
+}
+
+Bool ConnectionManager::takeReturnReady(Int slot)
+{
+	if (slot < 0 || slot >= MAX_SLOTS || !(m_returnReadyFrom & (1 << slot)))
+		return FALSE;
+	m_returnReadyFrom &= (UnsignedByte)~(1 << slot);
+	return TRUE;
+}
+
+Bool ConnectionManager::isLocalLost() const
+{
+	return m_disconnectManager != nullptr && m_disconnectManager->isLost();
+}
+
+void ConnectionManager::createPlayerLink(Int slot)
+{
+	const GameSlot *gameSlot = TheGameInfo ? TheGameInfo->getConstSlot(slot) : nullptr;
+	if (gameSlot == nullptr)
+		return;
+	m_connections[slot] = newInstance(Connection)();
+	m_connections[slot]->init();
+	m_connections[slot]->attachTransport(m_transport);
+	m_connections[slot]->setUser(newInstance(User)(gameSlot->getName(), gameSlot->getIP(), gameSlot->getPort()));
+	if (m_resyncFrame != 0)
+		m_connections[slot]->setBulkTransfer(TRUE);
+	m_frameData[slot] = newInstance(FrameDataManager)(FALSE);
+	m_frameData[slot]->init();
+	m_frameData[slot]->reset();
+}
+
+void ConnectionManager::readdPlayer(Int slot)
+{
+	if (slot < 0 || slot >= MAX_SLOTS || slot == m_localSlot || m_connections[slot] != nullptr || TheGameInfo == nullptr)
+		return;
+	if (m_frameData[slot] != nullptr)
+	{
+		deleteInstance(m_frameData[slot]);
+		m_frameData[slot] = nullptr;
+	}
+	createPlayerLink(slot);
+	GameSlot *gameSlot = TheGameInfo->getSlot(slot);
+	if (gameSlot != nullptr)
+		gameSlot->markAsReturned();
+
+	// last in the fallback plan of the packet router, the same on every computer
+	Bool inPlan = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		inPlan = inPlan || (m_packetRouterFallback[i] == (UnsignedInt)slot);
+	for (Int i = 0; i < MAX_SLOTS && !inPlan; ++i)
+	{
+		if (m_packetRouterFallback[i] == (UnsignedInt)-1)
+		{
+			m_packetRouterFallback[i] = slot;
+			inPlan = TRUE;
+		}
+	}
+
+	m_lastPacketTime[slot] = timeGetTime();
+	m_busyNoteTime[slot] = 0;
+	m_farAheadDrops[slot] = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		memset(m_relaySeen[slot][i], 0, sizeof(m_relaySeen[slot][i]));
+		memset(m_relaySeen[i][slot], 0, sizeof(m_relaySeen[i][slot]));
+	}
+	m_disconnectManager->playerReturned(slot, this);
+}
+
+void ConnectionManager::prepareReturn(UnsignedByte connectedMask, const UnsignedByte *fallback, Int routerSlot)
+{
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i == m_localSlot)
+			continue;
+		// new connections: nothing that was queued while this computer was lost goes out
+		if (m_connections[i] != nullptr)
+		{
+			deleteInstance(m_connections[i]);
+			m_connections[i] = nullptr;
+		}
+		if (m_frameData[i] != nullptr)
+		{
+			deleteInstance(m_frameData[i]);
+			m_frameData[i] = nullptr;
+		}
+		if (connectedMask & (1 << i))
+		{
+			createPlayerLink(i);
+		}
+		else if (TheGameInfo != nullptr)
+		{
+			GameSlot *gameSlot = TheGameInfo->getSlot(i);
+			if (gameSlot != nullptr && gameSlot->isHuman())
+			{
+				gameSlot->markAsDisconnected();
+				if (gameSlot->lastFrameInGame() == 0)
+					gameSlot->setLastFrameInGame(TheGameLogic->getFrame());
+			}
+		}
+		m_lastPacketTime[i] = now;
+		m_busyNoteTime[i] = 0;
+		m_farAheadDrops[i] = 0;
+	}
+	if (m_localSlot >= 0 && m_frameData[m_localSlot] != nullptr)
+		m_frameData[m_localSlot]->reset();
+	m_pendingCommands->reset();
+	m_relayedCommands->reset();
+	memset(m_relaySeen, 0, sizeof(m_relaySeen));
+	m_packetRouterSlot = routerSlot;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_packetRouterFallback[i] = (fallback[i] == 0xff) ? (UnsignedInt)-1 : (UnsignedInt)fallback[i];
+	m_catchUpSlot = -1;
+}
+
+void ConnectionManager::finishReturn()
+{
+	m_disconnectManager->returned(this);
+}
+
+void ConnectionManager::startReturnCatchUp(Int slot, UnsignedInt fromFrame, UnsignedInt localLastTick)
+{
+	if (slot < 0 || slot >= MAX_SLOTS || m_connections[slot] == nullptr)
+		return;
+	// What the others sent before they took the player back did not go to it. All of it comes through this computer.
+	const UnsignedByte relay = (UnsignedByte)(1 << slot);
+	UnsignedInt commands = 0;
+	UnsignedInt counts = 0;
+	for (UnsignedInt frame = fromFrame; frame <= fromFrame + MAX_COMMAND_FRAMES_AHEAD; ++frame)
+	{
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if (i == slot || m_frameData[i] == nullptr)
+				continue;
+			NetCommandList *list = m_frameData[i]->getFrameCommandList(frame);
+			for (NetCommandRef *ref = (list != nullptr) ? list->getFirstMessage() : nullptr; ref != nullptr; ref = ref->getNext())
+			{
+				if (ref->getCommand()->getExecutionFrame() != frame)
+					continue;
+				sendLocalCommandDirect(ref->getCommand(), relay);
+				++commands;
+			}
+			// the count of a frame is final for a remote player once it came, for this computer once its tick was sent
+			const UnsignedInt count = m_frameData[i]->getFrameCommandCount(frame);
+			const Bool known = (i == m_localSlot) ? (frame <= localLastTick) : (count != (UnsignedInt)-1);
+			if (!known)
+				continue;
+			NetFrameCommandMsg *msg = newInstance(NetFrameCommandMsg);
+			msg->setExecutionFrame(frame);
+			msg->setCommandCount((UnsignedShort)count);
+			if (DoesCommandRequireACommandID(msg->getNetCommandType()))
+				msg->setID(GenerateNextCommandID());
+			msg->setPlayerID(i);
+			sendLocalCommandDirect(msg, relay);
+			msg->detach();
+			++counts;
+		}
+	}
+	m_catchUpSlot = slot;
+	m_catchUpFrom = fromFrame;
+	MatchLog::event("return: %u commands and %u frame counts from frame %u sent to slot %d", commands, counts, fromFrame, slot);
+}
+
+Bool ConnectionManager::isFileAnnounced(const AsciiString &path) const
+{
+	for (FileCommandMap::const_iterator it = s_fileCommandMap.begin(); it != s_fileCommandMap.end(); ++it)
+	{
+		if (it->second == path)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void ConnectionManager::getPacketRouterFallback(UnsignedByte *fallback) const
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		fallback[i] = (m_packetRouterFallback[i] < (UnsignedInt)MAX_SLOTS) ? (UnsignedByte)m_packetRouterFallback[i] : 0xff;
+}
+
+void ConnectionManager::removeFailedReturn(Int slot)
+{
+	m_disconnectManager->removeFailedReturn(slot, this);
 }
 
 UnsignedInt ConnectionManager::getMatchFrame() const

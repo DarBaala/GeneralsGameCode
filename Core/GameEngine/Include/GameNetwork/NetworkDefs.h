@@ -51,6 +51,9 @@ static constexpr const Int MAX_COMMAND_FRAMES_AHEAD = MAX_FRAMES_AHEAD + 8;
 // for it meanwhile (see Network::decideAbsentPlayers). The lost computer itself waits a little longer, then it leaves.
 static constexpr const UnsignedInt RETURN_ABSENT_TIME = 5 * 60 * 1000;
 static constexpr const UnsignedInt RETURN_LOST_WAIT_LIMIT = RETURN_ABSENT_TIME + 30 * 1000;
+// The synchronized "this removed player comes back" is a DestroyPlayer command with this flag on the slot. The packet format
+// stays the same; the flag is never set by older versions, which cannot be in the same match anyway.
+static constexpr const UnsignedInt DESTROYPLAYER_RETURN_FLAG = 0x100;
 static_assert(FRAMES_TO_KEEP + MAX_COMMAND_FRAMES_AHEAD < FRAME_DATA_LENGTH, "commands too far ahead would overwrite kept frames");
 
 // This is the connection numbering: 1-8 are for players

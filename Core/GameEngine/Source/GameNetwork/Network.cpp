@@ -66,6 +66,8 @@
 #include "GameLogic/SpotRepair.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/DisconnectManager.h"
+#include "GameNetwork/networkutil.h"
+#include "GameClient/DisconnectMenu.h"
 #include "Common/MatchLog.h"
 
 
@@ -182,7 +184,8 @@ public:
 
 	virtual void setSawCRCMismatch() override;
 	virtual Bool sawCRCMismatch() override { return m_sawCRCMismatch; }
-	virtual Bool isResyncRequested() const override { return m_resyncRequested; }
+	virtual Bool isResyncRequested() const override { return m_resyncRequested || m_returnRequested; }
+	virtual Bool isReturnLoadRequested() const override { return m_returnLoadRequested; }
 	virtual Bool isResyncing() const override { return m_isResyncing; }
 	virtual void describeLinks(char *text, Int size) const override
 	{
@@ -261,7 +264,35 @@ protected:
 	UnsignedInt m_resyncLastDraw;
 	UnsignedInt m_resyncLastNotice;
 	void leaveAfterResync();
-	void startReturn();		///< the lost computer asks the others to take it back into the match
+	Bool writeResyncFile(const AsciiString &path);
+
+	// TheSuperHackers @feature DarBaala 26/12/2026 Return of a removed player into the match
+	void startReturn();								///< the lost computer asks the others to take it back into the match
+	void updateReturn();								///< asking (lost computer), requests (packet router)
+	void handleReturnRequest(Int slot, const ConnectionManager::ReturnRequestPayload &request);
+	void sendReturnReply(Int slot, UnsignedByte result);
+	void sendReturnCommand(Int slot);
+	void processReturnCommand(Int slot);
+	Bool performReturn();							///< every computer but the returning one, at the frame of the return
+	Bool performReturnAsReturner();				///< the returning computer
+	Bool waitForOthersAtProgress(const AsciiString &path, Int progress, Int exceptSlot, UnsignedInt limitTime);
+	void decideAbsentPlayers(UnsignedInt frame);	///< THE decision about the units of absent players, every computer, same frame
+	Bool wouldMatchNeverEnd() const;
+	void destroyPlayerOfSlot(Int slot);
+	UnsignedInt m_absentSince[MAX_SLOTS];			///< frame since when the player is absent (removed, its units wait), 0 = not
+	UnsignedByte m_returnCount[MAX_SLOTS];		///< returns of this player in this match
+	Bool m_returnRequested;							///< a return was executed in this frame: performReturn after the logic update
+	Int m_returnSlot;
+	Int m_returnPendingSlot;						///< packet router: the return command is out, not yet executed; -1 = none
+	UnsignedInt m_returnPendingTime;
+	Bool m_returnAsking;								///< lost computer: Reconnect was pressed, requests go out
+	UnsignedInt m_returnAskStart;
+	UnsignedInt m_returnLastAsk;
+	UnsignedInt m_returnAskLimit;
+	UnsignedByte m_returnLastRefusal;
+	Bool m_returnLoadRequested;					///< lost computer: accepted, the save comes
+	Int m_returnRouter;
+	ConnectionManager::ReturnReplyPayload m_returnReply;
 	Int m_resyncBytes;
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
@@ -427,6 +458,20 @@ void Network::init()
 	m_lastRepairWasSpot = FALSE;
 	m_lastRepairSkipped = FALSE;
 	m_spotRepairCount = 0;
+	memset(m_absentSince, 0, sizeof(m_absentSince));
+	memset(m_returnCount, 0, sizeof(m_returnCount));
+	m_returnRequested = FALSE;
+	m_returnSlot = -1;
+	m_returnPendingSlot = -1;
+	m_returnPendingTime = 0;
+	m_returnAsking = FALSE;
+	m_returnAskStart = 0;
+	m_returnLastAsk = 0;
+	m_returnAskLimit = 0;
+	m_returnLastRefusal = 0;
+	m_returnLoadRequested = FALSE;
+	m_returnRouter = -1;
+	memset(&m_returnReply, 0, sizeof(m_returnReply));
 
 	DEBUG_LOG(("Network timing values:"));
 	DEBUG_LOG(("NetworkFPSHistoryLength: %d", TheGlobalData->m_networkFPSHistoryLength));
@@ -472,8 +517,17 @@ namespace
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
 		SPOT_LOAD_FAILED = 300,									// file progress of a computer whose spot repair did not work
 		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
-		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024
+		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024,
+		// the return of a removed player
+		RETURN_ASK_GAP = 1000,									// the lost computer asks once a second
+		RETURN_ASK_TIME = 20 * 1000,						// without an answer it stops asking after this
+		RETURN_UNDER_WAY_TIME = 45 * 1000,			// once the return command is out, it waits this long for the save
+		RETURN_PENDING_TIME = 30 * 1000,				// packet router: a return command that was not executed by then is forgotten
+		RETURN_READY_TIME = 15 * 1000,					// the returning computer confirms the reply within this time
+		RETURN_HOLD_LIMIT = 60 * 1000,					// the others never hold longer for a return, well below RESYNC_HARD_LIMIT
+		RETURN_MAX_PER_PLAYER = 3
 	};
+	static_assert(RETURN_HOLD_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "a return must never make the others leave the match");
 
 	struct ResyncFileHeader
 	{
@@ -740,10 +794,520 @@ Bool Network::serviceResync()
 }
 
 // TheSuperHackers @feature The repair took too long or the player left it: this computer leaves the match the normal way.
-// TheSuperHackers @feature DarBaala 26/12/2026 The player of a lost computer pressed Reconnect.
+// ------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 Return of a removed player into the match (game still open).
+// The lost computer asks the acting packet router with its slot, name, the game seed and its match token. The router sends a
+// synchronized return command; every computer executes it at the same frame and holds after it, as for a resync. Every
+// computer takes the player back (connection, frame data). The router saves and sends the save only to the returning
+// computer; the others load their own save of the same frame, as every computer does in a resync, so that all have the
+// state of a loaded save and the same new random seed. The router passes on what the others sent for the frames after the
+// return before they took the player back. Then everybody goes on. Every wait has a limit; the others never leave for it.
+// ------------------------------------------------------------------------------------------------
+
 void Network::startReturn()
 {
-	MatchLog::event("Reconnect pressed");
+	if (!m_conMgr->isLocalLost())
+	{
+		MatchLog::event("Reconnect: this computer is not lost");
+		return;
+	}
+	if (m_returnAsking || m_returnLoadRequested)
+		return;
+	if (m_conMgr->getLocalMatchToken() == nullptr)
+	{
+		MatchLog::event("Reconnect: this match has no token, no return possible");
+		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x043E\x0442\x0432\x0435\x0442\x0430 \x043E\x0442 \x0434\x0440\x0443\x0433\x0438\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432. \x041C\x043E\x0436\x043D\x043E \x043F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437. / No answer from the other players. You can try again."));
+		return;
+	}
+	m_returnAsking = TRUE;
+	m_returnAskStart = timeGetTime();
+	m_returnLastAsk = 0;
+	m_returnAskLimit = RETURN_ASK_TIME;
+	m_returnLastRefusal = 0;
+	MatchLog::event("Reconnect: this computer asks to be taken back into the match");
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: Reconnect, asking\n", m_returnAskStart); fflush(stdout); }
+	if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(FALSE);
+	if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x041F\x0435\x0440\x0435\x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435: \x043F\x0440\x043E\x0441\x0438\x043C \x0434\x0440\x0443\x0433\x0438\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432 \x0432\x0437\x044F\x0442\x044C \x043D\x0430\x0441 \x043E\x0431\x0440\x0430\x0442\x043D\x043E\x2026 / Reconnecting: asking the others to take this computer back\x2026"));
+}
+
+void Network::updateReturn()
+{
+	const UnsignedInt now = timeGetTime();
+
+	// the lost computer
+	Int from = -1;
+	ConnectionManager::ReturnReplyPayload reply;
+	while (m_conMgr->takeReturnReply(&from, &reply))
+	{
+		if (!m_returnAsking)
+			continue;
+		if (reply.result == ConnectionManager::RETURN_RESULT_ACCEPTED)
+		{
+			m_returnReply = reply;
+			m_returnRouter = from;
+			m_returnAsking = FALSE;
+			m_returnLoadRequested = TRUE;
+			MatchLog::event("Reconnect: slot %d takes this computer back at frame %u", from, reply.returnFrame);
+			if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: accepted by %d, frame %u\n", now, from, reply.returnFrame); fflush(stdout); }
+			break;
+		}
+		if (reply.result == ConnectionManager::RETURN_RESULT_UNDER_WAY)
+		{
+			m_returnAskLimit = (now - m_returnAskStart) + RETURN_UNDER_WAY_TIME;
+			continue;
+		}
+		// refused
+		m_returnAsking = FALSE;
+		MatchLog::event("Reconnect: refused by slot %d, reason %d", from, (Int)reply.result);
+		if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: refused by %d, reason %d\n", now, from, (Int)reply.result); fflush(stdout); }
+		UnicodeString text(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447 \x043E\x0442\x043A\x043B\x043E\x043D\x0451\x043D: / The return was refused:");
+		UnicodeString reason;
+		reason.format(L" %d", (Int)reply.result);
+		text.concat(reason);
+		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(text);
+		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
+		break;
+	}
+	if (m_returnAsking)
+	{
+		if (now - m_returnAskStart > m_returnAskLimit)
+		{
+			m_returnAsking = FALSE;
+			MatchLog::event("Reconnect: no answer after %u ms", now - m_returnAskStart);
+			if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: no answer\n", now); fflush(stdout); }
+			if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x043E\x0442\x0432\x0435\x0442\x0430 \x043E\x0442 \x0434\x0440\x0443\x0433\x0438\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432. \x041C\x043E\x0436\x043D\x043E \x043F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437. / No answer from the other players. You can try again."));
+			if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
+		}
+		else if (now - m_returnLastAsk >= RETURN_ASK_GAP)
+		{
+			m_returnLastAsk = now;
+			ConnectionManager::ReturnRequestPayload request;
+			memset(&request, 0, sizeof(request));
+			memcpy(request.token, m_conMgr->getLocalMatchToken(), sizeof(request.token));
+			request.frame = TheGameLogic->getFrame();
+			const GameSlot *own = TheGameInfo ? TheGameInfo->getConstSlot(getLocalPlayerID()) : nullptr;
+			if (own != nullptr)
+				wcsncpy(request.name, own->getName().str(), ARRAY_SIZE(request.name) - 1);
+			// the acting packet router answers; this computer may not know which one it is
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (i != (Int)getLocalPlayerID() && m_conMgr->isPlayerConnected(i))
+					m_conMgr->sendReturnControl(i, ConnectionManager::RETURN_CONTROL_REQUEST, &request, sizeof(request));
+			}
+		}
+	}
+
+	// the packet router
+	Int slot = -1;
+	ConnectionManager::ReturnRequestPayload request;
+	while (m_conMgr->takeReturnRequest(&slot, &request))
+		handleReturnRequest(slot, request);
+	if (m_returnPendingSlot >= 0 && now - m_returnPendingTime > RETURN_PENDING_TIME)
+	{
+		MatchLog::event("return of slot %d: the command was not executed in time", m_returnPendingSlot);
+		m_returnPendingSlot = -1;
+	}
+}
+
+void Network::handleReturnRequest(Int slot, const ConnectionManager::ReturnRequestPayload &request)
+{
+	if (slot < 0 || slot >= MAX_SLOTS || !isPacketRouter() || m_localStatus != NETLOCALSTATUS_INGAME)
+		return;
+	const GameSlot *gameSlot = TheGameInfo ? TheGameInfo->getConstSlot(slot) : nullptr;
+	WideChar name[ARRAY_SIZE(request.name)];
+	memset(name, 0, sizeof(name));
+	if (gameSlot != nullptr)
+		wcsncpy(name, gameSlot->getName().str(), ARRAY_SIZE(name) - 1);
+
+	UnsignedByte result = 0;
+	if (!m_conMgr->isMatchTokenOf(slot, request.token))
+		result = ConnectionManager::RETURN_RESULT_TOKEN;
+	else if (memcmp(name, request.name, sizeof(name)) != 0)
+		result = ConnectionManager::RETURN_RESULT_NAME;
+	else if (m_conMgr->isPlayerConnected(slot))
+		result = ConnectionManager::RETURN_RESULT_STILL_IN;
+	else if (m_returnPendingSlot == slot || (m_returnRequested && m_returnSlot == slot))
+		result = ConnectionManager::RETURN_RESULT_UNDER_WAY;
+	else if (m_returnPendingSlot >= 0 || m_returnRequested || m_resyncRequested || m_isResyncing)
+		result = ConnectionManager::RETURN_RESULT_BUSY;
+	else if (m_absentSince[slot] == 0)
+		result = ConnectionManager::RETURN_RESULT_GONE;
+	else if (m_returnCount[slot] >= RETURN_MAX_PER_PLAYER)
+		result = ConnectionManager::RETURN_RESULT_TOO_MANY;
+	if (result != 0)
+	{
+		if (result != ConnectionManager::RETURN_RESULT_UNDER_WAY && result != m_returnLastRefusal)
+			MatchLog::event("slot %d asks to come back: refused, reason %d", slot, (Int)result);
+		m_returnLastRefusal = result;
+		sendReturnReply(slot, result);
+		return;
+	}
+	m_returnLastRefusal = 0;
+	sendReturnCommand(slot);
+	m_returnPendingSlot = slot;
+	m_returnPendingTime = timeGetTime();
+	sendReturnReply(slot, ConnectionManager::RETURN_RESULT_UNDER_WAY);
+}
+
+void Network::sendReturnReply(Int slot, UnsignedByte result)
+{
+	ConnectionManager::ReturnReplyPayload reply;
+	memset(&reply, 0, sizeof(reply));
+	reply.result = result;
+	if (result == ConnectionManager::RETURN_RESULT_ACCEPTED)
+	{
+		reply.routerSlot = (UnsignedByte)getLocalPlayerID();
+		reply.connectedMask = (UnsignedByte)(m_conMgr->getConnectedPlayerMask() | (1 << getLocalPlayerID()));
+		reply.returnFrame = m_lastResyncFrame;
+		reply.resyncCount = m_resyncCount;
+		reply.runAhead = m_runAhead;
+		reply.frameRate = m_frameRate;
+		m_conMgr->getPacketRouterFallback(reply.fallback);
+		memcpy(reply.absentSince, m_absentSince, sizeof(reply.absentSince));
+		memcpy(reply.returnCount, m_returnCount, sizeof(reply.returnCount));
+	}
+	m_conMgr->sendReturnControl(slot, ConnectionManager::RETURN_CONTROL_REPLY, &reply, sizeof(reply));
+}
+
+void Network::sendReturnCommand(Int slot)
+{
+	UnsignedShort currentID = 0;
+	if (DoesCommandRequireACommandID(NETCOMMANDTYPE_DESTROYPLAYER))
+		currentID = GenerateNextCommandID();
+	NetDestroyPlayerCommandMsg *netmsg = newInstance(NetDestroyPlayerCommandMsg);
+	netmsg->setExecutionFrame(getExecutionFrame() + 1);
+	netmsg->setPlayerID(getLocalPlayerID());
+	netmsg->setID(currentID);
+	netmsg->setPlayerIndex((UnsignedInt)slot | DESTROYPLAYER_RETURN_FLAG);
+	MatchLog::event("slot %d asks to come back: accepted, it returns at frame %u", slot, netmsg->getExecutionFrame());
+	m_conMgr->sendLocalCommand(netmsg);
+	netmsg->detach();
+}
+
+void Network::processReturnCommand(Int slot)
+{
+	if (slot < 0 || slot >= MAX_SLOTS || slot == (Int)getLocalPlayerID())
+		return;
+	if (m_returnPendingSlot == slot)
+		m_returnPendingSlot = -1;
+	if (m_absentSince[slot] == 0 || m_returnRequested)
+	{
+		MatchLog::event("return of slot %d at frame %u is void: not absent or another return", slot, TheGameLogic->getFrame());
+		return;
+	}
+	m_absentSince[slot] = 0;
+	++m_returnCount[slot];
+	m_returnRequested = TRUE;
+	m_returnSlot = slot;
+	MatchLog::event("slot %d comes back: the match holds after frame %u", slot, TheGameLogic->getFrame());
+}
+
+Bool Network::waitForOthersAtProgress(const AsciiString &path, Int progress, Int exceptSlot, UnsignedInt limitTime)
+{
+	for (;;)
+	{
+		const UnsignedInt now = timeGetTime();
+		Bool done = TRUE;
+		for (Int i = 0; i < MAX_SLOTS && done; ++i)
+		{
+			if (i == exceptSlot || i == (Int)getLocalPlayerID() || !m_conMgr->isPlayerConnected(i))
+				continue;
+			if (now - m_conMgr->getLastPacketTime(i) < RESYNC_SILENCE_TIMEOUT && m_conMgr->getFileTransferProgress(i, path) < progress)
+				done = FALSE;
+		}
+		if (done)
+			return TRUE;
+		if (now - m_resyncStartTime > limitTime || !serviceResync())
+			return FALSE;
+	}
+}
+
+Bool Network::performReturn()
+{
+	const Int slot = m_returnSlot;
+	m_returnRequested = FALSE;
+	++m_resyncCount;
+	m_lastResyncFrame = TheGameLogic->getFrame();
+	m_resyncGameLost = FALSE;
+	m_resyncHostLost = FALSE;
+	m_resyncBytes = 0;
+	m_isResyncing = TRUE;
+	m_resyncAbandoned = FALSE;
+	m_resyncDrawAllowed = TRUE;
+	TheFramePacer->setWaitingForPlayers(TRUE);
+	m_resyncStartTime = timeGetTime();
+	m_resyncLastDraw = m_resyncStartTime;
+	m_resyncLastNotice = m_resyncStartTime;
+	const Bool isHost = isPacketRouter();
+	MatchLog::event("return of slot %d at frame %u as %s", slot, m_lastResyncFrame, isHost ? "packet router" : "player");
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: return of %d at frame %u as %s\n", m_resyncStartTime, slot, m_lastResyncFrame, isHost ? "router" : "player"); fflush(stdout); }
+	m_conMgr->beginResync(m_lastResyncFrame);
+	m_conMgr->readdPlayer(slot);
+	{
+		UnicodeString text = m_conMgr->getPlayerName(slot);
+		text.concat(L" \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x0442\x0441\x044F \x0432 \x043C\x0430\x0442\x0447\x2026 / comes back into the match\x2026");
+		TheInGameUI->message(text);
+	}
+
+	const AsciiString path = getResyncFilePath(m_resyncCount);
+	Bool loaded = FALSE;
+	Bool sent = FALSE;
+	UnsignedInt transferTime = 0;
+	if (isHost)
+	{
+		// the save of this frame, announced to everybody, sent only to the returning computer
+		Bool ok = writeResyncFile(path);
+		const UnsignedShort fileID = ok ? m_conMgr->sendFileAnnounce(path, (UnsignedByte)(1 << slot)) : 0;
+		ok = ok && fileID != 0;
+		Bool ready = FALSE;
+		UnsignedInt lastReply = 0;
+		while (ok)
+		{
+			const UnsignedInt now = timeGetTime();
+			ready = ready || m_conMgr->takeReturnReady(slot);
+			if (!ready && now - lastReply >= 500)
+			{
+				lastReply = now;
+				sendReturnReply(slot, ConnectionManager::RETURN_RESULT_ACCEPTED);
+			}
+			if (ready)
+				break;
+			if (now - m_resyncStartTime > RETURN_READY_TIME || !serviceResync())
+				ok = FALSE;
+		}
+		// the others have taken the player back before anything goes to it
+		ok = ok && waitForOthersAtProgress(path, RESYNC_LOADED, slot, RETURN_HOLD_LIMIT);
+		if (ok)
+		{
+			m_conMgr->sendFile(path, (UnsignedByte)(1 << slot), fileID);
+			while (m_conMgr->getFileTransferProgress(slot, path) < RESYNC_FILE_RECEIVED)
+			{
+				const UnsignedInt now = timeGetTime();
+				if (!m_conMgr->isPlayerConnected(slot) || now - m_conMgr->getLastPacketTime(slot) > RESYNC_SILENCE_TIMEOUT
+						|| now - m_resyncStartTime > RETURN_HOLD_LIMIT || !serviceResync())
+				{
+					ok = FALSE;
+					break;
+				}
+			}
+		}
+		transferTime = timeGetTime() - m_resyncStartTime;
+		if (ok)
+		{
+			m_conMgr->startReturnCatchUp(slot, m_lastResyncFrame, m_lastFrameCompleted);
+			sent = TRUE;
+		}
+		m_resyncDrawAllowed = FALSE;
+		loaded = unpackResyncFile(path) && loadResyncSave();
+	}
+	else
+	{
+		// the state of a loaded save, as on the returning computer
+		m_resyncDrawAllowed = FALSE;
+		const SaveResult result = TheGameState->saveGame(RESYNC_SAVE_NAME, L"Resync", SAVE_FILE_TYPE_NORMAL);
+		loaded = result.saveCode == SC_OK && loadResyncSave();
+		// the announcement of the packet router tells the name of the file
+		while (loaded && !m_conMgr->isFileAnnounced(path))
+		{
+			if (timeGetTime() - m_resyncStartTime > RETURN_READY_TIME || !serviceResync())
+				break;
+		}
+	}
+	if (m_resyncGameLost)
+		return FALSE;
+
+	m_conMgr->setFileProgress(path, RESYNC_LOADED);
+	const UnsignedInt loadTime = timeGetTime();
+	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_LOADED, RESYNC_SILENCE_TIMEOUT))
+	{
+		if (timeGetTime() - m_resyncStartTime > RETURN_HOLD_LIMIT || !serviceResync())
+			break;
+	}
+	const Bool back = m_conMgr->isPlayerConnected(slot) && m_conMgr->getFileTransferProgress(slot, path) >= RESYNC_LOADED;
+
+	DeleteFile(path.str());
+	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+	m_conMgr->endResync();
+	m_isResyncing = FALSE;
+	m_nextFrameTime = 0;
+
+	const UnsignedInt total = timeGetTime() - m_resyncStartTime;
+	MatchLog::event("return of slot %d %s after %u ms (save %s, %d bytes, transfer %u ms, wait %u ms)", slot, back ? "done" : "failed", total,
+		sent ? "sent" : (isHost ? "not sent" : "-"), m_resyncBytes, transferTime, timeGetTime() - loadTime);
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: return of %d %s after %u ms, %d bytes\n", timeGetTime(), slot, back ? "done" : "FAILED", total, m_resyncBytes); fflush(stdout); }
+
+	if (m_resyncAbandoned && !TheGameEngine->getQuitting())
+	{
+		leaveAfterResync();
+		return TRUE;
+	}
+	if (!back && isHost)
+		m_conMgr->removeFailedReturn(slot);
+	return TRUE;
+}
+
+Bool Network::performReturnAsReturner()
+{
+	m_returnLoadRequested = FALSE;
+	const ConnectionManager::ReturnReplyPayload reply = m_returnReply;
+	m_resyncCount = reply.resyncCount;
+	m_lastResyncFrame = reply.returnFrame;
+	m_resyncGameLost = FALSE;
+	m_resyncHostLost = FALSE;
+	m_resyncBytes = 0;
+	m_isResyncing = TRUE;
+	m_resyncAbandoned = FALSE;
+	m_resyncDrawAllowed = TRUE;
+	TheFramePacer->setWaitingForPlayers(TRUE);
+	m_resyncStartTime = timeGetTime();
+	m_resyncLastDraw = m_resyncStartTime;
+	m_resyncLastNotice = m_resyncStartTime;
+	MatchLog::event("return into the match at frame %u, save from slot %d", m_lastResyncFrame, (Int)reply.routerSlot);
+
+	m_conMgr->prepareReturn(reply.connectedMask, reply.fallback, (Int)reply.routerSlot);
+	m_conMgr->beginResync(m_lastResyncFrame);
+	{
+		NetRunAheadCommandMsg *runAhead = newInstance(NetRunAheadCommandMsg);
+		runAhead->setRunAhead(reply.runAhead);
+		runAhead->setFrameRate(reply.frameRate);
+		processRunAheadCommand(runAhead);
+		runAhead->detach();
+	}
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		m_absentSince[i] = (i == (Int)getLocalPlayerID()) ? 0 : reply.absentSince[i];
+		m_returnCount[i] = reply.returnCount[i];
+	}
+
+	// ready for the save; it comes from the packet router
+	const AsciiString path = getResyncFilePath(m_resyncCount);
+	const Int host = (Int)reply.routerSlot;
+	Bool ok = TRUE;
+	UnsignedInt lastReady = 0;
+	while (m_conMgr->getFileTransferProgress(getLocalPlayerID(), path) < RESYNC_FILE_RECEIVED)
+	{
+		const UnsignedInt now = timeGetTime();
+		if (now - lastReady >= 500)
+		{
+			lastReady = now;
+			m_conMgr->sendReturnControl(host, ConnectionManager::RETURN_CONTROL_READY, nullptr, 0);
+		}
+		if (now - m_resyncStartTime > RETURN_HOLD_LIMIT || !m_conMgr->isPlayerConnected(host)
+				|| now - m_conMgr->getLastPacketTime(host) > RESYNC_SILENCE_TIMEOUT || !serviceResync())
+		{
+			ok = FALSE;
+			break;
+		}
+	}
+	const UnsignedInt transferTime = timeGetTime();
+	m_resyncDrawAllowed = FALSE;
+	ok = ok && unpackResyncFile(path) && loadResyncSave();
+	const UnsignedInt loadTime = timeGetTime();
+	if (ok)
+	{
+		m_conMgr->setFileProgress(path, RESYNC_LOADED);
+		while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_LOADED, RESYNC_SILENCE_TIMEOUT))
+		{
+			if (timeGetTime() - m_resyncStartTime > RETURN_HOLD_LIMIT || !serviceResync())
+				break;
+		}
+	}
+
+	DeleteFile(path.str());
+	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+	m_conMgr->endResync();
+	m_isResyncing = FALSE;
+	m_nextFrameTime = 0;
+
+	MatchLog::event("return %s after %u ms (transfer %u ms, load %u ms)", ok ? "done" : "failed", timeGetTime() - m_resyncStartTime,
+		transferTime - m_resyncStartTime, loadTime - transferTime);
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: return %s, transfer %u ms, load %u ms\n", timeGetTime(), ok ? "done" : "FAILED", transferTime - m_resyncStartTime, loadTime - transferTime); fflush(stdout); }
+	if (m_resyncGameLost)
+		return FALSE;
+	if (m_resyncAbandoned && !TheGameEngine->getQuitting())
+	{
+		leaveAfterResync();
+		return TRUE;
+	}
+	if (!ok)
+	{
+		// still lost: Reconnect can be pressed again, the limit of the lost state goes on
+		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x043D\x0435 \x0443\x0434\x0430\x043B\x0441\x044F. \x041C\x043E\x0436\x043D\x043E \x043F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437. / The return failed. You can try again."));
+		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
+		return TRUE;
+	}
+
+	// the frames from the return on: everything is counted and sent again from here
+	m_lastFrame = m_lastResyncFrame - 1;
+	m_lastFrameCompleted = m_lastResyncFrame - 1;
+	m_lastExecutionFrame = m_lastResyncFrame - 1;
+	m_conMgr->finishReturn();
+	TheInGameUI->message(UnicodeString(L"\x0421\x043D\x043E\x0432\x0430 \x0432 \x043C\x0430\x0442\x0447\x0435. / Back in the match."));
+	return TRUE;
+}
+
+/**
+ * THE decision about the units of absent players: every computer calls it at the same frame, after the commands of that frame.
+ * For now (a): the units stay and do nothing; after RETURN_ABSENT_TIME they go as before (to an ally, or destroyed). At once if
+ * the match could otherwise not end: the players that are still there are all allies of each other and only absent players
+ * are left against them. Only synchronized state is used: the logic of the players and the frames of the absences.
+ */
+void Network::decideAbsentPlayers(UnsignedInt frame)
+{
+	Bool anyAbsent = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		anyAbsent = anyAbsent || (m_absentSince[i] != 0);
+	if (!anyAbsent)
+		return;
+	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * LOGICFRAMES_PER_SECOND;
+	const Bool neverEnds = wouldMatchNeverEnd();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_absentSince[i] == 0)
+			continue;
+		const Bool timeUp = frame >= m_absentSince[i] + absentFrames;
+		if (!timeUp && !neverEnds)
+			continue;
+		MatchLog::event("slot %d: %s, its units go as before (frame %u)", i, timeUp ? "absent too long" : "only absent players are left against the others", frame);
+		m_absentSince[i] = 0;
+		destroyPlayerOfSlot(i);
+	}
+}
+
+Bool Network::wouldMatchNeverEnd() const
+{
+	const Player *present[MAX_SLOTS];
+	Int presentCount = 0;
+	const Player *absent[MAX_SLOTS];
+	Int absentCount = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *gameSlot = TheGameInfo ? TheGameInfo->getConstSlot(i) : nullptr;
+		const Player *player = ThePlayerList->getPlayerFromSlotIndex(i);
+		if (gameSlot == nullptr || !gameSlot->isOccupied() || player == nullptr || !player->isPlayerActive())
+			continue;
+		if (m_absentSince[i] != 0)
+			absent[absentCount++] = player;
+		else
+			present[presentCount++] = player;
+	}
+	if (presentCount == 0 || absentCount == 0)
+		return FALSE;
+	for (Int a = 0; a < presentCount; ++a)
+	{
+		for (Int b = a + 1; b < presentCount; ++b)
+		{
+			if (present[a]->getRelationship(present[b]->getDefaultTeam()) != ALLIES
+					|| present[b]->getRelationship(present[a]->getDefaultTeam()) != ALLIES)
+				return FALSE;	// they can still fight each other
+		}
+	}
+	for (Int k = 0; k < absentCount; ++k)
+	{
+		if (present[0]->getRelationship(absent[k]->getDefaultTeam()) != ALLIES)
+			return TRUE;	// the only enemies left are absent
+	}
+	return FALSE;
 }
 
 void Network::leaveAfterResync()
@@ -754,6 +1318,29 @@ void Network::leaveAfterResync()
 }
 
 Bool Network::sendResyncFile(const AsciiString &path)
+{
+	if (!writeResyncFile(path))
+		return FALSE;
+
+	const UnsignedByte mask = m_conMgr->getConnectedPlayerMask();
+	const UnsignedShort fileID = m_conMgr->sendFileAnnounce(path, mask);
+	if (fileID == 0)
+		return FALSE;
+	if (mask != 0)
+		m_conMgr->sendFile(path, mask, fileID);
+
+	const UnsignedInt startTime = timeGetTime();
+	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_FILE_RECEIVED, RESYNC_SILENCE_TIMEOUT))
+	{
+		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT)
+			break;	// whoever has no save by now is handled like a player with a lost connection
+		if (!serviceResync())
+			return FALSE;
+	}
+	return TRUE;
+}
+
+Bool Network::writeResyncFile(const AsciiString &path)
 {
 	const AsciiString savePath = TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME);
 	const SaveResult result = TheGameState->saveGame(RESYNC_SAVE_NAME, L"Resync", SAVE_FILE_TYPE_NORMAL);
@@ -777,22 +1364,6 @@ Bool Network::sendResyncFile(const AsciiString &path)
 	header.saveCRC = computeCRC(save);
 	if (!writeWholeFile(path, &header, sizeof(header), &compressed[0], size))
 		return FALSE;
-
-	const UnsignedByte mask = m_conMgr->getConnectedPlayerMask();
-	const UnsignedShort fileID = m_conMgr->sendFileAnnounce(path, mask);
-	if (fileID == 0)
-		return FALSE;
-	if (mask != 0)
-		m_conMgr->sendFile(path, mask, fileID);
-
-	const UnsignedInt startTime = timeGetTime();
-	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_FILE_RECEIVED, RESYNC_SILENCE_TIMEOUT))
-	{
-		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT)
-			break;	// whoever has no save by now is handled like a player with a lost connection
-		if (!serviceResync())
-			return FALSE;
-	}
 	m_resyncBytes = size;
 	return TRUE;
 }
@@ -919,7 +1490,13 @@ Bool Network::loadResyncSave()
 
 Bool Network::performResync()
 {
-	const Bool result = performResyncSteps();
+	Bool result;
+	if (m_returnLoadRequested)
+		result = performReturnAsReturner();
+	else if (m_returnRequested)
+		result = performReturn();
+	else
+		result = performResyncSteps();
 	TheFramePacer->setWaitingForPlayers(FALSE);
 	return result;
 }
@@ -1443,6 +2020,10 @@ void Network::RelayCommandsToCommandList(UnsignedInt frame) {
 	}
 	m_playersToDisconnect.clear();
 
+#if !RETAIL_COMPATIBLE_NETWORKING
+	decideAbsentPlayers(frame);
+#endif
+
 	deleteInstance(netcmdlist);
 }
 
@@ -1503,10 +2084,37 @@ void Network::processRunAheadCommand(NetRunAheadCommandMsg *msg) {
 void Network::processDestroyPlayerCommand(NetDestroyPlayerCommandMsg *msg)
 {
 	UnsignedInt slotIndex = msg->getPlayerIndex();
+#if !RETAIL_COMPATIBLE_NETWORKING
+	if (slotIndex & DESTROYPLAYER_RETURN_FLAG)
+	{
+		processReturnCommand((Int)(slotIndex & ~DESTROYPLAYER_RETURN_FLAG));
+		return;
+	}
+#endif
 	DEBUG_ASSERTCRASH(slotIndex < MAX_SLOTS, ("Bad slot index"));
 	if (slotIndex >= MAX_SLOTS)
 		return;
 
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @feature DarBaala 26/12/2026 The units of a removed player wait for it: it can come back. decideAbsentPlayers
+	// gives them away as before, on every computer at the same frame.
+	if (ThePlayerList->getPlayerFromSlotIndex(slotIndex) != nullptr)
+	{
+		if (m_absentSince[slotIndex] == 0)
+		{
+			m_absentSince[slotIndex] = TheGameLogic->getFrame();
+			MatchLog::event("slot %u is absent from frame %u: its units wait up to %u s for its return", slotIndex, m_absentSince[slotIndex], RETURN_ABSENT_TIME / 1000);
+		}
+		return;
+	}
+#endif
+	destroyPlayerOfSlot((Int)slotIndex);
+	DEBUG_LOG(("Saw DestroyPlayer from %d about %d for frame %d on frame %d", msg->getPlayerID(), msg->getPlayerIndex(),
+		msg->getExecutionFrame(), TheGameLogic->getFrame()));
+}
+
+void Network::destroyPlayerOfSlot(Int slotIndex)
+{
 	Player *pPlayer = ThePlayerList->getPlayerFromSlotIndex(slotIndex);
 	if (pPlayer)
 	{
@@ -1520,9 +2128,6 @@ void Network::processDestroyPlayerCommand(NetDestroyPlayerCommandMsg *msg)
 		msg->friend_setPlayerIndex(pPlayer->getPlayerIndex());
 		TheCommandList->appendMessage(msg);
 	}
-
-	DEBUG_LOG(("Saw DestroyPlayer from %d about %d for frame %d on frame %d", msg->getPlayerID(), msg->getPlayerIndex(),
-		msg->getExecutionFrame(), TheGameLogic->getFrame()));
 }
 
 /**
@@ -1571,6 +2176,7 @@ void Network::update()
 	if (DisconnectManager::takeReconnectRequest() && (m_localStatus == NETLOCALSTATUS_INGAME)) {
 		startReturn();
 	}
+	updateReturn();
 #endif
 
 	if (m_localStatus == NETLOCALSTATUS_LEFT) {
