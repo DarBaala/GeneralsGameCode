@@ -1103,6 +1103,13 @@ Bool Network::performReturn()
 			}
 		}
 		transferTime = timeGetTime() - m_resyncStartTime;
+		if (!ok && FrameShots::getLanTestSlot() >= 0)
+			m_conMgr->printStall();
+		if (!ok)
+		{
+			// at once, so that the others do not wait for it to load
+			m_conMgr->removeFailedReturn(slot);
+		}
 		if (ok)
 		{
 			m_conMgr->startReturnCatchUp(slot, m_lastResyncFrame, m_lastFrameCompleted);

@@ -729,6 +729,12 @@ void Connection::printQueue() {
 	}
 	printf("    %d messages in the queue, retry time %d, latency %.1f, last send %d ms ago, room %d, retries %d\n", count, (Int)getRetryTime(), m_averageLatency,
 		(Int)(timeGetTime() - m_lastTimeSent), (Int)m_transport->hasSendRoom(), m_numRetries);
+	if (m_bulkTransfer) {
+		Bool hasUnsent = FALSE;
+		const Int inFlight = countBulkChunks(&hasUnsent);
+		printf("    file pacing: %d chunks in flight here, unsent %d, share %d, window %d, chunk rtt %.0f+-%.0f (min %.0f), last chunk ack %d ms ago\n", inFlight, (Int)hasUnsent,
+			m_bulkShare, s_bulkPace.window, s_bulkPace.srtt, s_bulkPace.rttVar, s_bulkPace.minRtt, m_lastChunkAckTime ? (Int)(timeGetTime() - m_lastChunkAckTime) : -1);
+	}
 }
 
 void Connection::setBulkTransfer(Bool bulkTransfer) {
