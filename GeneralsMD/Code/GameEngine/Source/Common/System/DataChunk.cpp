@@ -37,6 +37,9 @@
 // If verbose, lots of debug logging.
 #define not_VERBOSE
 
+// Far above the biggest map: the largest shipped map unpacks to about 7 MB.
+static const Int MAX_UNCOMPRESSED_MAP_SIZE = 256 * 1024 * 1024;
+
 CachedFileInputStream::CachedFileInputStream():m_buffer(nullptr),m_size(0)
 {
 }
@@ -61,9 +64,18 @@ Bool CachedFileInputStream::open(AsciiString path)
 		m_pos=0;
 	}
 
+	// TheSuperHackers @security DarBaala 25/12/2026 A map that a host sends is unpacked here. The Huffman and B-tree decoders of EA
+	// take no sizes at all and no shipped file uses them. The size in the header is checked before it is allocated. Refused data
+	// stays packed, and the map parser refuses it, as after a failed decompression.
+	const CompressionType compType = CompressionManager::getCompressionType(m_buffer, m_size);
+	const Int headerLen = CompressionManager::getUncompressedSize(m_buffer, m_size);
 	if (CompressionManager::isDataCompressed(m_buffer, m_size) == 0)
 	{
 		//DEBUG_LOG(("CachedFileInputStream::open() - file %s is uncompressed at %d bytes!", path.str(), m_size));
+	}
+	else if (compType == COMPRESSION_HUFF || compType == COMPRESSION_BTREE || headerLen <= 0 || headerLen > MAX_UNCOMPRESSED_MAP_SIZE)
+	{
+		DEBUG_LOG(("CachedFileInputStream::open() - file %s: packed data refused (type %d, %d bytes)", path.str(), (Int)compType, headerLen));
 	}
 	else
 	{

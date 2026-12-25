@@ -305,12 +305,9 @@ Int CompressionManager::decompressData( void *srcVoid, Int srcLen, void *destVoi
 	}
 	if (compType == COMPRESSION_REFPACK)
 	{
-		Int slen = srcLen - 8;
-		Int ret = REF_decode(dest, src+8, &slen);
-		if (ret)
-			return ret;
-		else
-			return 0;
+		// TheSuperHackers @security DarBaala 25/12/2026 Maps are packed like this, also maps that a host sends. Decode only inside
+		// both buffers; broken data gives 0 instead of reading and writing outside.
+		return REF_decode_bounded(dest, destLen, src+8, srcLen-8);
 	}
 
 	if (compType == COMPRESSION_NOXLZH)
