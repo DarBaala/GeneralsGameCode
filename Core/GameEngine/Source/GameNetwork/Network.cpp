@@ -843,6 +843,8 @@ void Network::updateReturn()
 			continue;
 		if (reply.result == ConnectionManager::RETURN_RESULT_ACCEPTED)
 		{
+			if (reply.returnFrame <= m_returnReply.returnFrame)
+				continue;	// late, of an earlier attempt
 			m_returnReply = reply;
 			m_returnRouter = from;
 			m_returnAsking = FALSE;
@@ -1064,7 +1066,7 @@ Bool Network::performReturn()
 		while (ok)
 		{
 			const UnsignedInt now = timeGetTime();
-			ready = ready || m_conMgr->takeReturnReady(slot);
+			ready = ready || m_conMgr->takeReturnReady(slot, m_lastResyncFrame);
 			if (!ready && now - lastReply >= 500)
 			{
 				lastReply = now;
@@ -1190,7 +1192,7 @@ Bool Network::performReturnAsReturner()
 		if (now - lastReady >= 500)
 		{
 			lastReady = now;
-			m_conMgr->sendReturnControl(host, ConnectionManager::RETURN_CONTROL_READY, nullptr, 0);
+			m_conMgr->sendReturnControl(host, ConnectionManager::RETURN_CONTROL_READY, &m_lastResyncFrame, sizeof(m_lastResyncFrame));
 		}
 		if (now - m_resyncStartTime > RETURN_HOLD_LIMIT || !m_conMgr->isPlayerConnected(host)
 				|| now - m_conMgr->getLastPacketTime(host) > RESYNC_SILENCE_TIMEOUT || !serviceResync())

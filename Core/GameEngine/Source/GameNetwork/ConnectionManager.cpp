@@ -302,7 +302,7 @@ ConnectionManager::ConnectionManager()
 	m_returnReplyValid = FALSE;
 	m_returnReplyFrom = -1;
 	memset(&m_returnReply, 0, sizeof(m_returnReply));
-	m_returnReadyFrom = 0;
+	memset(m_returnReadyFrame, 0, sizeof(m_returnReadyFrame));
 	m_catchUpSlot = -1;
 	m_catchUpFrom = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
@@ -388,7 +388,7 @@ void ConnectionManager::init()
 	m_returnReplyValid = FALSE;
 	m_returnReplyFrom = -1;
 	memset(&m_returnReply, 0, sizeof(m_returnReply));
-	m_returnReadyFrom = 0;
+	memset(m_returnReadyFrame, 0, sizeof(m_returnReadyFrame));
 	m_catchUpSlot = -1;
 	m_catchUpFrom = 0;
 
@@ -2855,7 +2855,10 @@ void ConnectionManager::processReturnControl(const UnsignedByte *data, Int len, 
 		m_returnReplyValid = TRUE;
 		break;
 	case RETURN_CONTROL_READY:
-		m_returnReadyFrom |= (UnsignedByte)(1 << slot);
+		// it names the return it is ready for: a late one of an earlier attempt does not count
+		if (payloadLength != (Int)sizeof(UnsignedInt))
+			return;
+		memcpy(&m_returnReadyFrame[slot], payload, sizeof(UnsignedInt));
 		break;
 	default:
 		break;
@@ -2882,12 +2885,9 @@ Bool ConnectionManager::takeReturnReply(Int *from, ReturnReplyPayload *reply)
 	return TRUE;
 }
 
-Bool ConnectionManager::takeReturnReady(Int slot)
+Bool ConnectionManager::takeReturnReady(Int slot, UnsignedInt returnFrame)
 {
-	if (slot < 0 || slot >= MAX_SLOTS || !(m_returnReadyFrom & (1 << slot)))
-		return FALSE;
-	m_returnReadyFrom &= (UnsignedByte)~(1 << slot);
-	return TRUE;
+	return slot >= 0 && slot < MAX_SLOTS && returnFrame != 0 && m_returnReadyFrame[slot] == returnFrame;
 }
 
 Bool ConnectionManager::isLocalLost() const

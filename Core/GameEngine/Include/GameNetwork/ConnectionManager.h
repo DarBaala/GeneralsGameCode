@@ -275,7 +275,7 @@ public:
 #pragma pack(pop)
 	Bool takeReturnRequest(Int *slot, ReturnRequestPayload *request);	///< the latest request that came in (packet router)
 	Bool takeReturnReply(Int *from, ReturnReplyPayload *reply);	///< the latest reply that came in (lost computer)
-	Bool takeReturnReady(Int slot);					///< the returning computer is ready for the save
+	Bool takeReturnReady(Int slot, UnsignedInt returnFrame);	///< the returning computer is ready for the save of this return
 	Bool isLocalLost() const;						///< this computer is lost and waits for Reconnect
 	void readdPlayer(Int slot);						///< a removed player comes back: its connection and frame data again
 	void prepareReturn(UnsignedByte connectedMask, const UnsignedByte *fallback, Int routerSlot);	///< on the returning computer
@@ -299,7 +299,7 @@ protected:
 	Bool m_returnReplyValid;
 	Int m_returnReplyFrom;
 	ReturnReplyPayload m_returnReply;
-	UnsignedByte m_returnReadyFrom;
+	UnsignedInt m_returnReadyFrame[MAX_SLOTS];		///< the frame of the return each computer said it is ready for
 	Int m_catchUpSlot;								///< the frames of the others go to this returning player too, -1 = none
 	UnsignedInt m_catchUpFrom;
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
