@@ -457,11 +457,13 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	GadgetListBoxAddEntryText(listboxChatWindow, str, chatSystemColor, -1, 0);
 #endif
 
-	// TheLAN->init() sets us to be in a LAN menu screen automatically.
-	TheLAN->init();
+	// TheSuperHackers @fix The address comes first: init() opens the port on the address it has, and a new LANAPI has none,
+	// so the port was open on all addresses for a moment and Windows asked about the firewall for a new exe.
 	if (TheLAN->SetLocalIP(IP) == FALSE) {
 		LANSocketErrorDetected = TRUE;
 	}
+	// TheLAN->init() sets us to be in a LAN menu screen automatically.
+	TheLAN->init();
 
 	// TheSuperHackers @feature Shows the address in use, so that friends can see they are in the same network.
 	{
