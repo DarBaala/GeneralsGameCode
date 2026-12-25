@@ -3,6 +3,7 @@
 #include "Common/GlobalData.h"
 #include "Common/GameEngine.h"
 #include "Common/NameKeyGenerator.h"
+#include "GameClient/Display.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GameClient.h"
@@ -316,6 +317,8 @@ namespace
 	// menu        main menu for 180 s, then quit
 	// lan<N>      main menu 20 s, LAN lobby, host a game, then 6 rounds: slots 1..N (N = 1..7) get another computer player
 	//             level, 1.5 s apart; then 10 s and quit. Every action goes to hitch_sum.csv as a "# action" line.
+	// texts       main menu 20 s, options menu: picture texts_options.png, keyboard menu (selection commands): picture
+	//             texts_keys.png, both in the user data folder; then quit. For checking menu texts on the real screen.
 	std::string s_test;
 	int s_testStep = -1;
 	double s_testNextMs = 0.0;
@@ -408,6 +411,39 @@ namespace
 		{
 			quitTest();
 			s_testStep = -2;
+			return;
+		}
+		if (s_test == "texts")
+		{
+			const int step = s_testStep++;
+			if (step == 0)
+			{
+				clickButton("MainMenu.wnd:ButtonOptions");
+				s_testNextMs = ms + 5000.0;
+			}
+			else if (step == 1 || step == 4)
+			{
+				std::string path = std::string(TheGlobalData->getPath_UserData().str()) + (step == 1 ? "texts_options.png" : "texts_keys.png");
+				if (TheDisplay != nullptr)
+					TheDisplay->takeScreenShotToFile(SCREENSHOT_PNG, path.c_str());
+				testAction(("picture " + path).c_str(), TheDisplay != nullptr);
+				s_testNextMs = ms + 3000.0;
+			}
+			else if (step == 2)
+			{
+				clickButton("OptionsMenu.wnd:ButtonKeyboardOptions");
+				s_testNextMs = ms + 5000.0;
+			}
+			else if (step == 3)
+			{
+				selectCombo("KeyboardOptionsMenu.wnd:ComboBoxCategoryList", 3);	// CATEGORY_SELECTION
+				s_testNextMs = ms + 3000.0;
+			}
+			else
+			{
+				quitTest();
+				s_testStep = -2;
+			}
 			return;
 		}
 		if (s_test.compare(0, 3, "lan") != 0)
