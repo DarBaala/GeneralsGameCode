@@ -736,7 +736,13 @@ void Transport::stopThread()
 	if (WaitForSingleObject((HANDLE)m_thread, THREAD_STOP_WAIT) != WAIT_OBJECT_0)
 	{
 		DEBUG_CRASH(("Transport::stopThread - the network thread did not end"));
-		TerminateThread((HANDLE)m_thread, 1);
+		// Without -netSim the thread allocates nothing and takes no lock but ours, which goes away right after, so ending it
+		// is safe. With -netSim (test builds) it allocates in the delay queue: killing it could leave the allocator lock
+		// held, so there it is waited for. The Transport is deleted after this, so the thread can't simply be left running.
+		if (m_netSim == nullptr)
+			TerminateThread((HANDLE)m_thread, 1);
+		else
+			WaitForSingleObject((HANDLE)m_thread, INFINITE);
 	}
 	CloseHandle((HANDLE)m_thread);
 	m_thread = nullptr;

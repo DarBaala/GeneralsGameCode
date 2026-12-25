@@ -65,6 +65,11 @@ static const time_t STALL_RECORD_TIME = 1000;
 // before the hard limit ends the match for everyone.
 static const time_t BUSY_PROTECT_TIME = STALL_LIMIT_WARNING_TIME - 5000;
 static const time_t BUSY_END_GRACE_TIME = 10000;
+// When the protection ends, updateBusyPlayers shortens both timeouts of that player to at most BUSY_END_GRACE_TIME, wherever
+// they started (with the resends of its network thread the silence timeout starts when the disconnect screen comes on, not at
+// its last real packet). So a busy player that does not come back is removed at the latest at a stall of
+// BUSY_PROTECT_TIME + BUSY_END_GRACE_TIME, before the hard limit ends the match for everybody.
+static_assert(BUSY_PROTECT_TIME + BUSY_END_GRACE_TIME + 5000 <= STALL_HARD_LIMIT_TIME, "a busy player must be removed before the hard limit");
 #endif
 
 static Bool s_leaveRequested = FALSE;
