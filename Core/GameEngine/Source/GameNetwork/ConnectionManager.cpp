@@ -1362,6 +1362,24 @@ void ConnectionManager::update(Bool isInGame) {
 
 	m_transport->doRecv();
 
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @bugfix The time of the last packet of each player was only set when the packets were taken apart, after the
+	// disconnect manager had looked at it. After a long frame (a hitch, a stalling disk) every player then looked silent for one
+	// update, and a computer that waited for a lost player for over 60 s took itself for the lost one and left the match.
+	{
+		const UnsignedInt now = timeGetTime();
+		for (size_t i = 0; i < ARRAY_SIZE(m_transport->m_inBuffer); ++i) {
+			if (m_transport->m_inBuffer[i].length <= 0) {
+				break;
+			}
+			const Int slot = getSlotOfAddress(m_transport->m_inBuffer[i].addr, m_transport->m_inBuffer[i].port);
+			if (slot >= 0 && slot < MAX_SLOTS) {
+				m_lastPacketTime[slot] = now;
+			}
+		}
+	}
+#endif
+
 	// TheSuperHackers @bugfix During a resync the players that are still behind must get the frames they miss, and a lost player
 	// must be removed, or the others wait for each other for ever.
 	if (isInGame || m_resyncFrame != 0) {

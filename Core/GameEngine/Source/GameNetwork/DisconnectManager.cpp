@@ -129,6 +129,7 @@ DisconnectManager::DisconnectManager()
 	m_stallLogged = FALSE;
 	m_lastStallLog = 0;
 	m_lastStallRecord = 0;
+	m_lastFlowUpdate = 0;
 #endif
 
 	for( i = 0; i < MAX_SLOTS; ++i) {
@@ -216,6 +217,7 @@ void DisconnectManager::init() {
 	m_stallLogged = FALSE;
 	m_lastStallLog = 0;
 	m_lastStallRecord = 0;
+	m_lastFlowUpdate = 0;
 	s_leaveRequested = FALSE;
 #endif
 
@@ -768,6 +770,7 @@ void DisconnectManager::nextFrame(UnsignedInt frame, ConnectionManager *conMgr) 
 	m_noConnectionShown = FALSE;
 	m_limitWarningShown = FALSE;
 	m_hearsNoOne = FALSE;
+	m_lastFlowUpdate = 0;
 #endif
 	m_lastFrame = frame;
 	m_lastFrameTime = timeGetTime();
@@ -1163,6 +1166,11 @@ void DisconnectManager::updateStallFlow(ConnectionManager *conMgr, time_t stalle
 		}
 	}
 	m_hearsNoOne = hearsNoOne(conMgr);
+	// right after a long frame of this computer the silence may be its own: decide on the next update
+	if ((m_lastFlowUpdate != 0) && ((now - m_lastFlowUpdate) > SILENT_PLAYER_TIME / 2)) {
+		m_hearsNoOne = FALSE;
+	}
+	m_lastFlowUpdate = now;
 
 	if (stalledTime <= TheGlobalData->m_networkDisconnectTime) {
 		return;

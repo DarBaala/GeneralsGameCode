@@ -144,6 +144,7 @@ protected:
 	Bool m_stallLogged;
 	time_t m_lastStallLog;
 	time_t m_lastStallRecord;
+	time_t m_lastFlowUpdate;		///< when updateStallFlow ran last: after a long frame the packets that came meanwhile are not counted yet
 #endif
 	time_t m_packetRouterTimeout;
 
