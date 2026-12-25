@@ -27,7 +27,7 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/CommandLine.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "Common/CRCDebug.h"
 #include "Common/FrameRateLimit.h"
