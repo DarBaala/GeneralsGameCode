@@ -246,5 +246,6 @@ private:
 	void printNetStats(Bool atEnd);
 	time_t m_lastNetStatsTime;
 	time_t m_runAheadLowSince;		///< since when the computed run-ahead is lower than the present one
+	Int m_sentRunAhead;				///< the run-ahead this computer sent last as packet router, 0 before the first
 	// -----------------------------------------------------------------------------
 };

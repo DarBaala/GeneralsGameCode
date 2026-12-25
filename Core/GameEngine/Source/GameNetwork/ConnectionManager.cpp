@@ -289,6 +289,7 @@ ConnectionManager::ConnectionManager()
 	m_relaysSkipped = 0;
 	m_lastNetStatsTime = 0;
 	m_runAheadLowSince = 0;
+	m_sentRunAhead = 0;
 }
 
 /**
@@ -300,6 +301,7 @@ void ConnectionManager::init()
 	m_relaysSkipped = 0;
 	m_lastNetStatsTime = 0;
 	m_runAheadLowSince = 0;
+	m_sentRunAhead = 0;
 //	if (m_transport == nullptr) {
 //		m_transport = new Transport;
 //	}
@@ -1475,6 +1477,13 @@ void ConnectionManager::update(Bool isInGame) {
 void ConnectionManager::printNetStats(Bool atEnd) {
 	printf("net %s frame %u: run-ahead %u, frame rate %u, relays skipped %u", atEnd ? "at the end" : "so far", TheGameLogic->getFrame(),
 		TheNetwork != nullptr ? TheNetwork->getRunAhead() : 0, TheNetwork != nullptr ? TheNetwork->getFrameRate() : 0, m_relaysSkipped);
+	printf(", latency own %.0f ms, max %.0f ms (", m_frameMetrics.getAverageLatency() * 1000.0f, getMaximumLatency() * 1000.0f);
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		if (isPlayerConnected(i)) {
+			printf(" %d:%.0f", i, m_latencyAverages[i] * 1000.0f);
+		}
+	}
+	printf(" )");
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		if (m_connections[i] == nullptr) {
 			continue;
@@ -1535,21 +1544,25 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			newRunAhead = clamp<Int>(MIN_RUNAHEAD, newRunAhead, MAX_FRAMES_AHEAD / 2);
 
 #if !RETAIL_COMPATIBLE_NETWORKING
-			// TheSuperHackers @tweak Up at once, down only after the lower value held for a while, one frame at a time. A short
-			// calm moment then does not take away the cushion that the next spike needs.
-			if (newRunAhead < oldRunAhead) {
+			// TheSuperHackers @tweak Up at once, down only after the lower value held for a while, then half of the gap per step.
+			// A short calm moment then does not take away the cushion that the next spike needs, and a high run-ahead after a
+			// spike is gone within seconds. The steps count from the value sent last, because a sent value takes effect only
+			// a run-ahead later.
+			const Int presentRunAhead = (m_sentRunAhead > 0) ? m_sentRunAhead : oldRunAhead;
+			if (newRunAhead < presentRunAhead) {
 				if (m_runAheadLowSince == 0) {
 					m_runAheadLowSince = curTime;
 				}
 				if ((curTime - m_runAheadLowSince) >= RUNAHEAD_DOWN_HOLD_TIME) {
-					newRunAhead = oldRunAhead - 1;
+					newRunAhead = std::max(newRunAhead, presentRunAhead - std::max(1, (presentRunAhead - newRunAhead) / 2));
 					m_runAheadLowSince = curTime;
 				} else {
-					newRunAhead = oldRunAhead;
+					newRunAhead = presentRunAhead;
 				}
 			} else {
 				m_runAheadLowSince = 0;
 			}
+			m_sentRunAhead = newRunAhead;
 #endif
 
 			NetRunAheadCommandMsg *msg = newInstance(NetRunAheadCommandMsg);

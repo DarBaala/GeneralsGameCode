@@ -140,6 +140,11 @@ void FrameMetrics::processLatencyResponse(UnsignedInt frame) {
 	const Real latencySum = std::accumulate(m_latencyList, m_latencyList + TheGlobalData->m_networkLatencyHistoryLength, 0.0f);
 	m_averageLatency = latencySum / (Real)TheGlobalData->m_networkLatencyHistoryLength;
 #if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @bugfix A reply that took longer than the largest run-ahead can cover comes from a stopped computer, not
+	// from the line. Such a sample would hold the run-ahead at its top for the whole window; the stall flow handles the stop.
+	if (timeDiff > LATENCY_SAMPLE_MAX_MS) {
+		return;
+	}
 	m_latencyWindow[frame % LATENCY_WINDOW] = (Real)timeDiff / (Real)1000;
 	Real sum = 0.0f;
 	Real highest = 0.0f;

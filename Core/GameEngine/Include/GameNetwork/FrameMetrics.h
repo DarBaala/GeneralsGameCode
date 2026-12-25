@@ -70,7 +70,7 @@ protected:
 #if !RETAIL_COMPATIBLE_NETWORKING
 	// TheSuperHackers @tweak The run-ahead follows the spread of the latency of the last seconds, not a long average, and the pace
 	// follows the frame rate of the last seconds without single slow seconds.
-	enum { LATENCY_WINDOW = 90, FPS_WINDOW = 5 };
+	enum { LATENCY_WINDOW = 90, FPS_WINDOW = 5, LATENCY_SAMPLE_MAX_MS = 2500 };
 	Real m_latencyWindow[LATENCY_WINDOW];	///< seconds, indexed by frame
 	Real m_fpsWindow[FPS_WINDOW];
 	Int m_fpsWindowIndex;
