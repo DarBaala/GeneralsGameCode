@@ -68,6 +68,7 @@ Connection::Connection() {
 	m_minRtt = -1.0f;
 	m_minRttTime = 0;
 	m_repeatLevel = REPEAT_LEVEL_MAX;
+	m_spacingLevel = 0;
 	m_levelTime = 0;
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
@@ -117,6 +118,7 @@ void Connection::init() {
 	m_minRtt = -1.0f;
 	m_minRttTime = 0;
 	m_repeatLevel = REPEAT_LEVEL_MAX;
+	m_spacingLevel = 0;
 	m_levelTime = 0;
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
@@ -273,7 +275,7 @@ UnsignedInt Connection::doSend() {
 		return 0;
 	}
 
-	if (!m_bulkTransfer && (curtime - m_lastTimeSent) < m_frameGrouping) {
+	if (!m_bulkTransfer && (curtime - m_lastTimeSent) < (m_frameGrouping << m_spacingLevel)) {
 		return 0;
 	}
 
@@ -294,7 +296,7 @@ UnsignedInt Connection::doSend() {
 	Bool hasDue = FALSE;
 	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); (ref != nullptr) && (hasDue == FALSE); ref = ref->getNext()) {
 		const time_t t = ref->getTimeLastSent();
-		hasDue = (t == -1) || ((curtime - t) > retryTime);
+		hasDue = (t == -1) || ((curtime - t) > getRetryTime(retryTime, ref));
 	}
 	if (hasDue == FALSE) {
 		return 0;
@@ -326,7 +328,7 @@ UnsignedInt Connection::doSend() {
 				continue;
 			}
 
-			const Bool isDue = (timeLastSent == -1) || ((curtime - timeLastSent) > retryTime);
+			const Bool isDue = (timeLastSent == -1) || ((curtime - timeLastSent) > getRetryTime(retryTime, msg));
 			// a command sent in an earlier packet that is not acknowledged yet
 			const Bool isRepeat = (isDue == FALSE) && repeatRoom && (msg->getSendCount() <= m_repeatLevel) && ((curtime - timeLastSent) >= m_frameGrouping);
 
@@ -473,7 +475,16 @@ time_t Connection::getRetryTime() const {
 	// TheSuperHackers @tweak From the round trip time and its spread, as TCP does, instead of four times a long average that the
 	// loading phase spoiled. The other side acknowledges with its next packet, so up to one more packet spacing is added.
 	const time_t retryTime = (time_t)(m_srtt + std::max(4.0f * m_rttVar, 2.0f * (Real)m_frameGrouping)) + m_frameGrouping;
-	return std::max<time_t>(std::max<time_t>(RETRY_TIME_MIN, 2 * m_frameGrouping), std::min<time_t>(retryTime, m_retryTime));
+	// The upper limit grows with a long round trip: a full line answers late, and sending everything again every 2 s fills it further.
+	const time_t upper = std::max<time_t>(m_retryTime, (time_t)(m_srtt * 1.5f));
+	return std::max<time_t>(std::max<time_t>(RETRY_TIME_MIN, 2 * m_frameGrouping), std::min<time_t>(retryTime, upper));
+}
+
+// TheSuperHackers @bugfix Each further retry of the same command waits twice as long (up to 8 times). Repeats of the present
+// level do not count. With a full line the retries made it fuller, until the match nearly stood.
+time_t Connection::getRetryTime(time_t retryTime, const NetCommandRef *ref) const {
+	const Int retries = (Int)ref->getSendCount() - 1 - m_repeatLevel;
+	return retryTime << clamp<Int>(0, retries, 3);
 }
 
 void Connection::updateRoundTrip(Real sample) {
@@ -512,6 +523,14 @@ void Connection::updateRepeatLevel(time_t now) {
 		target = 1;
 	}
 	if ((queueTime > std::max(250.0f, 2.0f * base)) || (retryShare > 0.10f)) {
+		target = 0;
+	}
+	// TheSuperHackers @tweak If the line stays full without repeats, packets go out less often, so that more commands share one
+	// packet and its header: every 2nd, then every 4th packet spacing. Back one step per window once the queue is short.
+	if ((target == 0) && (m_repeatLevel == 0)) {
+		m_spacingLevel = std::min(m_spacingLevel + 1, 2);
+	} else if ((target == REPEAT_LEVEL_MAX) && (m_spacingLevel > 0)) {
+		--m_spacingLevel;
 		target = 0;
 	}
 	// fewer repeats at once, more again only one step per window
