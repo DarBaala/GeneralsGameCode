@@ -1191,8 +1191,51 @@ void FrameShots::writeSave(UnsignedInt frame)
 	fflush(s_savesCsv);
 }
 
+#if RTS_NETWORK_SIMULATION
+// Test builds, -lanTest copies only: a picture on request of a test script. The script writes shot.req (a short Latin name)
+// into the user data folder; the last rendered image goes to shot_<name>.png there. Pictures of a window on a hidden desktop
+// cannot be taken from outside: the Direct3D image never reaches the window there.
+static void serviceShotRequest()
+{
+	static UnsignedInt s_lastCheck = 0;
+	const UnsignedInt now = timeGetTime();
+	if (now - s_lastCheck < 500 || TheDisplay == nullptr)
+		return;
+	s_lastCheck = now;
+	AsciiString request = TheGlobalData->getPath_UserData();
+	request.concat("shot.req");
+	FILE *f = fopen(request.str(), "rb");
+	if (f == nullptr)
+		return;
+	char name[40] = {};
+	const size_t n = fread(name, 1, sizeof(name) - 1, f);
+	fclose(f);
+	DeleteFileA(request.str());
+	for (size_t i = 0; i < n; ++i)
+	{
+		const char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+		{
+			name[i] = '\0';
+			break;
+		}
+	}
+	if (name[0] == '\0')
+		return;
+	AsciiString path = TheGlobalData->getPath_UserData();
+	path.concat("shot_");
+	path.concat(name);
+	path.concat(".png");
+	TheDisplay->takeScreenShotToFile(SCREENSHOT_PNG, path.str());
+}
+#endif
+
 void FrameShots::onClientUpdated()
 {
+#if RTS_NETWORK_SIMULATION
+	if (s_lanTestSlot >= 0)
+		serviceShotRequest();
+#endif
 	if (!s_enabled)
 		return;
 

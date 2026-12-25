@@ -509,6 +509,15 @@ static void startCommandLineLanTest()
 	const Int players = FrameShots::getLanTestPlayers();
 	const Int localSlot = FrameShots::getLanTestSlot();
 
+	extern Bool TheTestLanLobby;
+	if (TheTestLanLobby)
+	{
+		// the lobby takes this address with -multiInstance, as the player's own choice
+		TheWritableGlobalData->m_defaultIP = firstIP + localSlot;
+		TheShell->push("Menus/LanLobbyMenu.wnd");
+		return;
+	}
+
 	TheLAN = NEW LANAPI;
 	// The address comes first: init() opens the port, and on all addresses Windows asks about the firewall for every test build.
 	TheLAN->SetLocalIP(firstIP + localSlot);

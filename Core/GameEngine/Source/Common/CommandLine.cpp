@@ -1452,6 +1452,14 @@ Int parseTestRejoin(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @test -lanLobby: with -lanTest, the copy opens the LAN lobby with its test address instead of a match.
+Bool TheTestLanLobby = FALSE;
+Int parseTestLanLobby(char *args[], int num)
+{
+	TheTestLanLobby = TRUE;
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -2045,6 +2053,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testHang", parseTestHang },
 	{ "-autoReconnect", parseTestAutoReconnect },
 	{ "-rejoin", parseTestRejoin },
+	{ "-lanLobby", parseTestLanLobby },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 	{ "-forcefullviewport", parseFullViewport },

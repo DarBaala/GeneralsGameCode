@@ -39,6 +39,7 @@
 #include "Common/GlobalData.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/DisconnectMenu.h"
+#include "Common/MatchLog.h"
 #include "GameClient/GameWindowManager.h"
 #include "Common/NameKeyGenerator.h"
 
@@ -184,6 +185,12 @@ void ShowDisconnectReconnectButton(Bool show)
 		}
 		buttonReconnectWindow = TheWindowManager->gogoGadgetPushButton(buttonQuitWindow->winGetParent(),
 			buttonQuitWindow->winGetStatus() | WIN_STATUS_ENABLED, buttonX, buttonY, buttonWidth, height, &instData, quitData->m_font, FALSE);
+		if (buttonReconnectWindow != nullptr)
+		{
+			Int screenX = 0, screenY = 0;
+			buttonReconnectWindow->winGetScreenPosition(&screenX, &screenY);
+			MatchLog::event("ui: Reconnect button at %d,%d size %d,%d", screenX, screenY, buttonWidth, height);
+		}
 		if (buttonReconnectWindow != nullptr)
 			GadgetButtonSetText(buttonReconnectWindow, UnicodeString(L"\x041F\x0435\x0440\x0435\x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x044C\x0441\x044F"));
 	}

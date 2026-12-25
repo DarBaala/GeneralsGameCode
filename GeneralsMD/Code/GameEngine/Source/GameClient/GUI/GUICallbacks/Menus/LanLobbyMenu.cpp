@@ -64,6 +64,7 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
 #include "GameNetwork/MatchReturn.h"
+#include "Common/MatchLog.h"
 
 Bool LANisShuttingDown = false;
 Bool LANbuttonPushed = false;
@@ -393,7 +394,12 @@ static void createReturnButton()
 	buttonReturn = TheWindowManager->gogoGadgetPushButton(buttonDirectConnect->winGetParent(),
 		buttonDirectConnect->winGetStatus() | WIN_STATUS_ENABLED, x, y + height + 6, width, height, &instData, look->m_font, FALSE);
 	if (buttonReturn != nullptr)
+	{
 		GadgetButtonSetText(buttonReturn, UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)));
+		Int screenX = 0, screenY = 0;
+		buttonReturn->winGetScreenPosition(&screenX, &screenY);
+		MatchLog::event("ui: return button at %d,%d size %d,%d", screenX, screenY, width, height);
+	}
 }
 
 void LanLobbyMenuInit( WindowLayout *layout, void *userData )
