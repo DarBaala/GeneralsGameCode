@@ -1465,6 +1465,7 @@ void ConnectionManager::update(Bool isInGame) {
 	// send any necessary keep-alive packets.
 	doKeepAlive();
 
+	Connection::beginBulkSendPass(m_connections, MAX_SLOTS);
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		if (m_connections[i] != nullptr) {
 			/*
@@ -2230,6 +2231,7 @@ void ConnectionManager::flushConnections() {
 	// TheSuperHackers @bugfix arcticdolphin 12/10/2026 Send now, the connections are deleted right after and must not wait for their frame grouping.
 	setFrameGrouping(0);
 
+	Connection::beginBulkSendPass(m_connections, MAX_SLOTS);
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		if (m_connections[i] != nullptr) {
 //			DEBUG_LOG(("ConnectionManager::flushConnections - flushing connection to player %d", i));
@@ -2649,6 +2651,21 @@ Int ConnectionManager::getFileTransferProgress(Int playerID, AsciiString path)
 	return 0;
 }
 
+
+// TheSuperHackers @feature DarBaala 26/12/2026 A slow line that still makes progress is not cut by the time limit of a transfer.
+Bool ConnectionManager::isFileStillMoving(const AsciiString &path, Int progress, UnsignedInt stuckTime)
+{
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i == m_localSlot || m_connections[i] == nullptr || getFileTransferProgress(i, path) >= progress)
+			continue;
+		const UnsignedInt lastAck = (UnsignedInt)m_connections[i]->getLastChunkAckTime();
+		if (lastAck != 0 && now - lastAck < stuckTime)
+			return TRUE;
+	}
+	return FALSE;
+}
 
 UnsignedInt ConnectionManager::getMatchFrame() const
 {

@@ -66,6 +66,7 @@
 #include "GameLogic/SpotRepair.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/DisconnectManager.h"
+#include "GameNetwork/Connection.h"
 #include "Common/MatchLog.h"
 
 
@@ -464,6 +465,8 @@ namespace
 		RESYNC_FILE_RECEIVED = 100,							// file progress values
 		RESYNC_LOADED = 200,
 		RESYNC_FILE_TIMEOUT = 60 * 1000,
+		RESYNC_TRANSFER_LIMIT = 75 * 1000,			// a transfer that still makes progress may go on up to this, counted from the start of the resync
+		RESYNC_STUCK_TIME = 10 * 1000,					// no chunk acknowledged for this long: no progress
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
 		RESYNC_HARD_LIMIT = 90 * 1000,					// a whole repair or resync never holds the match longer; this computer leaves then
 		RESYNC_NOTICE_TIME = 5 * 1000,
@@ -473,6 +476,7 @@ namespace
 		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
 		RESYNC_MAX_SAVE_SIZE = 64 * 1024 * 1024
 	};
+	static_assert(RESYNC_TRANSFER_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "after the transfer there must be time to load");
 
 	struct ResyncFileHeader
 	{
@@ -781,11 +785,16 @@ Bool Network::sendResyncFile(const AsciiString &path)
 	const UnsignedInt startTime = timeGetTime();
 	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_FILE_RECEIVED, RESYNC_SILENCE_TIMEOUT))
 	{
-		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT)
-			break;	// whoever has no save by now is handled like a player with a lost connection
+		// whoever has no save by then is handled like a player with a lost connection; a slow line that still makes progress
+		// gets more time, within the hard limit of the resync
+		const UnsignedInt now = timeGetTime();
+		if (now - startTime > RESYNC_FILE_TIMEOUT
+				&& (now - m_resyncStartTime > RESYNC_TRANSFER_LIMIT || !m_conMgr->isFileStillMoving(path, RESYNC_FILE_RECEIVED, RESYNC_STUCK_TIME)))
+			break;
 		if (!serviceResync())
 			return FALSE;
 	}
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: save sent in %u ms, file pacing window %d chunks\n", timeGetTime(), timeGetTime() - startTime, Connection::getBulkWindow()); fflush(stdout); }
 	m_resyncBytes = size;
 	return TRUE;
 }
