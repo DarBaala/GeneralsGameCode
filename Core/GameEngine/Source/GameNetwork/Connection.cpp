@@ -315,6 +315,9 @@ UnsignedInt Connection::doSend() {
 		Bool notDone = TRUE;
 		Bool repeatRoom = mayRepeat;
 		Int repeatBytes = 0;
+		// the network thread may send a packet again while the game stops; not one whose keepalive or chat a copy would repeat
+		Bool packetResendable = FALSE;
+		Bool packetKeepsOut = FALSE;
 
 		// add the command messages until either we run out of messages or the packet is full.
 		while ((msg != nullptr) && notDone) {
@@ -352,6 +355,9 @@ UnsignedInt Connection::doSend() {
 						++m_stats.retries;
 						++m_levelRetries;
 					}
+					const NetCommandType addedType = msg->getCommand()->getNetCommandType();
+					packetResendable = packetResendable || CommandRequiresAck(msg->getCommand());
+					packetKeepsOut = packetKeepsOut || (addedType == NETCOMMANDTYPE_DISCONNECTKEEPALIVE) || (addedType == NETCOMMANDTYPE_DISCONNECTCHAT);
 					// the msg command was added to the packet.
 					if (CommandRequiresAck(msg->getCommand())) {
 						if ((timeLastSent != -1) && (isRepeat == FALSE)) {
@@ -385,7 +391,7 @@ UnsignedInt Connection::doSend() {
 		if (packet.getNumCommands() > 0) {
 			// If the packet actually has any information to give, give it to the transport object
 			// for transmission.
-			couldQueue = m_transport->queueSend(packet.getAddr(), packet.getPort(), packet.getData(), packet.getLength());
+			couldQueue = m_transport->queueSend(packet.getAddr(), packet.getPort(), packet.getData(), packet.getLength(), packetResendable && !packetKeepsOut);
 			m_lastTimeSent = curtime;
 			if (couldQueue) {
 				++m_stats.packets;
@@ -446,7 +452,8 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 	m_averageLatency -= ((Real)(m_latencies[index])) / CONNECTION_LATENCY_HISTORY_LENGTH;
 	// from the first copy: the first acknowledgement that arrives is nearly always the one of the first copy, later ones find nothing
 	const time_t firstSent = (temp->getTimeFirstSent() != -1) ? temp->getTimeFirstSent() : temp->getTimeLastSent();
-	Real lat = timeGetTime() - firstSent;
+	// TheSuperHackers @tweak Up to the arrival of the acknowledgement, measured by the network thread, not up to the frame that took it apart.
+	Real lat = (Real)std::max<time_t>(0, (time_t)Transport::getPacketTime() - firstSent);
 	m_averageLatency += lat / CONNECTION_LATENCY_HISTORY_LENGTH;
 	m_latencies[index] = lat;
 	if ((m_bulkTransfer == FALSE) && (firstSent != -1)) {

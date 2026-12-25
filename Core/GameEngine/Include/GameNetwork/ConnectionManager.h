@@ -95,6 +95,7 @@ public:
 	Bool hasDirectLink(Int slot) const;																///< Packets of this player come straight from it, not through the packet router.
 	Bool isPlayerFrameReady(Int slot, UnsignedInt frame) const;					///< All commands of this player for the frame are there (or it quits).
 	UnsignedInt getLastPacketTime(Int slot) const;
+	Bool isPlayerBusy(Int slot) const;	///< A busy note of this player came lately: it is alive, its game does not come round.
 	void describeLinks(char *text, Int size) const;										///< For the match log: the router and per player the time since its last packet.										///< 0 when nothing came in yet.
 
 	UnsignedInt getLocalPlayerID();
@@ -231,6 +232,8 @@ private:
 	UnsignedInt getMatchFrame() const;					///< The logic frame of the match, also while a save is being loaded.
 	UnsignedInt m_resyncFrame;									///< The frame of the match during a resync, else 0.
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
+	UnsignedInt m_busyNoteTime[MAX_SLOTS];		///< When the last busy note of this player came in, 0 = none.
+	void updateNetworkThread(Bool isInGame);		///< tells the network thread that this thread runs, takes its arrival times
 
 	// TheSuperHackers @feature Repeated commands are relayed once: per sender and original player the last command IDs seen.
 	struct RelaySeen

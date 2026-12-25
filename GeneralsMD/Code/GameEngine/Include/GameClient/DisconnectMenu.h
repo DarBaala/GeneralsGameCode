@@ -51,6 +51,7 @@ public:
 
 	void setPlayerName(Int playerNum, UnicodeString name);
 	void setPlayerTimeoutTime(Int playerNum, time_t newTime);
+	void setPlayerTimeoutText(Int playerNum, const UnicodeString &text);	///< instead of the seconds, e.g. "busy"
 	void setPacketRouterTimeoutTime(time_t newTime);
 
 	void sendChat(UnicodeString text);

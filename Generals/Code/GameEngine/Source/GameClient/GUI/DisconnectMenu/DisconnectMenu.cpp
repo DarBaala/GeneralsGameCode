@@ -144,6 +144,14 @@ void DisconnectMenu::setPlayerName(Int playerNum, UnicodeString name) {
 	}
 }
 
+void DisconnectMenu::setPlayerTimeoutText(Int playerNum, const UnicodeString &text) {
+	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[playerNum]);
+	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);
+	if (control != nullptr) {
+		GadgetStaticTextSetText(control, text);
+	}
+}
+
 void DisconnectMenu::setPlayerTimeoutTime(Int playerNum, time_t newTime) {
 	NameKeyType id = TheNameKeyGenerator->nameToKey(m_playerTimeoutTextControlNames[playerNum]);
 	GameWindow *control = TheWindowManager->winGetWindowFromId(nullptr, id);

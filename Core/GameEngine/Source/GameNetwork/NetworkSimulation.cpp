@@ -47,8 +47,10 @@ namespace
 		Int flapOnMs;			///< during the break: packets pass for this long ...
 		Int flapOffMs;			///< ... after they were dropped for this long; 0 = no flapping
 		Int breakBigBytes;		///< during the break only packets bigger than this are dropped; 0 = all
+		Real corruptPercent;	///< received game packets with changed bytes
+		Real cutPercent;		///< received game packets cut short
 	};
-	Options s_options = { FALSE, 0, 0, 0.0f, 0.0f, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0 };
+	Options s_options = { FALSE, 0, 0, 0.0f, 0.0f, 0, 0, 0, 1, 0, 3, 0, 0, 0, 0, 0.0f, 0.0f };
 
 	/// The slot of a -lanTest copy from its address in host order, or -1.
 	Int slotOfAddress(UnsignedInt ipHostOrder)
@@ -99,6 +101,8 @@ struct NetworkSimulation::Impl
 	UnsignedInt breakReached;
 	UnsignedInt lastLog;
 	Int lastReadResult;
+	UnsignedInt corrupted;
+	UnsignedInt cut;
 
 	UnsignedInt nextRandom()
 	{
@@ -204,10 +208,10 @@ struct NetworkSimulation::Impl
 	void printLine(const char *when)
 	{
 		printf("netsim port %u %s: out %u, sent %u, lost %u, lost in break %u, queue full %u, held back %u, avg delay %.1f ms, %u bytes, upload waits %u;"
-			" in %u, delivered %u, lost %u, lost in break %u, held back %u, avg delay %.1f ms, %u bytes\n",
+			" in %u, delivered %u, lost %u, lost in break %u, held back %u, avg delay %.1f ms, %u bytes; damaged %u, cut %u\n",
 			(unsigned)port, when,
 			out.packets, out.passed, out.lost, out.lostInBreak, out.queueFull, out.reordered, out.passed ? out.delaySumMs / out.passed : 0.0, out.bytes, uploadWaits,
-			in.packets, in.passed, in.lost, in.lostInBreak, in.reordered, in.passed ? in.delaySumMs / in.passed : 0.0, in.bytes);
+			in.packets, in.passed, in.lost, in.lostInBreak, in.reordered, in.passed ? in.delaySumMs / in.passed : 0.0, in.bytes, corrupted, cut);
 		fflush(stdout);
 	}
 };
@@ -240,6 +244,8 @@ void NetworkSimulation::setOptions(const char *spec)
 			}
 			else if (stricmp(name, "flap") == 0) { int on = 0, off = 0; sscanf(value, "%d:%d", &on, &off); o.flapOnMs = on * 1000; o.flapOffMs = off * 1000; }
 			else if (stricmp(name, "big") == 0) o.breakBigBytes = atoi(value);
+			else if (stricmp(name, "corrupt") == 0) o.corruptPercent = (Real)atof(value);
+			else if (stricmp(name, "cut") == 0) o.cutPercent = (Real)atof(value);
 			else printf("netsim: unknown option %s\n", name);
 		}
 		const char *comma = strchr(p, ',');
@@ -247,9 +253,9 @@ void NetworkSimulation::setOptions(const char *spec)
 	}
 	s_options = o;
 	printf("netsim: delay %d ms, jitter %d ms, loss %.2f %%, held back %.2f %%, upload %d kbit/s, break %d s at frame %u + %d ms"
-		" (direction %d, peers mask %X, flap %d/%d ms, only bigger than %d bytes), seed %u\n",
+		" (direction %d, peers mask %X, flap %d/%d ms, only bigger than %d bytes), seed %u, damaged %.2f %%, cut %.2f %%\n",
 		o.delayMs, o.jitterMs, (double)o.lossPercent, (double)o.reorderPercent, o.upKbit, o.breakSeconds, o.breakFrame, o.breakDelayMs,
-		o.breakDir, o.breakPeers, o.flapOnMs, o.flapOffMs, o.breakBigBytes, o.seed);
+		o.breakDir, o.breakPeers, o.flapOnMs, o.flapOffMs, o.breakBigBytes, o.seed, (double)o.corruptPercent, (double)o.cutPercent);
 	fflush(stdout);
 }
 
@@ -270,6 +276,27 @@ NetworkSimulation::NetworkSimulation(UnsignedShort port)
 	m_impl->breakReached = 0;
 	m_impl->lastLog = timeGetTime();
 	m_impl->lastReadResult = 0;
+	m_impl->corrupted = 0;
+	m_impl->cut = 0;
+}
+
+void NetworkSimulation::damage(unsigned char *data, Int &length)
+{
+	if (length <= 0)
+		return;
+	Impl &m = *m_impl;
+	if (s_options.corruptPercent > 0.0f && m.random01() * 100.0f < s_options.corruptPercent)
+	{
+		const Int count = 1 + (Int)(m.nextRandom() % 4);
+		for (Int i = 0; i < count; ++i)
+			data[m.nextRandom() % (UnsignedInt)length] = (unsigned char)(m.nextRandom() & 0xFF);
+		++m.corrupted;
+	}
+	if (length > 1 && s_options.cutPercent > 0.0f && m.random01() * 100.0f < s_options.cutPercent)
+	{
+		length = 1 + (Int)(m.nextRandom() % (UnsignedInt)(length - 1));
+		++m.cut;
+	}
 }
 
 NetworkSimulation::~NetworkSimulation()

@@ -284,6 +284,7 @@ ConnectionManager::ConnectionManager()
 	m_resyncFrame = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
+		m_busyNoteTime[i] = 0;
 	}
 	memset(m_relaySeen, 0, sizeof(m_relaySeen));
 	m_relaysSkipped = 0;
@@ -508,8 +509,14 @@ void ConnectionManager::doRelay() {
 			// Get the command list from the packet.
 			NetCommandList *cmdList = packet.getCommandList();
 			m_currentSenderSlot = getSlotOfAddress(m_transport->m_inBuffer[i].addr, m_transport->m_inBuffer[i].port);
+			// TheSuperHackers @tweak The time the packet arrived, measured by the network thread: a long frame or a stop of the game does
+			// not make it later. Round trip times use it too.
+			const UnsignedInt arrival = (m_transport->m_inTime[i] != 0) ? m_transport->m_inTime[i] : timeGetTime();
+			Transport::setPacketTime(arrival);
 			if (m_currentSenderSlot >= 0 && m_currentSenderSlot < MAX_SLOTS) {
-				m_lastPacketTime[m_currentSenderSlot] = timeGetTime();
+				if ((m_lastPacketTime[m_currentSenderSlot] == 0) || ((Int)(arrival - m_lastPacketTime[m_currentSenderSlot]) > 0)) {
+					m_lastPacketTime[m_currentSenderSlot] = arrival;
+				}
 			}
 
 			// Iterate through the commands in this packet and send them to the proper connections.
@@ -533,12 +540,14 @@ void ConnectionManager::doRelay() {
 
 			// signal that this has been processed.
 			m_transport->m_inBuffer[i].length = 0;
+			Transport::setPacketTime(0);
 		} else {
 			break;
 		}
 	}
 
 	m_currentSenderSlot = -1;
+	Transport::setPacketTime(0);
 
 	NetCommandList *cmdList = m_netCommandWrapperList->getReadyCommands();
 	for (NetCommandRef* cmd = cmdList->getFirstMessage(); cmd; cmd = cmd->getNext()) {
@@ -566,6 +575,10 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 	if ((cmdType == NETCOMMANDTYPE_ACKSTAGE1) ||
 			(cmdType == NETCOMMANDTYPE_ACKSTAGE2) ||
 			(cmdType == NETCOMMANDTYPE_ACKBOTH)) {
+		// TheSuperHackers @security An acknowledgement from an invalid player number is dropped, the number is used as a bit shift.
+		if (msg->getPlayerID() >= MAX_SLOTS) {
+			return TRUE;
+		}
 		processAck(msg);
 		return FALSE;
 	}
@@ -1398,13 +1411,15 @@ void ConnectionManager::update(Bool isInGame) {
 		return;
 	}
 
+	updateNetworkThread(isInGame);
 	m_transport->doRecv();
 
 #if !RETAIL_COMPATIBLE_NETWORKING
 	// TheSuperHackers @bugfix The time of the last packet of each player was only set when the packets were taken apart, after the
 	// disconnect manager had looked at it. After a long frame (a hitch, a stalling disk) every player then looked silent for one
 	// update, and a computer that waited for a lost player for over 60 s took itself for the lost one and left the match.
-	{
+	// With the network thread the arrival times come from updateNetworkThread.
+	if (!m_transport->hasThread()) {
 		const UnsignedInt now = timeGetTime();
 		for (size_t i = 0; i < ARRAY_SIZE(m_transport->m_inBuffer); ++i) {
 			if (m_transport->m_inBuffer[i].length <= 0) {
@@ -1752,6 +1767,58 @@ void ConnectionManager::initTransport() {
 	m_transport = new Transport;
 	m_transport->reset();
 	m_transport->init(m_localAddr, m_localPort);
+
+	// TheSuperHackers @feature The socket of the match is served by a thread of its own, see Transport.
+	const Bool threadStarted = m_transport->startThread();
+	if (FrameShots::getLanTestSlot() >= 0) {
+		printf("NT %u: network thread %s\n", timeGetTime(), threadStarted ? "started" : "NOT started, the main thread serves the socket");
+		fflush(stdout);
+	}
+}
+
+void ConnectionManager::updateNetworkThread(Bool isInGame)
+{
+	if (!m_transport->hasThread()) {
+		return;
+	}
+	// a match or a resync: while this thread stops, the network thread says so to the others
+	m_transport->setMainAlive(isInGame || (m_resyncFrame != 0));
+
+	UnsignedInt addr[MAX_SLOTS];
+	UnsignedShort port[MAX_SLOTS];
+	Int slotOfPeer[MAX_SLOTS];
+	Int count = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		if (m_connections[i] != nullptr && m_connections[i]->getUser() != nullptr) {
+			addr[count] = m_connections[i]->getUser()->GetIPAddr();
+			port[count] = m_connections[i]->getUser()->GetPort();
+			slotOfPeer[count] = i;
+			++count;
+		}
+	}
+	m_transport->setPeers(addr, port, count);
+
+	for (Int k = 0; k < count; ++k) {
+		const Int slot = slotOfPeer[k];
+		const UnsignedInt arrival = m_transport->getLastReceiveTime(addr[k], port[k]);
+		if ((arrival != 0) && ((m_lastPacketTime[slot] == 0) || ((Int)(arrival - m_lastPacketTime[slot]) > 0))) {
+			m_lastPacketTime[slot] = arrival;
+		}
+		const UnsignedInt busy = m_transport->getBusyNoteTime(addr[k], port[k]);
+		if (busy != 0) {
+			m_busyNoteTime[slot] = busy;
+		}
+	}
+}
+
+Bool ConnectionManager::isPlayerBusy(Int slot) const
+{
+	// busy notes come every 500 ms while the game of that player stops
+	static const UnsignedInt BUSY_NOTE_HOLD_TIME = 3000;
+	if (slot < 0 || slot >= MAX_SLOTS || m_busyNoteTime[slot] == 0 || m_connections[slot] == nullptr) {
+		return FALSE;
+	}
+	return (Int)(timeGetTime() - m_busyNoteTime[slot]) < (Int)BUSY_NOTE_HOLD_TIME;
 }
 
 /**
@@ -2095,6 +2162,11 @@ void ConnectionManager::quitGame() {
 	}
 	//DEBUG_LOG(("ConnectionManager::disconnectLocalPlayer - about to send disconnect command"));
 	sendLocalCommandDirect(disconnectMsg, 0xff ^ (1 << m_localSlot));
+
+	// this player has left: no more busy notes while the game ends
+	if (m_transport != nullptr) {
+		m_transport->setMainAlive(FALSE);
+	}
 
 	//DEBUG_LOG(("ConnectionManager::disconnectLocalPlayer - about to flush connections"));
 	flushConnections(); // need to do this so our packet actually gets sent before the connections are deleted.

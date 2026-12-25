@@ -114,6 +114,7 @@ struct TransportMessage
 #else
 	UnsignedByte data[MAX_PACKET_SIZE];
 #endif
+	UnsignedByte guard[4];	///< TheSuperHackers @security Zero in received messages: a string read from data ends here at the latest.
 	Int length;
 	UnsignedInt addr;
 	UnsignedShort port;

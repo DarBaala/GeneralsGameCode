@@ -30,6 +30,7 @@
 #include <numeric>
 
 #include "GameNetwork/FrameMetrics.h"
+#include "GameNetwork/Transport.h"
 #include "GameClient/Display.h"
 #include "GameNetwork/networkutil.h"
 
@@ -131,7 +132,8 @@ void FrameMetrics::restartPendingLatencies() {
 }
 
 void FrameMetrics::processLatencyResponse(UnsignedInt frame) {
-	time_t curTime = timeGetTime();
+	// TheSuperHackers @tweak The arrival time of the acknowledgement, measured by the network thread.
+	time_t curTime = Transport::getPacketTime();
 	Int pendingIndex = frame % MAX_FRAMES_AHEAD;
 	time_t timeDiff = curTime - m_pendingLatencies[pendingIndex];
 

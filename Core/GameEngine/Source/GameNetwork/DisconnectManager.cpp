@@ -60,6 +60,11 @@ static const time_t STALL_LIMIT_WARNING_TIME = 80000;
 static const time_t SILENT_PLAYER_TIME = 5000;
 static const time_t STALL_LOG_TIME = 10000;
 static const time_t STALL_RECORD_TIME = 1000;
+// TheSuperHackers @feature A player whose network thread says that its game is busy is not removed by the timeouts, up to this
+// stall. Then the usual timeouts count again, from its last real packet, so that a player that does not come back is removed
+// before the hard limit ends the match for everyone.
+static const time_t BUSY_PROTECT_TIME = STALL_LIMIT_WARNING_TIME - 5000;
+static const time_t BUSY_END_GRACE_TIME = 10000;
 #endif
 
 static Bool s_leaveRequested = FALSE;
@@ -130,6 +135,10 @@ DisconnectManager::DisconnectManager()
 	m_lastStallLog = 0;
 	m_lastStallRecord = 0;
 	m_lastFlowUpdate = 0;
+	for (i = 0; i < MAX_SLOTS - 1; ++i) {
+		m_busy[i] = FALSE;
+		m_busyShown[i] = FALSE;
+	}
 #endif
 
 	for( i = 0; i < MAX_SLOTS; ++i) {
@@ -208,6 +217,8 @@ void DisconnectManager::init() {
 		m_playerLeft[i] = FALSE;
 		m_ownLeaveReceived[i] = FALSE;
 		m_frameWaitStart[i] = 0;
+		m_busy[i] = FALSE;
+		m_busyShown[i] = FALSE;
 	}
 	m_leftPlayerHold = FALSE;
 	m_hearsNoOne = FALSE;
@@ -238,6 +249,10 @@ void DisconnectManager::update(ConnectionManager *conMgr) {
 			m_frameWaitStart[i] = 0;
 		}
 	}
+#endif
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	updateBusyPlayers(conMgr);
 #endif
 
 	// The game logic stalls on the frame we are currently waiting for commands on,
@@ -405,6 +420,17 @@ void DisconnectManager::updateDisconnectStatus(ConnectionManager *conMgr) {
 					if (frameTime < newTime) {
 						newTime = frameTime;
 					}
+				}
+				if ((m_busy[slot] == TRUE) && (hasPlayerLeft(slot) == FALSE) && (isPlayerVotedOut(slot, conMgr) == FALSE)) {
+					// alive, its game is busy: no timeout, the hard limit still counts
+					if (m_busyShown[slot] == FALSE) {
+						m_busyShown[slot] = TRUE;
+						UnicodeString text = conMgr->getPlayerName(i);
+						text.concat(L": \x0438\x0433\x0440\x0430 \x0437\x0430\x043D\x044F\x0442\x0430, \x0436\x0434\x0451\x043C / game busy, waiting");
+						TheDisconnectMenu->showStatusText(text);
+					}
+					TheDisconnectMenu->setPlayerTimeoutText(slot, UnicodeString(L"\x0437\x0430\x043D\x044F\x0442 / busy"));
+					continue;
 				}
 				if (m_hearsNoOne == TRUE) {
 					// this computer is the lost one: it does not remove the others and continue alone, it leaves at the timeout
@@ -1100,8 +1126,39 @@ Bool DisconnectManager::hearsNoOne(ConnectionManager *conMgr) {
 		if ((last != 0) && ((time_t)(now - last) < SILENT_PLAYER_TIME)) {
 			return FALSE;
 		}
+		if (conMgr->isPlayerBusy(i) == TRUE) {
+			return FALSE;
+		}
 	}
 	return others > 0;
+}
+
+void DisconnectManager::updateBusyPlayers(ConnectionManager *conMgr) {
+	const time_t now = timeGetTime();
+	const time_t stalledTime = ((m_lastFrameTime > 0) && (TheGameLogic->getFrame() == m_lastFrame)) ? (now - m_lastFrameTime) : 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		const Int slot = translatedSlotPosition(i, conMgr->getLocalPlayerID());
+		if (slot == -1) {
+			continue;
+		}
+		const Bool busy = (conMgr->isPlayerConnected(i) == TRUE) && (conMgr->isPlayerBusy(i) == TRUE) && (stalledTime < BUSY_PROTECT_TIME);
+		if (busy != m_busy[slot]) {
+			DM_TRACE(("player %d %s, stalled %d ms", i, busy ? "busy" : "no longer busy", (Int)stalledTime));
+			MatchLog::event("player %d %s (stall %d ms)", i, busy ? "is busy: alive, its game does not come round" : "is no longer busy", (Int)stalledTime);
+			m_busy[slot] = busy;
+			if (busy == FALSE) {
+				m_busyShown[slot] = FALSE;
+				// its first packets after the stop may take a moment: at least this long before a timeout removes it, still before the hard limit
+				const time_t timeout = TheGlobalData->m_networkPlayerTimeoutTime;
+				if ((now - m_playerTimeouts[slot]) > (timeout - BUSY_END_GRACE_TIME)) {
+					m_playerTimeouts[slot] = now - (timeout - BUSY_END_GRACE_TIME);
+				}
+				if ((m_frameWaitStart[slot] != 0) && ((now - m_frameWaitStart[slot]) > (timeout + FRAME_DATA_TIMEOUT_EXTRA - BUSY_END_GRACE_TIME))) {
+					m_frameWaitStart[slot] = now - (timeout + FRAME_DATA_TIMEOUT_EXTRA - BUSY_END_GRACE_TIME);
+				}
+			}
+		}
+	}
 }
 
 void DisconnectManager::describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size) {
@@ -1119,8 +1176,8 @@ void DisconnectManager::describeStall(ConnectionManager *conMgr, time_t stalledT
 		} else {
 			snprintf(lastText, sizeof(lastText), "%.1f s ago", (now - last) / 1000.0f);
 		}
-		const Int n = snprintf(text + used, size - used, "; slot %d: last packet %s, commands %s%s", i, lastText,
-			(m_frameWaitStart[slot] != 0) ? "missing" : "there", hasPlayerTimedOut(slot) ? ", timed out" : "");
+		const Int n = snprintf(text + used, size - used, "; slot %d: last packet %s, commands %s%s%s", i, lastText,
+			(m_frameWaitStart[slot] != 0) ? "missing" : "there", hasPlayerTimedOut(slot) ? ", timed out" : "", m_busy[slot] ? ", busy" : "");
 		if (n > 0) {
 			used += n;
 		}
@@ -1243,6 +1300,10 @@ Bool DisconnectManager::hasPlayerTimedOut(Int slot) {
 #if !RETAIL_COMPATIBLE_NETWORKING
 	if (hasPlayerLeft(slot) == TRUE) {
 		return TRUE;
+	}
+	// alive and busy, below the stall limit for busy players
+	if (m_busy[slot] == TRUE) {
+		return FALSE;
 	}
 #endif
 

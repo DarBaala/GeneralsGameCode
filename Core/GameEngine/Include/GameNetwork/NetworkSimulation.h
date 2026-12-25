@@ -30,6 +30,8 @@
 //   up      kbit/s that this copy may send, with a queue like a router has
 //   break   F:S: from logic frame F everything is lost for S seconds, as when a player's connection breaks
 //   seed    for the random numbers, so that a run can be repeated
+//   corrupt percent of received game packets in which 1 to 4 bytes are changed behind the CRC (match only)
+//   cut     percent of received game packets that are cut to a random shorter length behind the CRC (match only)
 // A line with what was really applied is printed every 10 seconds and at the end.
 
 #pragma once
@@ -52,6 +54,8 @@ public:
 	Int read(UDP *sock, unsigned char *msg, UnsignedInt len, sockaddr_in *from);
 	/// Sends what is due, within the upload limit, and prints the line of what was applied every 10 seconds.
 	void update(UDP *sock);
+	/// corrupt / cut: damages a received game packet that passed the CRC, as a packet built to do harm would look.
+	void damage(unsigned char *data, Int &length);
 
 private:
 	struct Impl;

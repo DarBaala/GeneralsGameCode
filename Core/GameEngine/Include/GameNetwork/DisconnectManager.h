@@ -92,6 +92,7 @@ protected:
 	void processHeldRemovals(ConnectionManager *conMgr); ///< removes the players whose held removal now comes from the acting packet router.
 	void updateStallFlow(ConnectionManager *conMgr, time_t stalledTime);	///< waits per player, log, lost player, hard limit
 	Bool hearsNoOne(ConnectionManager *conMgr);	///< no other player that is still in the match sent anything for a while
+	void updateBusyPlayers(ConnectionManager *conMgr);	///< which players are busy (their game stops, their network thread says so)
 	void requestLeave(const char *why, const UnicodeString &text);
 	void describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size);
 #endif
@@ -145,6 +146,8 @@ protected:
 	time_t m_lastStallLog;
 	time_t m_lastStallRecord;
 	time_t m_lastFlowUpdate;		///< when updateStallFlow ran last: after a long frame the packets that came meanwhile are not counted yet
+	Bool m_busy[MAX_SLOTS - 1];		///< translated slot: busy, and the stall is still below the limit for busy players: not removed
+	Bool m_busyShown[MAX_SLOTS - 1];
 #endif
 	time_t m_packetRouterTimeout;
 
