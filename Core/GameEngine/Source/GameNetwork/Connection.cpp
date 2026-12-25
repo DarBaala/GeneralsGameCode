@@ -622,9 +622,15 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 	const time_t firstSent = (temp->getTimeFirstSent() != -1) ? temp->getTimeFirstSent() : temp->getTimeLastSent();
 	// TheSuperHackers @tweak Up to the arrival of the acknowledgement, measured by the network thread, not up to the frame that took it apart.
 	Real lat = (Real)std::max<time_t>(0, (time_t)Transport::getPacketTime() - firstSent);
-	m_averageLatency += lat / CONNECTION_LATENCY_HISTORY_LENGTH;
-	m_latencies[index] = lat;
-	if ((m_bulkTransfer == FALSE) && (firstSent != -1)) {
+	// TheSuperHackers @bugfix Only a command that was not sent again tells the round trip (Karn's rule). After a break of the line
+	// the acknowledgements of the commands sent during the break counted as round trips of 30 s and more; the retry time grew to
+	// half a minute and more (and doubled with each retry), so the commands lost in the break came only after the player was removed.
+	const Bool wasRetried = ((Int)temp->getSendCount() - 1 - m_repeatLevel) > 0;
+	// a retried command keeps the old entry of the average
+	const Real kept = wasRetried ? (Real)m_latencies[index] : lat;
+	m_averageLatency += kept / CONNECTION_LATENCY_HISTORY_LENGTH;
+	m_latencies[index] = kept;
+	if ((m_bulkTransfer == FALSE) && (firstSent != -1) && !wasRetried) {
 		updateRoundTrip(lat);
 	}
 	if (m_bulkTransfer && isFileChunk(temp)) {
