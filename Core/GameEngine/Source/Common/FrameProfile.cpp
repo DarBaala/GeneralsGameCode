@@ -316,7 +316,8 @@ namespace
 	// ---- -hitchTest: made-up menu clicks through the real window messages ----
 	// menu        main menu for 180 s, then quit
 	// lan<N>      main menu 20 s, LAN lobby, host a game, then 6 rounds: slots 1..N (N = 1..7) get another computer player
-	//             level, 1.5 s apart; then 10 s and quit. Every action goes to hitch_sum.csv as a "# action" line.
+	//             level the way a player does it (open the drop-down list, 0.7 s later choose), 1.5 s apart; then a picture
+	//             lan_slots.png in the user data folder, 10 s and quit. Every action goes to hitch_sum.csv as a "# action" line.
 	// texts       main menu 20 s, options menu: picture texts_options.png, keyboard menu (selection commands): picture
 	//             texts_keys.png, both in the user data folder; then quit. For checking menu texts on the real screen.
 	std::string s_test;
@@ -468,18 +469,36 @@ namespace
 			clickButton("LanLobbyMenu.wnd:ButtonHost");
 			s_testNextMs = ms + 10000.0;
 		}
-		else if (step - 2 < rounds * slots)
+		else if (step - 2 < rounds * slots * 2)
 		{
-			const int round = (step - 2) / slots;
-			const int slot = 1 + (step - 2) % slots;
+			const int choice = (step - 2) / 2;
+			const int round = choice / slots;
+			const int slot = 1 + choice % slots;
 			char name[64];
 			snprintf(name, sizeof(name), "LanGameOptionsMenu.wnd:ComboBoxPlayer%d", slot);
-			// SLOT_EASY_AI = 2, SLOT_MED_AI = 3, SLOT_BRUTAL_AI = 4: a different level every round
-			selectCombo(name, 2 + (round + slot) % 3);
-			s_testNextMs = ms + 1500.0;
+			if ((step - 2) % 2 == 0)
+			{
+				// open the drop-down list like a click on its button
+				GameWindow *combo = findWindow(name);
+				GameWindow *button = combo != nullptr ? GadgetComboBoxGetDropDownButton(combo) : nullptr;
+				if (button != nullptr)
+					TheWindowManager->winSendSystemMsg(combo, GBM_SELECTED, (WindowMsgData)button, 0);
+				testAction((std::string("open ") + name).c_str(), button != nullptr);
+				s_testNextMs = ms + 700.0;
+			}
+			else
+			{
+				// SLOT_EASY_AI = 2, SLOT_MED_AI = 3, SLOT_BRUTAL_AI = 4: a different level every round
+				selectCombo(name, 2 + (round + slot) % 3);
+				s_testNextMs = ms + 1500.0;
+			}
 		}
-		else if (step - 2 == rounds * slots)
+		else if (step - 2 == rounds * slots * 2)
 		{
+			std::string path = std::string(TheGlobalData->getPath_UserData().str()) + "lan_slots.png";
+			if (TheDisplay != nullptr)
+				TheDisplay->takeScreenShotToFile(SCREENSHOT_PNG, path.c_str());
+			testAction(("picture " + path).c_str(), TheDisplay != nullptr);
 			s_testNextMs = ms + 10000.0;
 		}
 		else
