@@ -175,6 +175,13 @@ static Bool hasValidTransferFileContent(const AsciiString& filePath, const Unsig
 	switch (fileType)
 	{
 	case TransferFileType_Map:
+		// TheSuperHackers @security DarBaala 26/12/2026 The LZHL decoder can write outside its own tables with damaged data, and its
+		// library is not ours. A received map packed like this is refused; local maps packed like this still load.
+		if (CompressionManager::getCompressionType(data, (Int)dataSize) == COMPRESSION_NOXLZH)
+		{
+			MatchLog::event("received map refused: packed with LZHL");
+			return false;
+		}
 		break;
 
 	case TransferFileType_Ini:
