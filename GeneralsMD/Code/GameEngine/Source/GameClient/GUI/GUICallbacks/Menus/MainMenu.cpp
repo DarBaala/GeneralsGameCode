@@ -824,8 +824,16 @@ static void askReturnOnce()
 	if (MatchReturn::isStarting() || !MatchReturn::isOffered(nullptr))
 		return;
 	MatchLog::event("ui: the main menu asks about the running match");
-	MessageBoxYesNo(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)),
+	GameWindow *box = MessageBoxYesNo(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)),
 		UnicodeString(MatchReturn::getText(MatchReturn::TEXT_QUESTION)), returnAskYes, nullptr);
+	GameWindow *yes = box ? TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:ButtonYes")) : nullptr;
+	if (yes != nullptr)
+	{
+		Int x = 0, y = 0, w = 0, h = 0;
+		yes->winGetScreenPosition(&x, &y);
+		yes->winGetSize(&w, &h);
+		MatchLog::event("ui: return question Yes at %d,%d size %d,%d", x, y, w, h);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

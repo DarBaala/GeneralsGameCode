@@ -518,6 +518,15 @@ static void startCommandLineLanTest()
 		return;
 	}
 
+	// -returnAsk: the copy stays in the main menu, which asks about the running match (the test of that question).
+	extern Bool TheTestReturnAsk;
+	if (TheTestReturnAsk)
+	{
+		TheWritableGlobalData->m_defaultIP = firstIP + localSlot;
+		TheShell->push("Menus/MainMenu.wnd");
+		return;
+	}
+
 	TheLAN = NEW LANAPI;
 	// The address comes first: init() opens the port, and on all addresses Windows asks about the firewall for every test build.
 	TheLAN->SetLocalIP(firstIP + localSlot);
