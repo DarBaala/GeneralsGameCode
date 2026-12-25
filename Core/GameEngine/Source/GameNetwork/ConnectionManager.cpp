@@ -291,6 +291,11 @@ ConnectionManager::ConnectionManager()
 	m_localUser = newInstance(User);
 	m_resyncFrame = 0;
 	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
+	memset(m_matchToken, 0, sizeof(m_matchToken));
+	memset(m_matchTokenKnown, 0, sizeof(m_matchTokenKnown));
+	m_matchTokenAcked = 0;
+	m_matchTokenStart = 0;
+	m_matchTokenLastSend = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 		m_busyNoteTime[i] = 0;
@@ -363,6 +368,11 @@ void ConnectionManager::init()
 	m_frameMetrics.init();
 	m_resyncFrame = 0;
 	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
+	memset(m_matchToken, 0, sizeof(m_matchToken));
+	memset(m_matchTokenKnown, 0, sizeof(m_matchTokenKnown));
+	m_matchTokenAcked = 0;
+	m_matchTokenStart = 0;
+	m_matchTokenLastSend = 0;
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -1433,6 +1443,9 @@ void ConnectionManager::update(Bool isInGame) {
 
 	updateNetworkThread(isInGame);
 	m_transport->doRecv();
+#if !RETAIL_COMPATIBLE_NETWORKING
+	updateReturnControl();
+#endif
 
 #if !RETAIL_COMPATIBLE_NETWORKING
 	// TheSuperHackers @bugfix The time of the last packet of each player was only set when the packets were taken apart, after the
@@ -2649,6 +2662,157 @@ Int ConnectionManager::getFileTransferProgress(Int playerID, AsciiString path)
 	return 0;
 }
 
+
+// ------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 Return of a removed player into the match: the control messages.
+// Every player makes a match token from the random source of Windows (not from the random numbers of the game) and sends it
+// to every other player until it is confirmed. A lost player that asks to come back shows its token; only the token it sent
+// at the start lets it in. Tokens are never written to a log or a replay.
+// ------------------------------------------------------------------------------------------------
+namespace
+{
+	const UnsignedByte RETURN_CONTROL_VERSION = 1;
+	const UnsignedInt MATCH_TOKEN_SEND_GAP = 1000;
+	const UnsignedInt MATCH_TOKEN_SEND_TIME = 120000;	// after this, no more tries: the players are there or lost
+
+#pragma pack(push, 1)
+	struct ReturnControlHeader
+	{
+		UnsignedByte type;
+		UnsignedByte version;
+		UnsignedByte slot;		// the slot of the sender
+		UnsignedByte reserved;
+		UnsignedInt seed;		// the game seed of the match
+	};
+#pragma pack(pop)
+
+	Bool makeMatchToken(UnsignedByte *token, Int size)
+	{
+		typedef BOOLEAN (APIENTRY *GenRandomFunction)(PVOID, ULONG);
+		HMODULE module = GetModuleHandleA("advapi32.dll");
+		if (module == nullptr)
+			module = LoadLibraryA("advapi32.dll");
+		GenRandomFunction genRandom = (module != nullptr) ? (GenRandomFunction)GetProcAddress(module, "SystemFunction036") : nullptr;
+		if (genRandom == nullptr || !genRandom(token, (ULONG)size))
+			return FALSE;
+		for (Int i = 0; i < size; ++i)
+		{
+			if (token[i] != 0)
+				return TRUE;
+		}
+		return FALSE;
+	}
+}
+
+Bool ConnectionManager::isMatchTokenOf(Int slot, const UnsignedByte *token) const
+{
+	if (slot < 0 || slot >= MAX_SLOTS || !m_matchTokenKnown[slot])
+		return FALSE;
+	UnsignedByte diff = 0;
+	for (Int i = 0; i < MATCH_TOKEN_SIZE; ++i)
+		diff |= (UnsignedByte)(m_matchToken[slot][i] ^ token[i]);
+	return diff == 0;
+}
+
+const UnsignedByte *ConnectionManager::getLocalMatchToken() const
+{
+	return (m_localSlot >= 0 && m_localSlot < MAX_SLOTS && m_matchTokenKnown[m_localSlot]) ? m_matchToken[m_localSlot] : nullptr;
+}
+
+Bool ConnectionManager::sendReturnControl(Int slot, UnsignedByte type, const void *payload, Int payloadLength)
+{
+	if (TheGameInfo == nullptr || slot < 0 || slot >= MAX_SLOTS || m_localSlot < 0 || m_transport == nullptr)
+		return FALSE;
+	const GameSlot *gameSlot = TheGameInfo->getConstSlot(slot);
+	if (gameSlot == nullptr || !gameSlot->isHuman() || payloadLength < 0
+			|| payloadLength > (Int)Transport::CONTROL_MAX_LENGTH - (Int)sizeof(ReturnControlHeader))
+		return FALSE;
+
+	UnsignedByte data[Transport::CONTROL_MAX_LENGTH];
+	ReturnControlHeader header;
+	header.type = type;
+	header.version = RETURN_CONTROL_VERSION;
+	header.slot = (UnsignedByte)m_localSlot;
+	header.reserved = 0;
+	header.seed = (UnsignedInt)TheGameInfo->getSeed();
+	memcpy(data, &header, sizeof(header));
+	if (payloadLength > 0)
+		memcpy(data + sizeof(header), payload, payloadLength);
+	return m_transport->sendControl(gameSlot->getIP(), gameSlot->getPort(), data, (Int)sizeof(header) + payloadLength);
+}
+
+void ConnectionManager::updateReturnControl()
+{
+	if (TheGameInfo == nullptr || m_localSlot < 0 || m_localSlot >= MAX_SLOTS || m_transport == nullptr || !m_transport->hasThread())
+		return;
+
+	UnsignedByte data[Transport::CONTROL_MAX_LENGTH];
+	Int len = 0;
+	UnsignedInt addr = 0;
+	UnsignedShort port = 0;
+	for (Int n = 0; n < 32 && m_transport->takeControl(data, &len, &addr, &port); ++n)
+		processReturnControl(data, len, addr, port);
+
+	// the exchange starts with the first frame of the match
+	const UnsignedInt now = timeGetTime();
+	if (m_matchTokenStart == 0)
+	{
+		if (TheGameLogic == nullptr || TheGameLogic->getFrame() == 0 || !TheGameLogic->isInMultiplayerGame())
+			return;
+		m_matchTokenStart = now;
+		m_matchTokenKnown[m_localSlot] = makeMatchToken(m_matchToken[m_localSlot], MATCH_TOKEN_SIZE);
+		MatchLog::event(m_matchTokenKnown[m_localSlot] ? "match token made" : "no random source: this computer cannot come back into the match");
+	}
+	if (!m_matchTokenKnown[m_localSlot] || now - m_matchTokenStart > MATCH_TOKEN_SEND_TIME || now - m_matchTokenLastSend < MATCH_TOKEN_SEND_GAP)
+		return;
+	m_matchTokenLastSend = now;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i != m_localSlot && m_connections[i] != nullptr && !(m_matchTokenAcked & (1 << i)))
+			sendReturnControl(i, RETURN_CONTROL_TOKEN, m_matchToken[m_localSlot], MATCH_TOKEN_SIZE);
+	}
+}
+
+void ConnectionManager::processReturnControl(const UnsignedByte *data, Int len, UnsignedInt addr, UnsignedShort port)
+{
+	ReturnControlHeader header;
+	if (len < (Int)sizeof(header))
+		return;
+	memcpy(&header, data, sizeof(header));
+	const Int slot = header.slot;
+	if (header.version != RETURN_CONTROL_VERSION || slot < 0 || slot >= MAX_SLOTS || slot == m_localSlot
+			|| header.seed != (UnsignedInt)TheGameInfo->getSeed())
+		return;
+	// the sender must be the computer of that slot
+	const GameSlot *gameSlot = TheGameInfo->getConstSlot(slot);
+	if (gameSlot == nullptr || !gameSlot->isHuman() || gameSlot->getIP() != addr || gameSlot->getPort() != port)
+		return;
+	const UnsignedByte *payload = data + sizeof(header);
+	const Int payloadLength = len - (Int)sizeof(header);
+
+	switch (header.type)
+	{
+	case RETURN_CONTROL_TOKEN:
+		if (payloadLength != MATCH_TOKEN_SIZE)
+			return;
+		if (!m_matchTokenKnown[slot])
+		{
+			memcpy(m_matchToken[slot], payload, MATCH_TOKEN_SIZE);
+			m_matchTokenKnown[slot] = TRUE;
+			MatchLog::event("match token of slot %d known", slot);
+		}
+		// a second, different token for the same slot is not taken: the first one counts
+		sendReturnControl(slot, RETURN_CONTROL_TOKEN_ACK, nullptr, 0);
+		break;
+	case RETURN_CONTROL_TOKEN_ACK:
+		if (!(m_matchTokenAcked & (1 << slot)))
+			MatchLog::event("slot %d has the match token of this computer", slot);
+		m_matchTokenAcked |= (UnsignedByte)(1 << slot);
+		break;
+	default:
+		break;
+	}
+}
 
 UnsignedInt ConnectionManager::getMatchFrame() const
 {

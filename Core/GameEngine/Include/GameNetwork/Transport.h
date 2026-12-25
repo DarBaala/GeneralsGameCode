@@ -91,6 +91,13 @@ public:
 	/// When the thread received the last busy note from this address, 0 if none (thread only).
 	UnsignedInt getBusyNoteTime(UnsignedInt addr, UnsignedShort port);
 
+	// ----- Control messages of the return into a match -----
+	enum { CONTROL_MAX_LENGTH = 160 };	///< bytes of a control message behind its tag
+	/// Sends a control message to one address: the CRC and the encryption of a game packet, but a magic number of its own.
+	Bool sendControl(UnsignedInt addr, UnsignedShort port, const UnsignedByte *data, Int len);
+	/// The next received control message, FALSE if there is none (thread only; without the thread there are none).
+	Bool takeControl(UnsignedByte *data, Int *len, UnsignedInt *addr, UnsignedShort *port);
+
 	/// The receive time of the packet the main thread takes apart now (set by the connection manager), else the present time.
 	static UnsignedInt getPacketTime();
 	static void setPacketTime(UnsignedInt time);
@@ -139,6 +146,14 @@ private:
 		IN_QUEUE_SIZE = 2048,	///< packets that arrived and wait for the main thread; when full the oldest is dropped
 		OUT_QUEUE_SIZE = 512,	///< packets handed over by doSend; when full doSend keeps them in m_outBuffer
 		RESEND_KEEP = 4			///< per peer, the last resendable packets that the thread may send again
+	};
+	enum { CONTROL_QUEUE_SIZE = 32 };	///< control messages that wait for the main thread; when full, new ones are dropped
+	struct ControlEntry
+	{
+		UnsignedByte data[CONTROL_MAX_LENGTH];
+		Int len;
+		UnsignedInt addr;
+		UnsignedShort port;
 	};
 	struct InEntry
 	{
@@ -199,4 +214,7 @@ private:
 	UnsignedInt m_busyNotesSent;	///< lock held: in the present or last stall
 	UnsignedInt m_resendsSent;		///< lock held: in the present or last stall
 	UnsignedInt m_lastStallMs;		///< lock held: how long the last stall of the main thread was, seen by the thread
+	ControlEntry m_controlQueue[CONTROL_QUEUE_SIZE];	///< lock held
+	Int m_controlHead;				///< lock held
+	Int m_controlCount;				///< lock held
 };

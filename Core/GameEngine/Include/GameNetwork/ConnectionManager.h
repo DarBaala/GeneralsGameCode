@@ -232,6 +232,22 @@ private:
 	UnsignedInt getMatchFrame() const;					///< The logic frame of the match, also while a save is being loaded.
 	UnsignedInt m_resyncFrame;									///< The frame of the match during a resync, else 0.
 	UnsignedInt m_farAheadDrops[MAX_SLOTS];	///< Synchronized commands of this player dropped for being too far ahead.
+
+public:
+	// ----- TheSuperHackers @feature DarBaala 26/12/2026 Return of a removed player into the match -----
+	enum { MATCH_TOKEN_SIZE = 8 };
+	enum ReturnControlType { RETURN_CONTROL_TOKEN = 1, RETURN_CONTROL_TOKEN_ACK, RETURN_CONTROL_REQUEST, RETURN_CONTROL_REPLY };
+	Bool isMatchTokenOf(Int slot, const UnsignedByte *token) const;	///< the token this player sent at the start of the match
+	const UnsignedByte *getLocalMatchToken() const;	///< null if this match has none (no random source)
+	Bool sendReturnControl(Int slot, UnsignedByte type, const void *payload, Int payloadLength);	///< to the address of that slot
+protected:
+	void updateReturnControl();					///< token exchange, received control messages
+	void processReturnControl(const UnsignedByte *data, Int len, UnsignedInt addr, UnsignedShort port);
+	UnsignedByte m_matchToken[MAX_SLOTS][MATCH_TOKEN_SIZE];	///< never in a log or a replay
+	Bool m_matchTokenKnown[MAX_SLOTS];
+	UnsignedByte m_matchTokenAcked;				///< the players that confirmed our token
+	UnsignedInt m_matchTokenStart;				///< when the exchange began (first frame of the match), 0 = not yet
+	UnsignedInt m_matchTokenLastSend;
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	UnsignedInt m_busyNoteTime[MAX_SLOTS];		///< When the last busy note of this player came in, 0 = none.
 	void updateNetworkThread(Bool isInGame);		///< tells the network thread that this thread runs, takes its arrival times

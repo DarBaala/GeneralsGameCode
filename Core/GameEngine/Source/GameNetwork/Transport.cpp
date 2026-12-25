@@ -119,6 +119,18 @@ namespace
 			&& memcmp(msg->data, BUSY_NOTE_TAG, sizeof(BUSY_NOTE_TAG)) == 0;
 	}
 
+	// TheSuperHackers @feature DarBaala 26/12/2026 A control message of the return into a match (token, request, reply). Like the
+	// busy note it has its own magic number, so that older versions drop it and it never reaches the packet parser.
+	const UnsignedShort CONTROL_MAGIC = 0xB052;
+	const unsigned char CONTROL_TAG[4] = { 'N', 'M', 'R', 'J' };
+
+	Bool isControlMessage(const TransportMessage *msg)
+	{
+		return msg->header.magic == CONTROL_MAGIC && msg->length > (Int)sizeof(CONTROL_TAG)
+			&& msg->length <= (Int)sizeof(CONTROL_TAG) + (Int)Transport::CONTROL_MAX_LENGTH && crcMatches(msg)
+			&& memcmp(msg->data, CONTROL_TAG, sizeof(CONTROL_TAG)) == 0;
+	}
+
 	// A string read from a received message ends inside the message at the latest.
 	void clearTail(TransportMessage &msg)
 	{
@@ -173,6 +185,8 @@ Transport::Transport()
 	m_busyNotesSent = 0;
 	m_resendsSent = 0;
 	m_lastStallMs = 0;
+	m_controlHead = 0;
+	m_controlCount = 0;
 	memset(m_peers, 0, sizeof(m_peers));
 
 	for (Int i = 0; i < MAX_MESSAGES; ++i)
@@ -692,6 +706,7 @@ Bool Transport::startThread()
 	m_inHead = m_inCount = 0;
 	m_inDropped = 0;
 	m_outHead = m_outCount = 0;
+	m_controlHead = m_controlCount = 0;
 	m_mainAliveTime = (long)timeGetTime();
 	m_inMatch = 0;
 	m_stallStart = 0;
@@ -815,6 +830,22 @@ void Transport::threadReceive()
 			Peer *peer = findPeer(addr, port);
 			if (peer != nullptr)
 				peer->lastBusyNote = now;
+			unlock();
+			continue;
+		}
+
+		if (len > (Int)sizeof(TransportMessageHeader) && isControlMessage(&incoming))
+		{
+			lock();
+			if (m_controlCount < CONTROL_QUEUE_SIZE)
+			{
+				ControlEntry &entry = m_controlQueue[(m_controlHead + m_controlCount) % CONTROL_QUEUE_SIZE];
+				entry.len = incoming.length - (Int)sizeof(CONTROL_TAG);
+				memcpy(entry.data, incoming.data + sizeof(CONTROL_TAG), entry.len);
+				entry.addr = addr;
+				entry.port = port;
+				++m_controlCount;
+			}
 			unlock();
 			continue;
 		}
@@ -982,6 +1013,63 @@ void Transport::resendRecent(UnsignedInt now)
 		}
 	}
 	unlock();
+}
+
+Bool Transport::sendControl(UnsignedInt addr, UnsignedShort port, const UnsignedByte *data, Int len)
+{
+	if (len <= 0 || len > (Int)CONTROL_MAX_LENGTH || m_udpsock == nullptr)
+		return FALSE;
+
+	TransportMessage msg;
+	msg.length = (Int)sizeof(CONTROL_TAG) + len;
+	msg.header.magic = CONTROL_MAGIC;
+	memcpy(msg.data, CONTROL_TAG, sizeof(CONTROL_TAG));
+	memcpy(msg.data + sizeof(CONTROL_TAG), data, len);
+	CRC crc;
+	crc.computeCRC( (unsigned char *)(&(msg.header.magic)), msg.length + sizeof(TransportMessageHeader) - sizeof(UnsignedInt) );
+	msg.header.crc = crc.get();
+	msg.addr = addr;
+	msg.port = port;
+	const Int bytes = msg.length + sizeof(TransportMessageHeader);
+	encryptBuf((unsigned char *)&msg, bytes);
+
+	if (m_thread == nullptr)
+		return socketWrite((unsigned char *)&msg, bytes, addr, port) > 0;
+
+	Bool queued = FALSE;
+	lock();
+	if (m_outCount < OUT_QUEUE_SIZE)
+	{
+		OutEntry &entry = m_outQueue[(m_outHead + m_outCount) % OUT_QUEUE_SIZE];
+		memcpy(&entry.msg, &msg, sizeof(TransportMessage));
+		entry.resendable = FALSE;
+		++m_outCount;
+		queued = TRUE;
+	}
+	unlock();
+	SetEvent((HANDLE)m_sendEvent);
+	return queued;
+}
+
+Bool Transport::takeControl(UnsignedByte *data, Int *len, UnsignedInt *addr, UnsignedShort *port)
+{
+	if (m_thread == nullptr)
+		return FALSE;
+	Bool taken = FALSE;
+	lock();
+	if (m_controlCount > 0)
+	{
+		const ControlEntry &entry = m_controlQueue[m_controlHead];
+		memcpy(data, entry.data, entry.len);
+		*len = entry.len;
+		*addr = entry.addr;
+		*port = entry.port;
+		m_controlHead = (m_controlHead + 1) % CONTROL_QUEUE_SIZE;
+		--m_controlCount;
+		taken = TRUE;
+	}
+	unlock();
+	return taken;
 }
 
 Transport::Peer *Transport::findPeer(UnsignedInt addr, UnsignedShort port)
