@@ -496,11 +496,12 @@ static void startCommandLineLanTest()
 	const Int localSlot = FrameShots::getLanTestSlot();
 
 	TheLAN = NEW LANAPI;
+	// The address comes first: init() opens the port, and on all addresses Windows asks about the firewall for every test build.
+	TheLAN->SetLocalIP(firstIP + localSlot);
 	TheLAN->init();
 	UnicodeString name;
 	name.format(L"Player%d", localSlot);
 	TheLAN->RequestSetName(name);
-	TheLAN->SetLocalIP(firstIP + localSlot);
 	TheLAN->RequestGameCreate(L"", TRUE);
 	LANGameInfo *game = TheLAN->GetMyGame();
 
