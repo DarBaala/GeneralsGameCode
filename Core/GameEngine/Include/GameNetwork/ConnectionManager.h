@@ -286,6 +286,9 @@ public:
 	Bool isFileAnnounced(const AsciiString &path) const;
 	void getPacketRouterFallback(UnsignedByte *fallback) const;
 	void removeFailedReturn(Int slot);				///< packet router: the returning player did not load, it is removed again
+	void enterLostStateNow();						///< a copy started from the return file is lost from the start
+	void setQuiet(Bool quiet);						///< only control messages go out, see Transport::setQuiet
+	void leaveMatch(const char *why, const UnicodeString &text);	///< this computer leaves the match, with the text for the player
 protected:
 	void createPlayerLink(Int slot);				///< connection and frame data of a remote player from its game slot
 	void updateReturnControl();					///< token exchange, received control messages

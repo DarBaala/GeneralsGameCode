@@ -69,6 +69,8 @@ public:
 	Bool isLost() const;	///< this computer heard nobody, was surely removed, and waits for Reconnect or Leave
 	void playerReturned(Int slot, ConnectionManager *conMgr);	///< a removed player is back: its removal state goes
 	void returned(ConnectionManager *conMgr);	///< this lost computer is back in the match
+	void enterLostStateNow() { if (!isLost()) enterLostState(); }	///< a copy started from the return file is lost from the start
+	void leaveMatch(const char *why, const UnicodeString &text) { requestLeave(why, text); }
 	void removeFailedReturn(Int slot, ConnectionManager *conMgr);	///< packet router: the returning player did not load
 
 	// For disconnect blame assignment

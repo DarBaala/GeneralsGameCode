@@ -4080,7 +4080,8 @@ void GameLogic::processProgressComplete(Int playerId)
 Bool GameLogic::isProgressComplete()
 {
 	//If we're not in a network game, always return true
-	if(!isInMultiplayerGame() || !TheNetwork || m_forceGameStartByTimeOut)
+	// TheSuperHackers @feature A copy started from the return file does not wait for the others: they play on.
+	if(!isInMultiplayerGame() || !TheNetwork || TheNetwork->isStartingAsReturner() || m_forceGameStartByTimeOut)
 		return TRUE;
 
 	// Only loop on the Number of players we got in here

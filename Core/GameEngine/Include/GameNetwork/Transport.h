@@ -84,6 +84,7 @@ public:
 	Bool hasThread() const { return m_thread != nullptr; }
 	/// The main thread came round. inMatch: while it is TRUE and the main thread stops, the thread sends busy notes.
 	void setMainAlive(Bool inMatch);
+	void setQuiet(Bool quiet);	///< TheSuperHackers @feature only control messages go out (a copy that asks to come back, see MatchReturn)
 	/// The addresses of the other players, for busy notes and resends. Times already known for an address stay.
 	void setPeers(const UnsignedInt *addr, const UnsignedShort *port, Int count);
 	/// When the thread received the last game packet from this address, 0 if none (thread only).
@@ -207,6 +208,7 @@ private:
 	Int m_numPeers;
 	volatile long m_mainAliveTime;	///< timeGetTime() of the last setMainAlive
 	volatile long m_inMatch;
+	volatile long m_quiet;	///< setQuiet: game packets, busy notes and resends are dropped, so that the others do not take them for the old copy
 	UnsignedInt m_stallStart;		///< thread: the main thread is away since then (0 = not away)
 	UnsignedInt m_lastBusyNote;		///< thread
 	UnsignedInt m_nextResendTime;	///< thread

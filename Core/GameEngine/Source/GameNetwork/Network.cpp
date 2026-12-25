@@ -69,6 +69,7 @@
 #include "GameNetwork/networkutil.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameNetwork/Connection.h"
+#include "GameNetwork/MatchReturn.h"
 #include "Common/MatchLog.h"
 
 
@@ -187,6 +188,7 @@ public:
 	virtual Bool sawCRCMismatch() override { return m_sawCRCMismatch; }
 	virtual Bool isResyncRequested() const override { return m_resyncRequested || m_returnRequested; }
 	virtual Bool isReturnLoadRequested() const override { return m_returnLoadRequested; }
+	virtual Bool isStartingAsReturner() const override { return m_startAsReturner; }
 	virtual Bool isResyncing() const override { return m_isResyncing; }
 	virtual void describeLinks(char *text, Int size) const override
 	{
@@ -292,6 +294,12 @@ protected:
 	UnsignedInt m_returnAskLimit;
 	UnsignedByte m_returnLastRefusal;
 	Bool m_returnLoadRequested;					///< lost computer: accepted, the save comes
+	Bool m_startAsReturner;							///< started from the return file: lost from the start, asks by itself
+	UnsignedInt m_returnStartAsk;					///< when it asked first
+	UnsignedInt m_returnAskEnd;						///< when the last try ended without the match
+	Bool m_keepReturnFile;							///< the match may still take this computer back later
+	void updateStartAsReturner();
+	void endReturnForGood(const char *why);
 	Int m_returnRouter;
 	ConnectionManager::ReturnReplyPayload m_returnReply;
 	Int m_resyncBytes;
@@ -391,6 +399,11 @@ Network::Network()
 Network::~Network()
 {
 	deinit();
+	// TheSuperHackers @feature DarBaala 26/12/2026 The match is over for this computer: its return file goes, unless the match may
+	// still take it back (a copy started from the file that found nobody yet). A killed game never gets here.
+	if (!m_keepReturnFile)
+		MatchReturn::forget();
+	MatchReturn::stopStarting();
 }
 
 /**
@@ -471,6 +484,10 @@ void Network::init()
 	m_returnAskLimit = 0;
 	m_returnLastRefusal = 0;
 	m_returnLoadRequested = FALSE;
+	m_startAsReturner = MatchReturn::isStarting();
+	m_returnStartAsk = 0;
+	m_returnAskEnd = 0;
+	m_keepReturnFile = FALSE;
 	m_returnRouter = -1;
 	memset(&m_returnReply, 0, sizeof(m_returnReply));
 
@@ -530,7 +547,9 @@ namespace
 		RETURN_HOLD_LIMIT = 78 * 1000,					// the others never hold longer for a return, below RESYNC_HARD_LIMIT
 		RETURN_TRANSFER_LIMIT = 70 * 1000,			// a save that still makes progress may take this long, counted from the start of the hold
 		RETURN_STUCK_TIME = 15 * 1000,					// the returning computer acknowledged nothing (or the packet router sent nothing) for this long
-		RETURN_MAX_PER_PLAYER = 3
+		RETURN_MAX_PER_PLAYER = 3,
+		RETURN_START_RETRY_GAP = 5 * 1000,			// started from the return file: the next try after this
+		RETURN_START_LIMIT = 120 * 1000				// ... and the match is given up after this without being taken back
 	};
 	static_assert(RETURN_HOLD_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "a return must never make the others leave the match");
 	static_assert(RESYNC_TRANSFER_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "after the transfer there must be time to load");
@@ -855,6 +874,7 @@ void Network::updateReturn()
 			m_returnRouter = from;
 			m_returnAsking = FALSE;
 			m_returnLoadRequested = TRUE;
+			m_conMgr->setQuiet(FALSE);	// the save comes in chunks that want acknowledgements
 			MatchLog::event("Reconnect: slot %d takes this computer back at frame %u", from, reply.returnFrame);
 			if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: accepted by %d, frame %u\n", now, from, reply.returnFrame); fflush(stdout); }
 			break;
@@ -866,7 +886,17 @@ void Network::updateReturn()
 		}
 		// refused
 		m_returnAsking = FALSE;
+		m_returnAskEnd = now;
 		MatchLog::event("Reconnect: refused by slot %d, reason %d", from, (Int)reply.result);
+		const Bool forGood = reply.result == ConnectionManager::RETURN_RESULT_TOKEN || reply.result == ConnectionManager::RETURN_RESULT_NAME
+			|| reply.result == ConnectionManager::RETURN_RESULT_GONE || reply.result == ConnectionManager::RETURN_RESULT_TOO_MANY;
+		if (forGood && m_startAsReturner)
+		{
+			endReturnForGood("return refused for good");
+			break;
+		}
+		if (forGood)
+			MatchReturn::forget();
 		if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: refused by %d, reason %d\n", now, from, (Int)reply.result); fflush(stdout); }
 		UnicodeString text(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447 \x043E\x0442\x043A\x043B\x043E\x043D\x0451\x043D: / The return was refused:");
 		UnicodeString reason;
@@ -881,6 +911,7 @@ void Network::updateReturn()
 		if (now - m_returnAskStart > m_returnAskLimit)
 		{
 			m_returnAsking = FALSE;
+			m_returnAskEnd = now;
 			MatchLog::event("Reconnect: no answer after %u ms", now - m_returnAskStart);
 			if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: no answer\n", now); fflush(stdout); }
 			if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x043E\x0442\x0432\x0435\x0442\x0430 \x043E\x0442 \x0434\x0440\x0443\x0433\x0438\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432. \x041C\x043E\x0436\x043D\x043E \x043F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437. / No answer from the other players. You can try again."));
@@ -1250,6 +1281,7 @@ Bool Network::performReturnAsReturner()
 	if (!ok)
 	{
 		// still lost: Reconnect can be pressed again, the limit of the lost state goes on
+		m_returnAskEnd = timeGetTime();
 		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(UnicodeString(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x043D\x0435 \x0443\x0434\x0430\x043B\x0441\x044F. \x041C\x043E\x0436\x043D\x043E \x043F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437. / The return failed. You can try again."));
 		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
 		return TRUE;
@@ -1261,7 +1293,54 @@ Bool Network::performReturnAsReturner()
 	m_lastExecutionFrame = m_lastResyncFrame - 1;
 	m_conMgr->finishReturn();
 	TheInGameUI->message(UnicodeString(L"\x0421\x043D\x043E\x0432\x0430 \x0432 \x043C\x0430\x0442\x0447\x0435. / Back in the match."));
+	if (m_startAsReturner)
+	{
+		m_startAsReturner = FALSE;
+		MatchReturn::stopStarting();
+	}
 	return TRUE;
+}
+
+// A copy started from the return file: it is lost from the start and asks by itself, again after each try that found nobody,
+// until it is taken back or RETURN_START_LIMIT has passed. Then it goes back to the menu with a text, never an endless wait.
+void Network::updateStartAsReturner()
+{
+	if (!m_startAsReturner || m_localStatus != NETLOCALSTATUS_INGAME || m_returnAsking || m_returnLoadRequested)
+		return;
+	if (!m_conMgr->isLocalLost())
+	{
+		// the first frames run without commands of the others: lost only where the match really waits for them
+		if (AllCommandsReady(TheGameLogic->getFrame()))
+			return;
+		m_conMgr->enterLostStateNow();
+	}
+	const UnsignedInt now = timeGetTime();
+	if (m_returnStartAsk == 0)
+	{
+		// silent until taken back: the others must see the old copy go quiet and remove it
+		m_returnStartAsk = now;
+		m_conMgr->setQuiet(TRUE);
+	}
+	if (now - m_returnStartAsk > RETURN_START_LIMIT)
+	{
+		m_startAsReturner = FALSE;
+		m_keepReturnFile = TRUE;	// the file decides by its age whether the lobby offers it again
+		if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: the match was not found\n", now); fflush(stdout); }
+		m_conMgr->leaveMatch("return: the match was not found", UnicodeString(MatchReturn::getText(MatchReturn::TEXT_NOT_FOUND)));
+		return;
+	}
+	if (m_returnAskEnd == 0 || now - m_returnAskEnd >= RETURN_START_RETRY_GAP)
+		startReturn();
+}
+
+void Network::endReturnForGood(const char *why)
+{
+	MatchReturn::forget();
+	if (!m_startAsReturner)
+		return;
+	m_startAsReturner = FALSE;
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: %s\n", timeGetTime(), why); fflush(stdout); }
+	m_conMgr->leaveMatch(why, UnicodeString(MatchReturn::getText(MatchReturn::TEXT_REFUSED)));
 }
 
 /**
@@ -1867,6 +1946,8 @@ void Network::initTransport() {
 	DEBUG_ASSERTCRASH(m_conMgr != nullptr, ("Connection manager does not exist."));
 	if (m_conMgr != nullptr) {
 		m_conMgr->initTransport();
+		if (m_startAsReturner)
+			m_conMgr->setQuiet(TRUE);	// from the first packet on, see updateStartAsReturner
 	}
 }
 
@@ -2199,6 +2280,7 @@ void Network::update()
 	if (DisconnectManager::takeReconnectRequest() && (m_localStatus == NETLOCALSTATUS_INGAME)) {
 		startReturn();
 	}
+	updateStartAsReturner();
 	updateReturn();
 #endif
 

@@ -76,6 +76,15 @@ namespace
 	DWORD s_recordLength = 0;
 	bool s_recordPending = false;
 	// the writer's own copy, so the lock is not held during the disk work
+	// TheSuperHackers @feature DarBaala 26/12/2026 The private side file (MatchReturn.dat): one pending write or delete.
+	const DWORD SIDE_SIZE = 8192;
+	wchar_t s_sidePath[MAX_PATH] = L"";
+	char s_sideData[SIDE_SIZE];
+	DWORD s_sideLength = 0;
+	bool s_sidePending = false;
+	bool s_sideDelete = false;
+	wchar_t s_sidePathOut[MAX_PATH];
+	char s_sideDataOut[SIDE_SIZE];
 	wchar_t s_recordPathOut[MAX_PATH];
 	char s_recordTextOut[RECORD_SIZE];
 
@@ -223,6 +232,19 @@ namespace
 				--s_count;
 			}
 			eventsInBatch = s_events - s_eventsFlushed;
+			// the side file
+			bool side = false;
+			bool sideDelete = false;
+			DWORD sideLength = 0;
+			if (s_sidePending)
+			{
+				wcscpy_s(s_sidePathOut, s_sidePath);
+				memcpy(s_sideDataOut, s_sideData, s_sideLength);
+				sideLength = s_sideLength;
+				sideDelete = s_sideDelete;
+				s_sidePending = false;
+				side = true;
+			}
 			// the record
 			bool record = false;
 			DWORD recordLength = 0;
@@ -247,6 +269,27 @@ namespace
 				const ULONGLONG start = GetTickCount64();
 				if (writeRecordAtomic(s_recordPathOut, s_recordTextOut, recordLength))
 					InterlockedIncrement(&s_recordWrites);
+				noteDiskTime(start);
+			}
+			if (side)
+			{
+				const ULONGLONG start = GetTickCount64();
+				if (sideDelete)
+				{
+					if (!DeleteFileW(s_sidePathOut) && GetLastError() != ERROR_FILE_NOT_FOUND)
+						MatchLog::event("side file not deleted: error %lu", GetLastError());
+				}
+				else if (!writeRecordAtomic(s_sidePathOut, s_sideDataOut, sideLength))
+				{
+					// the folder may not be there yet (the local application data folder of the game)
+					wchar_t dir[MAX_PATH];
+					wcscpy_s(dir, s_sidePathOut);
+					wchar_t *slash = wcsrchr(dir, L'\\');
+					if (slash != nullptr)
+						*slash = 0;
+					if (slash == nullptr || !CreateDirectoryW(dir, nullptr) || !writeRecordAtomic(s_sidePathOut, s_sideDataOut, sideLength))
+						MatchLog::event("side file not written: error %lu", GetLastError());
+				}
 				noteDiskTime(start);
 			}
 
@@ -526,6 +569,39 @@ void writeRecordFile(const wchar_t *path, const char *text, unsigned int length)
 	s_recordPending = true;
 	LeaveCriticalSection(&s_lock);
 	SetEvent(s_wake);
+}
+
+static void queueSideFile(const wchar_t *path, const void *data, unsigned int length, bool isDelete)
+{
+	if (path == nullptr || wcslen(path) >= MAX_PATH || length > SIDE_SIZE)
+		return;
+	if (!s_lockReady || s_thread == nullptr)
+	{
+		if (isDelete)
+			DeleteFileW(path);
+		else
+			writeRecordAtomic(path, (const char *)data, length);
+		return;
+	}
+	EnterCriticalSection(&s_lock);
+	wcscpy_s(s_sidePath, path);
+	if (!isDelete)
+		memcpy(s_sideData, data, length);
+	s_sideLength = isDelete ? 0 : length;
+	s_sideDelete = isDelete;
+	s_sidePending = true;
+	LeaveCriticalSection(&s_lock);
+	SetEvent(s_wake);
+}
+
+void writeSideFile(const wchar_t *path, const void *data, unsigned int length)
+{
+	queueSideFile(path, data, length, false);
+}
+
+void deleteSideFile(const wchar_t *path)
+{
+	queueSideFile(path, nullptr, 0, true);
 }
 
 void writeRecordFileNow(const wchar_t *path, const char *text, unsigned int length)

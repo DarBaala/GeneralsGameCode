@@ -69,6 +69,7 @@
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/IPEnumeration.h"
+#include "GameNetwork/MatchReturn.h"
 #include "WWDownload/Registry.h"
 
 
@@ -491,6 +492,19 @@ static const SlotState levels[] = { SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI };
 //-------------------------------------------------------------------------------------------------
 static void startCommandLineLanTest()
 {
+	extern Bool TheTestRejoin;
+	if (TheTestRejoin)
+	{
+		// the match is running already: this copy comes back into it from its return file
+		UnicodeString why;
+		if (!MatchReturn::start(&why))
+		{
+			printf("RJ %u: no start from the return file: %ls\n", (UnsignedInt)timeGetTime(), why.str());
+			fflush(stdout);
+			FrameShots::failStartup("The return into the match could not be started.", 8);
+		}
+		return;
+	}
 	const UnsignedInt firstIP = 0x7F000001 + (FrameShots::getLanTestNet() << 8);
 	const Int players = FrameShots::getLanTestPlayers();
 	const Int localSlot = FrameShots::getLanTestSlot();

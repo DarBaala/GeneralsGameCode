@@ -59,6 +59,11 @@ namespace MatchLog
 	/// The same on the calling thread, for a fatal error. Waits for the writer at most a little.
 	void writeRecordFileNow(const wchar_t *path, const char *text, unsigned int length);
 
+	/// A small private file of the game (the return into a match): written to a new file, forced and put in place of the old
+	/// one by the writer thread, or deleted by it. The latest call counts. A failed write is one line in the log.
+	void writeSideFile(const wchar_t *path, const void *data, unsigned int length);
+	void deleteSideFile(const wchar_t *path);
+
 	/// Test: the writer waits this long before each disk write (-logDelay).
 	void setTestDelay(int milliseconds);
 

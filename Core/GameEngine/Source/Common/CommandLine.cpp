@@ -1441,6 +1441,14 @@ Int parseTestAutoReconnect(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @test -rejoin: with -lanTest, the copy starts from its return file instead of a new match (see MatchReturn).
+Bool TheTestRejoin = FALSE;
+Int parseTestRejoin(char *args[], int num)
+{
+	TheTestRejoin = TRUE;
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -2033,6 +2041,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-logDelay", parseLogDelay },
 	{ "-testHang", parseTestHang },
 	{ "-autoReconnect", parseTestAutoReconnect },
+	{ "-rejoin", parseTestRejoin },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 	{ "-forcefullviewport", parseFullViewport },

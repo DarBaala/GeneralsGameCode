@@ -112,6 +112,7 @@ public:
 	virtual void describeLinks(char *text, Int size) const { if (size > 0) text[0] = '\0'; }	///< For the match log.												///< The match is being replaced by the save of the packet router.
 	virtual Bool performResync() = 0;
 	virtual Bool isReturnLoadRequested() const = 0;							///< This lost computer was taken back: load the match now, also while the frame stands (performResync).														///< Call between two logic updates. Returns FALSE when the match is gone.
+	virtual Bool isStartingAsReturner() const = 0;	///< TheSuperHackers @feature Started from the return file: no common start, lost from the start
 
 	virtual Bool isPlayerConnected(Int playerID) = 0;
 

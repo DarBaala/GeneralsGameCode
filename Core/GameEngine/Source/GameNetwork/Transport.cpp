@@ -178,6 +178,7 @@ Transport::Transport()
 	m_numPeers = 0;
 	m_mainAliveTime = 0;
 	m_inMatch = 0;
+	m_quiet = 0;
 	m_stallStart = 0;
 	m_lastBusyNote = 0;
 	m_nextResendTime = 0;
@@ -615,6 +616,8 @@ Bool Transport::queueSend(UnsignedInt addr, UnsignedShort port, const UnsignedBy
 		DEBUG_LOG(("Transport::queueSend - Invalid Packet size"));
 		return false;
 	}
+	if (m_quiet != 0)
+		return true;	// dropped on purpose, see setQuiet
 
 	for (size_t i = 0; i < ARRAY_SIZE(m_outBuffer); ++i)
 	{
@@ -965,6 +968,8 @@ void Transport::threadStallWork(UnsignedInt now)
 
 void Transport::sendBusyNotes(UnsignedInt now, UnsignedInt stalledMs)
 {
+	if (m_quiet != 0)
+		return;
 	TransportMessage note;
 	note.length = BUSY_NOTE_LENGTH;
 	note.header.magic = BUSY_NOTE_MAGIC;
@@ -991,6 +996,8 @@ void Transport::sendBusyNotes(UnsignedInt now, UnsignedInt stalledMs)
 
 void Transport::resendRecent(UnsignedInt now)
 {
+	if (m_quiet != 0)
+		return;
 	// the main thread stopped at m_mainAliveTime: the packets sent shortly before, or by this thread after it, may be lost
 	const UnsignedInt since = (UnsignedInt)m_mainAliveTime - RESEND_WINDOW;
 	lock();
@@ -1080,6 +1087,13 @@ Transport::Peer *Transport::findPeer(UnsignedInt addr, UnsignedShort port)
 			return &m_peers[i];
 	}
 	return nullptr;
+}
+
+// A copy started from the return file sends nothing but control messages until it is taken back: its game packets would make
+// the others think the old copy is still alive, and they would never remove it.
+void Transport::setQuiet(Bool quiet)
+{
+	InterlockedExchange(&m_quiet, quiet ? 1 : 0);
 }
 
 void Transport::setMainAlive(Bool inMatch)

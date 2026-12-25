@@ -57,6 +57,7 @@
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/InGameUI.h"
 #include "WWLib/TARGA.h"
+#include "GameNetwork/MatchReturn.h"
 
 static Bool hasValidTransferFileExtension(const AsciiString& filePath)
 {
@@ -2792,9 +2793,25 @@ void ConnectionManager::updateReturnControl()
 		if (TheGameLogic == nullptr || TheGameLogic->getFrame() == 0 || !TheGameLogic->isInMultiplayerGame())
 			return;
 		m_matchTokenStart = now;
-		m_matchTokenKnown[m_localSlot] = makeMatchToken(m_matchToken[m_localSlot], MATCH_TOKEN_SIZE);
-		MatchLog::event(m_matchTokenKnown[m_localSlot] ? "match token made" : "no random source: this computer cannot come back into the match");
+		static_assert((Int)MATCH_TOKEN_SIZE == (Int)MatchReturn::TOKEN_SIZE, "the token of the return file");
+		const UnsignedByte *saved = MatchReturn::getStartToken();
+		if (saved != nullptr)
+		{
+			// started from the return file: the others know this token from the start of the match
+			memcpy(m_matchToken[m_localSlot], saved, MATCH_TOKEN_SIZE);
+			m_matchTokenKnown[m_localSlot] = TRUE;
+			m_matchTokenAcked = 0xFF;
+			MatchLog::event("match token taken from the return file");
+		}
+		else
+		{
+			m_matchTokenKnown[m_localSlot] = makeMatchToken(m_matchToken[m_localSlot], MATCH_TOKEN_SIZE);
+			MatchLog::event(m_matchTokenKnown[m_localSlot] ? "match token made" : "no random source: this computer cannot come back into the match");
+		}
 	}
+	// the return file: at the start of the match and then every 30 s (written by the writer thread)
+	if (m_matchTokenKnown[m_localSlot])
+		MatchReturn::update(TheGameInfo, m_localSlot, m_matchToken[m_localSlot]);
 	if (!m_matchTokenKnown[m_localSlot] || now - m_matchTokenStart > MATCH_TOKEN_SEND_TIME || now - m_matchTokenLastSend < MATCH_TOKEN_SEND_GAP)
 		return;
 	m_matchTokenLastSend = now;
@@ -3065,6 +3082,22 @@ void ConnectionManager::getPacketRouterFallback(UnsignedByte *fallback) const
 void ConnectionManager::removeFailedReturn(Int slot)
 {
 	m_disconnectManager->removeFailedReturn(slot, this);
+}
+
+void ConnectionManager::enterLostStateNow()
+{
+	m_disconnectManager->enterLostStateNow();
+}
+
+void ConnectionManager::setQuiet(Bool quiet)
+{
+	if (m_transport != nullptr)
+		m_transport->setQuiet(quiet);
+}
+
+void ConnectionManager::leaveMatch(const char *why, const UnicodeString &text)
+{
+	m_disconnectManager->leaveMatch(why, text);
 }
 
 UnsignedInt ConnectionManager::getLastFileAckTime(Int slot) const

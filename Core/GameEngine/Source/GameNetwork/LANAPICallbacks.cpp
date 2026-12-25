@@ -194,6 +194,24 @@ void LANAPI::OnGameStartTimer( Int seconds )
 	OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 }
 
+// TheSuperHackers @feature DarBaala 26/12/2026 The return into a running match after the game was closed: the match is set up
+// from the return file instead of a lobby and started at once. The others play on; this copy asks them to take it back.
+// The game info comes entered and filled in: entering it again would clear the slots.
+Bool LANAPI::startReturnMatch(LANGameInfo *game)
+{
+	if (m_currentGame != nullptr && m_currentGame != game)
+	{
+		removeGame(m_currentGame);
+		delete m_currentGame;
+	}
+	m_inLobby = FALSE;
+	m_pendingAction = ACT_NONE;
+	game->setGameInProgress(TRUE);
+	m_currentGame = game;
+	OnGameStart();
+	return TheNetwork != nullptr && m_currentGame == game;
+}
+
 void LANAPI::OnGameStart()
 {
 	//DEBUG_LOG(("Map is '%s', preview is '%s'", m_currentGame->getMap().str(), GetPreviewFromMap(m_currentGame->getMap()).str()));
