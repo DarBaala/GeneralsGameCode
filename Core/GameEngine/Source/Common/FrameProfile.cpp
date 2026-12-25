@@ -422,6 +422,8 @@ namespace
 		const int step = s_testStep++;
 		if (step == 0)
 		{
+			// the lobby of a test copy (-multiInstance) uses this address: loopback only, so no firewall rule and no traffic on the network
+			TheWritableGlobalData->m_defaultIP = 0x7F000001;
 			clickButton("MainMenu.wnd:ButtonNetwork");
 			s_testNextMs = ms + 10000.0;
 		}
