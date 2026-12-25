@@ -84,6 +84,34 @@ bool ClientInstance::initialize()
 	return true;
 }
 
+bool ClientInstance::claimTestSlot()
+{
+	const char *commandLine = GetCommandLineA();
+	if (strstr(commandLine, "-testLogicFps") == nullptr && strstr(commandLine, "-lanTest") == nullptr)
+	{
+		return true;
+	}
+
+	// The mutex is owned until the process ends. Windows gives the slot of a killed copy free.
+	for (Int slot = 0; slot < MaxTestCopies; ++slot)
+	{
+		char name[64];
+		snprintf(name, ARRAY_SIZE(name), "NMTEG-GeneralsZH-TestCopy-%d", slot);
+		HANDLE handle = CreateMutexA(nullptr, FALSE, name);
+		if (handle == nullptr)
+		{
+			continue;
+		}
+		const DWORD result = WaitForSingleObject(handle, 0);
+		if (result == WAIT_OBJECT_0 || result == WAIT_ABANDONED)
+		{
+			return true;
+		}
+		CloseHandle(handle);
+	}
+	return false;
+}
+
 bool ClientInstance::isInitialized()
 {
 	return s_mutexHandle != nullptr;
