@@ -176,6 +176,7 @@ class GameTextManager : public GameTextInterface
 		Int							m_useStringFile;
 		LanguageID			m_language;
 		UnicodeString		m_failed;
+		Bool						m_russianAdditions;	///< the Russian text is loaded: missing labels come from s_russianTextFixes
 
 		StringInfo			*m_mapStringInfo;
 		StringLookUp		*m_mapStringLUT;
@@ -197,12 +198,62 @@ class GameTextManager : public GameTextInterface
 		Bool						parseMapStringFile( const char *filename );
 		Bool						readLine( char *buffer, Int max, File *file );
 		Char						readChar( File *file );
+		void						applyRussianTextFixes();
 };
 
 static int __cdecl			compareLUT ( const void *,  const void*);
 //----------------------------------------------------------------------------
 //         Private Data
 //----------------------------------------------------------------------------
+
+namespace
+{
+	// TheSuperHackers @fix Corrections of the Russian texts. The localisation belongs to Siberian Studio and its file is never
+	// changed: a correction applies only when the loaded text is Russian and equals the wrong text, or when the label is missing.
+	struct RussianTextFix
+	{
+		const char *label;
+		const WideChar *wrong;	///< nullptr: the label is missing in the Russian file
+		const WideChar *right;
+	};
+	const RussianTextFix s_russianTextFixes[] =
+	{
+		{ "GUI:DisplayOptions", L"\x041D\x0410\x0421\x0422\x0420\x0419\x041E\x041A\x0418 \x042D\x041A\x0420\x0410\x041D\x0410", L"\x041D\x0410\x0421\x0422\x0420\x041E\x0419\x041A\x0418 \x042D\x041A\x0420\x0410\x041D\x0410" },	// typing error
+		{ "GUI:ScrollSpeed", L"\x0421\x041A\x041E\x0420\x041E\x0421\x0422\x042C \x041F\x0420\x041E\x041A\x0423\x0420\x0423\x0422\x041A\x0418", L"\x0421\x041A\x041E\x0420\x041E\x0421\x0422\x042C \x041F\x0420\x041E\x041A\x0420\x0423\x0422\x041A\x0418" },	// typing error
+		{ "GUI:OverwriteReplayTitle", L"\x041F\x0415\x0420\x0415\x0417\x0410\x041F\x0418\x0421\x0422\x0410\x042C \x041F\x041E\x0412\x0422\x041E\x0420", L"\x041F\x0415\x0420\x0415\x0417\x0410\x041F\x0418\x0421\x0410\x0422\x042C \x041F\x041E\x0412\x0422\x041E\x0420" },	// typing error
+		{ "GUI:FollowDescription", L"\x0420\x0435\x0436\x0438\x043C \x0441\x043B\x0435\x0434\x043E\x0432\x0430\x043D\x0438\x044F \x0432\x044B\x0434\x0435\x043B\x0435\x043D\x043D\x043E\x0433\x043E \x043E\x044A\x0431\x0435\x043A\x0442\x0430(\x043E\x0432) \x0437\x0430 \x0434\x0440\x0443\x0433\x0438\x043C.", L"\x0420\x0435\x0436\x0438\x043C \x0441\x043B\x0435\x0434\x043E\x0432\x0430\x043D\x0438\x044F \x0432\x044B\x0434\x0435\x043B\x0435\x043D\x043D\x043E\x0433\x043E \x043E\x0431\x044A\x0435\x043A\x0442\x0430(\x043E\x0432) \x0437\x0430 \x0434\x0440\x0443\x0433\x0438\x043C." },	// typing error
+		{ "TOOLTIP:RestartGame", L"\x041F\x0435\x0440\x0435\x0438\x0433\x0440\x0430\x0442\x044C \x0438\x0433\x0440\x0443 \x0441 \x0442\x0435\x043C\x0435 \x0436\x0435 \x043D\x0430\x0441\x0442\x0440\x043E\x0439\x043A\x0430\x043C\x0438", L"\x041F\x0435\x0440\x0435\x0438\x0433\x0440\x0430\x0442\x044C \x0438\x0433\x0440\x0443 \x0441 \x0442\x0435\x043C\x0438 \x0436\x0435 \x043D\x0430\x0441\x0442\x0440\x043E\x0439\x043A\x0430\x043C\x0438" },	// typing error
+		{ "TOOLTIP:UseStats", L"\x0412\x043B\x044E\x0447\x0438\x0442\x044C\\\x0432\x044B\x043A\x043B\x044E\x0447\x0438\x0442\x044C \x0432\x043D\x0435\x0441\x0435\x043D\x0438\x0435 \x0441\x0442\x0430\x0442\x0438\x0441\x0442\x0438\x043A\x0438 \x044D\x0442\x043E\x0439 \x0438\x0433\x0440\x044B \x043D\x0430 \x043E\x0444\x0438\x0446\x0438\x0430\x043B\x044C\x043D\x043E\x043C \x0441\x0435\x0440\x0432\x0435\x0440\x0435 \x00AB" L"C&C. \x0413\x0435\x043D\x0435\x0440\x0430\x043B\x044B. \x0427\x0430\x0441 \x0440\x0430\x0441\x043F\x043B\x0430\x0442\x044B\x00BB", L"\x0412\x043A\x043B\x044E\x0447\x0438\x0442\x044C\\\x0432\x044B\x043A\x043B\x044E\x0447\x0438\x0442\x044C \x0432\x043D\x0435\x0441\x0435\x043D\x0438\x0435 \x0441\x0442\x0430\x0442\x0438\x0441\x0442\x0438\x043A\x0438 \x044D\x0442\x043E\x0439 \x0438\x0433\x0440\x044B \x043D\x0430 \x043E\x0444\x0438\x0446\x0438\x0430\x043B\x044C\x043D\x043E\x043C \x0441\x0435\x0440\x0432\x0435\x0440\x0435 \x00AB" L"C&C. \x0413\x0435\x043D\x0435\x0440\x0430\x043B\x044B. \x0427\x0430\x0441 \x0440\x0430\x0441\x043F\x043B\x0430\x0442\x044B\x00BB" },	// typing error
+		{ "GUI:DrawScrollAnchor", L"Draw scroll anchor", L"\x041F\x043E\x043A\x0430\x0437\x044B\x0432\x0430\x0442\x044C \x0442\x043E\x0447\x043A\x0443 \x043F\x0440\x043E\x043A\x0440\x0443\x0442\x043A\x0438" },	// left in English
+		{ "GUI:MoveScrollAnchor", L"Move scroll anchor", L"\x041F\x043E\x0434\x0432\x0438\x0436\x043D\x0430\x044F \x0442\x043E\x0447\x043A\x0430 \x043F\x0440\x043E\x043A\x0440\x0443\x0442\x043A\x0438" },	// left in English
+		{ "GUI:ShowProps", L"Show Props", L"\x041F\x043E\x043A\x0430\x0437\x044B\x0432\x0430\x0442\x044C \x0434\x0435\x043A\x043E\x0440\x0430\x0446\x0438\x0438" },	// left in English
+		{ "TOOLTIP:ShowProps", L"Toggle displaying game props. On can be slower", L"\x041F\x0435\x0440\x0435\x043A\x043B\x044E\x0447\x0430\x0442\x0435\x043B\x044C \x043F\x043E\x043A\x0430\x0437\x0430 \x0434\x0435\x043A\x043E\x0440\x0430\x0446\x0438\x0439. \x0412\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435 \x043C\x043E\x0436\x0435\x0442 \x0437\x0430\x043C\x0435\x0434\x043B\x0438\x0442\x044C \x0438\x0433\x0440\x0443" },	// left in English
+		{ "GUI:ControlBarBack", nullptr, L"\x041D\x0410\x0417\x0410\x0414" },
+		{ "GUI:ControlBarMoneyDisplayIncome", nullptr, L"$ %ls +%ls/\x043C\x0438\x043D" },
+		{ "GUI:CRCMismatchDetails", nullptr, L"\x0418\x0433\x0440\x0430:%8.8X \x041F\x043E\x0432\x0442\x043E\x0440:%8.8X \x041A\x0430\x0434\x0440:%d" },
+		{ "GUI:PathfindingCrashPrevented", nullptr, L"\x041D\x0430 \x043A\x0430\x0434\x0440\x0435 %u \x043F\x0440\x0435\x0434\x043E\x0442\x0432\x0440\x0430\x0449\x0451\x043D \x0441\x0431\x043E\x0439 \x043F\x043E\x0438\x0441\x043A\x0430 \x043F\x0443\x0442\x0438, \x0434\x0430\x043B\x044C\x0448\x0435 \x0440\x0430\x0431\x043E\x0442\x0430\x0435\x0442 \x0438\x0441\x043F\x0440\x0430\x0432\x043B\x0435\x043D\x043D\x044B\x0439 \x043F\x043E\x0438\x0441\x043A \x043F\x0443\x0442\x0438." },
+		{ "GUI:ReplayLoadFailed", nullptr, L"\x0424\x0430\x0439\x043B \x043F\x043E\x0432\x0442\x043E\x0440\x0430 \x043D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C, \x0438\x043B\x0438 \x043E\x043D \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0451\x043D." },
+		{ "GUI:ReplayLoadFailedTitle", nullptr, L"\x041F\x041E\x0412\x0422\x041E\x0420 \x041D\x0415 \x0417\x0410\x0413\x0420\x0423\x0416\x0415\x041D" },
+		{ "GUI:ReplayMapNotFound", nullptr, L"\x041F\x043E\x0432\x0442\x043E\x0440 \x043D\x0435\x043B\x044C\x0437\x044F \x0437\x0430\x0433\x0440\x0443\x0437\x0438\x0442\x044C: \x043A\x0430\x0440\x0442\x0430 \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430 \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435." },
+		{ "GUI:ReplayMapNotFoundTitle", nullptr, L"\x041A\x0410\x0420\x0422\x0410 \x041D\x0415 \x041D\x0410\x0419\x0414\x0415\x041D\x0410" },
+		{ "GUI:Resync", nullptr, L"\x0418\x0433\x0440\x043E\x043A\x0438 \x043F\x043E\x0442\x0435\x0440\x044F\x043B\x0438 \x0441\x0438\x043D\x0445\x0440\x043E\x043D\x0438\x0437\x0430\x0446\x0438\x044E. \x0421\x0438\x043D\x0445\x0440\x043E\x043D\x0438\x0437\x0430\x0446\x0438\x044F \x0441 \x0445\x043E\x0441\x0442\x043E\x043C..." },
+		{ "GUI:SaveGameLoadFailed", nullptr, L"\x0424\x0430\x0439\x043B \x0441\x043E\x0445\x0440\x0430\x043D\x0451\x043D\x043D\x043E\x0439 \x0438\x0433\x0440\x044B \x043D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C, \x0438\x043B\x0438 \x043E\x043D \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0451\x043D." },
+		{ "GUI:SaveGameLoadFailedTitle", nullptr, L"\x0421\x041E\x0425\x0420\x0410\x041D\x0415\x041D\x0418\x0415 \x041D\x0415 \x0417\x0410\x0413\x0420\x0423\x0416\x0415\x041D\x041E" },
+		{ "GUI:SelectNextIdleWorker", nullptr, L"\x0421\x043B\x0435\x0434\x0443\x044E\x0449\x0438\x0439 \x0441\x0432\x043E\x0431\x043E\x0434\x043D\x044B\x0439 \x0440\x0430\x0431\x043E\x0447\x0438\x0439" },
+		{ "GUI:SelectNextIdleWorkerDescription", nullptr, L"\x0412\x044B\x0431\x0440\x0430\x0442\x044C \x0441\x043B\x0435\x0434\x0443\x044E\x0449\x0435\x0433\x043E \x0441\x0432\x043E\x0431\x043E\x0434\x043D\x043E\x0433\x043E \x0440\x0430\x0431\x043E\x0447\x0435\x0433\x043E" },
+		{ "GUI:SetLogicTimeScaleFps", nullptr, L"\x0421\x043A\x043E\x0440\x043E\x0441\x0442\x044C \x043B\x043E\x0433\x0438\x043A\x0438 %u \x043A\x0430\x0434\x0440/\x0441 (\x043D\x0430 \x0434\x0435\x043B\x0435 %u, \x0434\x043E\x043B\x044F %.02f)" },
+		{ "GUI:SetMaxRenderFps", nullptr, L"\x041F\x0440\x0435\x0434\x0435\x043B \x043A\x0430\x0434\x0440\x043E\x0432 %u \x043A\x0430\x0434\x0440/\x0441" },
+		{ "GUI:SetUncappedLogicTimeScaleFps", nullptr, L"\x0421\x043A\x043E\x0440\x043E\x0441\x0442\x044C \x043B\x043E\x0433\x0438\x043A\x0438 \x0431\x0435\x0437 \x043F\x0440\x0435\x0434\x0435\x043B\x0430 (\x043D\x0430 \x0434\x0435\x043B\x0435 %u, \x0434\x043E\x043B\x044F %.02f)" },
+		{ "GUI:SetUncappedRenderFps", nullptr, L"\x041F\x0440\x0435\x0434\x0435\x043B \x043A\x0430\x0434\x0440\x043E\x0432 \x0441\x043D\x044F\x0442" },
+		{ "GUI:VeryHigh", nullptr, L"\x041E\x0447\x0435\x043D\x044C \x0432\x044B\x0441\x043E\x043A\x0430\x044F" },
+		{ "GUI:LanguageFilter", nullptr, L"\x0424\x0438\x043B\x044C\x0442\x0440 \x0431\x0440\x0430\x043D\x0438" },
+		{ "GUI:Quit", nullptr, L"\x0412\x042B\x0425\x041E\x0414" },
+		{ "Chat:Players", nullptr, L"\x041F\x043E\x043A\x0430\x0437\x044B\x0432\x0430\x0442\x044C \x0432\x044B\x0431\x0440\x0430\x043D\x043D\x044B\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432" },
+		{ "Version:GameTitle", nullptr, L"\x0434\x043B\x044F %ls" },
+		{ "CREDITS:CustomIntroPretext", nullptr, L"\x0418\x0433\x0440\x0443 \x0443\x043B\x0443\x0447\x0448\x0438\x043B\x0438" },
+		{ "Tooltip:LoadProgress", nullptr, L"\x0425\x043E\x0434 \x0437\x0430\x0433\x0440\x0443\x0437\x043A\x0438" },
+	};
+}
 
 
 
@@ -258,7 +309,8 @@ GameTextManager::GameTextManager()
 #endif
 	m_mapStringInfo(nullptr),
 	m_mapStringLUT(nullptr),
-	m_failed(L"***FATAL*** String Manager failed to initialize properly")
+	m_failed(L"***FATAL*** String Manager failed to initialize properly"),
+	m_russianAdditions(FALSE)
 {
 	for(Int i=0; i < MAX_UITEXT_LENGTH; i++)
 	{
@@ -366,6 +418,54 @@ void GameTextManager::init()
 
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
+	applyRussianTextFixes();
+}
+
+//============================================================================
+// GameTextManager::applyRussianTextFixes
+//============================================================================
+
+void GameTextManager::applyRussianTextFixes()
+{
+	m_russianAdditions = FALSE;
+	// Russian when a common label has Cyrillic letters (the Russian file says US English in its header)
+	Bool russian = FALSE;
+	const char *const probes[] = { "GUI:Back", "GUI:Options", "GUI:Cancel" };
+	for (size_t p = 0; p < ARRAY_SIZE(probes) && !russian; ++p)
+	{
+		AsciiString probe = probes[p];
+		StringLookUp key;
+		key.info = nullptr;
+		key.label = &probe;
+		const StringLookUp *found = (const StringLookUp *)bsearch(&key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT);
+		if (found == nullptr)
+			continue;
+		for (const WideChar *c = found->info->text.str(); *c != 0; ++c)
+		{
+			if (*c >= 0x0410 && *c <= 0x044F)
+			{
+				russian = TRUE;
+				break;
+			}
+		}
+	}
+	if (!russian)
+		return;
+
+	m_russianAdditions = TRUE;
+	for (size_t i = 0; i < ARRAY_SIZE(s_russianTextFixes); ++i)
+	{
+		const RussianTextFix &fix = s_russianTextFixes[i];
+		if (fix.wrong == nullptr)
+			continue;
+		AsciiString label = fix.label;
+		StringLookUp key;
+		key.info = nullptr;
+		key.label = &label;
+		StringLookUp *found = (StringLookUp *)bsearch(&key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT);
+		if (found != nullptr && found->info->text.compare(fix.wrong) == 0)
+			found->info->text = fix.right;
+	}
 }
 
 //============================================================================
@@ -382,6 +482,7 @@ void GameTextManager::deinit()
 	m_stringLUT = nullptr;
 
 	m_textCount = 0;
+	m_russianAdditions = FALSE;
 
 	NoString *noString = m_noStringList;
 
@@ -1269,6 +1370,18 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
 
 	if( lookUp == nullptr )
 	{
+		if (m_russianAdditions)
+		{
+			for (size_t i = 0; i < ARRAY_SIZE(s_russianTextFixes); ++i)
+			{
+				if (s_russianTextFixes[i].wrong == nullptr && stricmp(label, s_russianTextFixes[i].label) == 0)
+				{
+					if( exists )
+						*exists = TRUE;
+					return UnicodeString(s_russianTextFixes[i].right);
+				}
+			}
+		}
 
 		// string not found
 		if( exists )
