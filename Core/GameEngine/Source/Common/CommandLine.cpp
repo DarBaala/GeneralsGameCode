@@ -753,6 +753,9 @@ Int parseNoAudio(char *args[], int)
 	TheWritableGlobalData->m_speechOn = false;
 	TheWritableGlobalData->m_soundsOn = false;
 	TheWritableGlobalData->m_musicOn = false;
+	// TheSuperHackers @bugfix DarBaala 26/12/2026 The flags above only stop new sounds of the categories at AudioManager::addAudioEvent;
+	// the miniaudio device stays open, and sound was heard from test copies with -noaudio. The device gets silence as with -muteOutput.
+	FrameProfile::muteOutput();
 
 	return 1;
 }
