@@ -34,8 +34,7 @@ Uninstall: Windows Settings - Apps - NMTEG Zero Hour 64.
 
 Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
-later: the line CameraWASD = yes or no in Options.ini (in Documents, folder
-"Command and Conquer Generals Zero Hour Data").
+later: in the game, Options, check box "Camera on WASD".
 
 To play together, everybody needs the same version of this patch.
 

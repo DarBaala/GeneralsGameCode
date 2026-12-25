@@ -110,6 +110,9 @@ static GameWindow *		checkRetaliation		= nullptr;
 static NameKeyType		checkDoubleClickAttackMoveID	= NAMEKEY_INVALID;
 static GameWindow *		checkDoubleClickAttackMove		= nullptr;
 
+static NameKeyType		checkCameraWASDID	= NAMEKEY_INVALID;
+static GameWindow *		checkCameraWASD		= nullptr;
+
 static NameKeyType		sliderScrollSpeedID	= NAMEKEY_INVALID;
 static GameWindow *		sliderScrollSpeed		= nullptr;
 
@@ -267,6 +270,9 @@ static void setDefaults()
 	GadgetCheckBoxSetChecked(checkAlternateMouse, FALSE);
 	GadgetCheckBoxSetChecked(checkRetaliation, TRUE );
 	GadgetCheckBoxSetChecked( checkDoubleClickAttackMove, FALSE );
+	// The setup program turns this on by default as well.
+	if (checkCameraWASD)
+		GadgetCheckBoxSetChecked( checkCameraWASD, TRUE );
 
 	//-------------------------------------------------------------------------------------------------
 //	// scroll speed val
@@ -584,6 +590,12 @@ static void saveOptions()
 
 	TheWritableGlobalData->m_doubleClickAttackMove = GadgetCheckBoxIsChecked( checkDoubleClickAttackMove );
 	(*pref)["UseDoubleClickAttackMove"] = TheWritableGlobalData->m_doubleClickAttackMove ? "yes" : "no";
+
+	if (checkCameraWASD)
+	{
+		TheWritableGlobalData->m_cameraWASD = GadgetCheckBoxIsChecked( checkCameraWASD );
+		(*pref)["CameraWASD"] = TheWritableGlobalData->m_cameraWASD ? "yes" : "no";
+	}
 
 	// TheSuperHackers @todo Add combo box ?
 	{
@@ -935,6 +947,60 @@ static void initLabelVersion()
 	}
 }
 
+// The Russian texts replace the English ones under the same language name, so look at the texts themselves.
+static Bool isGameTextRussian()
+{
+	const UnicodeString text = TheGameText->fetch("GUI:Accept");
+	for (Int i = 0; i < text.getLength(); ++i)
+	{
+		const WideChar c = text.getCharAt(i);
+		if (c >= 0x0400 && c <= 0x04FF)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// TheSuperHackers @feature Check box for the camera on W, A, S and D. It is made here and not in OptionsMenu.wnd, so
+// that no game archive needs to change. It takes the look of its neighbors and the free place right of "Retaliation",
+// below "Double Click Attack Move".
+static void initCheckCameraWASD()
+{
+	checkCameraWASDID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:CheckCameraWASD" );
+	checkCameraWASD   = TheWindowManager->winGetWindowFromId( nullptr, checkCameraWASDID );
+	if (checkCameraWASD || !checkRetaliation || !checkDoubleClickAttackMove)
+		return;
+
+	GameWindow *parent = checkDoubleClickAttackMove->winGetParent();
+	if (checkRetaliation->winGetParent() != parent)
+		return;
+
+	Int x, y, width, height, unused;
+	checkDoubleClickAttackMove->winGetPosition( &x, &unused );
+	checkRetaliation->winGetPosition( &unused, &y );
+	checkDoubleClickAttackMove->winGetSize( &width, &height );
+
+	checkCameraWASD = TheWindowManager->gogoGadgetCheckbox( parent, checkDoubleClickAttackMove->winGetStatus(),
+		x, y, width, height, checkDoubleClickAttackMove->winGetInstanceData(), checkDoubleClickAttackMove->winGetFont(), FALSE );
+	if (!checkCameraWASD)
+		return;
+
+	// The instance data is a copy of the neighbor, so give the new box its own name, state and texts.
+	WinInstanceData *instData = checkCameraWASD->winGetInstanceData();
+	instData->m_id = checkCameraWASDID;
+	instData->m_state = 0;
+	instData->m_decoratedNameString = "OptionsMenu.wnd:CheckCameraWASD";
+	instData->m_textLabelString.clear();
+	instData->m_tooltipString.clear();
+
+	const Bool russian = isGameTextRussian();
+	GadgetCheckBoxSetText( checkCameraWASD, UnicodeString( russian
+		? L"\x041A\x0430\x043C\x0435\x0440\x0430 \x043D\x0430 WASD"
+		: L"Camera on WASD" ) );
+	checkCameraWASD->winSetTooltip( UnicodeString( russian
+		? L"\x0414\x0432\x0438\x0433\x0430\x0442\x044C \x043A\x0430\x043C\x0435\x0440\x0443 \x043A\x043B\x0430\x0432\x0438\x0448\x0430\x043C\x0438 W, A, S, D. \x041F\x0440\x0438\x043A\x0430\x0437\x044B \x043D\x0430 \x044D\x0442\x0438\x0445 \x0431\x0443\x043A\x0432\x0430\x0445 - \x0441 Alt, \x043D\x0430\x043F\x0440\x0438\x043C\x0435\x0440 \x00AB\x0441\x0442\x043E\x043F\x00BB - Alt+S."
+		: L"Move the camera with W, A, S and D. Orders on these letters need Alt, for example stop is Alt+S." ) );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Initialize the options menu */
 //-------------------------------------------------------------------------------------------------
@@ -961,6 +1027,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	checkRetaliation	     = TheWindowManager->winGetWindowFromId( nullptr, checkRetaliationID);
 	checkDoubleClickAttackMoveID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:CheckDoubleClickAttackMove" );
 	checkDoubleClickAttackMove   = TheWindowManager->winGetWindowFromId( nullptr, checkDoubleClickAttackMoveID );
+	initCheckCameraWASD();
 	sliderScrollSpeedID	   = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:SliderScrollSpeed" );
 	sliderScrollSpeed		   = TheWindowManager->winGetWindowFromId( nullptr,  sliderScrollSpeedID);
 	comboBoxAntiAliasingID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ComboBoxAntiAliasing" );
@@ -1369,6 +1436,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	GadgetCheckBoxSetChecked(checkAlternateMouse, TheGlobalData->m_useAlternateMouse);
 	GadgetCheckBoxSetChecked(checkRetaliation, TheGlobalData->m_clientRetaliationModeEnabled);
 	GadgetCheckBoxSetChecked( checkDoubleClickAttackMove, TheGlobalData->m_doubleClickAttackMove );
+	if (checkCameraWASD)
+		GadgetCheckBoxSetChecked( checkCameraWASD, TheGlobalData->m_cameraWASD );
 
 	// set scroll speed slider
 	// TheSuperHackers @tweak xezon 11/07/2025 No longer sets the slider position if the user setting
