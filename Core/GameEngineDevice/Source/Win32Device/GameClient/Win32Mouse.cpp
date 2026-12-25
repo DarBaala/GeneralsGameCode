@@ -32,6 +32,7 @@
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
 #include "Common/LocalFileSystem.h"
+#include "GameClient/ClientInstance.h"
 #include "GameClient/GameClient.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
@@ -433,6 +434,10 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 //-------------------------------------------------------------------------------------------------
 void Win32Mouse::capture()
 {
+	// A test copy (-multiInstance) runs in a hidden window next to the work of the user: it never confines the mouse, because
+	// ClipCursor holds the real cursor even from a hidden desktop.
+	if (rts::ClientInstance::isMultiInstance())
+		return;
 
 	RECT rect;
 	::GetClientRect(ApplicationHWnd, &rect);
