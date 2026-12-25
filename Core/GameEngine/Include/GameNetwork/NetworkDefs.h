@@ -47,6 +47,10 @@ static constexpr const Int FRAMES_TO_KEEP = (MAX_FRAMES_AHEAD / 2) + 1;
 // 2 more frame counts. With run-ahead <= MAX_FRAMES_AHEAD / 2 that is at most F + MAX_FRAMES_AHEAD + 3. The kept frames
 // from F - FRAMES_TO_KEEP up to there must fit into the ring.
 static constexpr const Int MAX_COMMAND_FRAMES_AHEAD = MAX_FRAMES_AHEAD + 8;
+// TheSuperHackers @feature DarBaala 26/12/2026 A removed player can come back into the match within this time; its units wait
+// for it meanwhile (see Network::decideAbsentPlayers). The lost computer itself waits a little longer, then it leaves.
+static constexpr const UnsignedInt RETURN_ABSENT_TIME = 5 * 60 * 1000;
+static constexpr const UnsignedInt RETURN_LOST_WAIT_LIMIT = RETURN_ABSENT_TIME + 30 * 1000;
 static_assert(FRAMES_TO_KEEP + MAX_COMMAND_FRAMES_AHEAD < FRAME_DATA_LENGTH, "commands too far ahead would overwrite kept frames");
 
 // This is the connection numbering: 1-8 are for players

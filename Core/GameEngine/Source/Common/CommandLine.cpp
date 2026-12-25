@@ -1429,6 +1429,18 @@ Int parseTestHang(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @feature Test only: a lost computer presses Reconnect by itself every S seconds (-autoReconnect S).
+UnsignedInt TheTestAutoReconnect = 0;
+Int parseTestAutoReconnect(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestAutoReconnect = (UnsignedInt)atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -2020,6 +2032,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testLogicFps", parseTestLogicFps },
 	{ "-logDelay", parseLogDelay },
 	{ "-testHang", parseTestHang },
+	{ "-autoReconnect", parseTestAutoReconnect },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 	{ "-forcefullviewport", parseFullViewport },

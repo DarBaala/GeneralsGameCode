@@ -33,6 +33,7 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/NetworkInterface.h"
+#include "GameNetwork/DisconnectManager.h"
 
 const char *const DisconnectMenu::m_playerNameTextControlNames[] = {
 	"DisconnectScreen.wnd:StaticPlayer1Name",
@@ -283,6 +284,14 @@ void DisconnectMenu::showChat(UnicodeString text) {
 
 void DisconnectMenu::quitGame() {
 	TheNetwork->quitGame();
+}
+
+void DisconnectMenu::showReconnect(Bool show) {
+	ShowDisconnectReconnectButton(show);
+}
+
+void DisconnectMenu::reconnect() {
+	DisconnectManager::requestReconnect();
 }
 
 void DisconnectMenu::showStatusText(const UnicodeString &text) {

@@ -35,6 +35,8 @@
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/GadgetListBox.h"
+#include "GameClient/GadgetPushButton.h"
+#include "Common/GlobalData.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/GameWindowManager.h"
@@ -52,6 +54,7 @@ static GameWindow *textDisplayWindow = nullptr;
 
 static NameKeyType buttonQuitID = NAMEKEY_INVALID;
 static GameWindow *buttonQuitWindow = nullptr;
+static GameWindow *buttonReconnectWindow = nullptr;
 
 static NameKeyType buttonVotePlayer1ID = NAMEKEY_INVALID;
 static NameKeyType buttonVotePlayer2ID = NAMEKEY_INVALID;
@@ -159,6 +162,55 @@ void ShowDisconnectWindow()
 }
 
 //------------------------------------------------------
+/** TheSuperHackers @feature DarBaala 26/12/2026 The button "Reconnect" of a lost computer, next to Quit. The layout file has no
+    such button: it is made at run time with the look of Quit. */
+//------------------------------------------------------
+void ShowDisconnectReconnectButton(Bool show)
+{
+	if (TheGlobalData->m_headless || disconnectMenuLayout == nullptr || buttonQuitWindow == nullptr)
+		return;
+
+	if (show && buttonReconnectWindow == nullptr)
+	{
+		Int x = 0, y = 0, width = 0, height = 0;
+		buttonQuitWindow->winGetPosition(&x, &y);
+		buttonQuitWindow->winGetSize(&width, &height);
+		const WinInstanceData *quitData = buttonQuitWindow->winGetInstanceData();
+
+		WinInstanceData instData;
+		instData.init();
+		BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+		memcpy(instData.m_enabledDrawData, quitData->m_enabledDrawData, sizeof(instData.m_enabledDrawData));
+		memcpy(instData.m_disabledDrawData, quitData->m_disabledDrawData, sizeof(instData.m_disabledDrawData));
+		memcpy(instData.m_hiliteDrawData, quitData->m_hiliteDrawData, sizeof(instData.m_hiliteDrawData));
+		instData.m_enabledText = quitData->m_enabledText;
+		instData.m_disabledText = quitData->m_disabledText;
+		instData.m_hiliteText = quitData->m_hiliteText;
+		instData.m_font = quitData->m_font;
+
+		// as wide as Quit, at least for its text; left of Quit, or above it if there is no room
+		const Int buttonWidth = max(width, 180);
+		Int buttonX = x - buttonWidth - 8;
+		Int buttonY = y;
+		if (buttonX < 0)
+		{
+			buttonX = x;
+			buttonY = y - height - 6;
+		}
+		buttonReconnectWindow = TheWindowManager->gogoGadgetPushButton(buttonQuitWindow->winGetParent(),
+			buttonQuitWindow->winGetStatus() | WIN_STATUS_ENABLED, buttonX, buttonY, buttonWidth, height, &instData, quitData->m_font, FALSE);
+		if (buttonReconnectWindow != nullptr)
+			GadgetButtonSetText(buttonReconnectWindow, UnicodeString(L"\x041F\x0435\x0440\x0435\x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x044C\x0441\x044F"));
+	}
+
+	if (buttonReconnectWindow != nullptr)
+	{
+		buttonReconnectWindow->winHide(!show);
+		buttonReconnectWindow->winEnable(show);
+	}
+}
+
+//------------------------------------------------------
 /** Hide the Disconnect Screen */
 //------------------------------------------------------
 void HideDisconnectWindow()
@@ -217,6 +269,9 @@ WindowMsgHandledType DisconnectControlSystem( GameWindow *window, UnsignedInt ms
 			if (controlID == buttonQuitID) {
 				TheDisconnectMenu->quitGame();
 				buttonQuitWindow->winEnable(FALSE);
+			} else if ((buttonReconnectWindow != nullptr) && (control == buttonReconnectWindow)) {
+				// a request goes out; the button comes back for another try if no answer comes
+				TheDisconnectMenu->reconnect();
 			} else if (controlID == buttonVotePlayer1ID) {
 				TheDisconnectMenu->voteForPlayer(0);
 				buttonVotePlayer1Window->winEnable(FALSE);

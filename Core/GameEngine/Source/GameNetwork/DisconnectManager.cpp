@@ -73,7 +73,29 @@ static_assert(BUSY_PROTECT_TIME + BUSY_END_GRACE_TIME + 5000 <= STALL_HARD_LIMIT
 #endif
 
 static Bool s_leaveRequested = FALSE;
+static Bool s_reconnectRequested = FALSE;
 static UnicodeString s_matchEndReason;
+
+Bool DisconnectManager::takeReconnectRequest()
+{
+	const Bool requested = s_reconnectRequested;
+	s_reconnectRequested = FALSE;
+	return requested;
+}
+
+void DisconnectManager::requestReconnect()
+{
+	s_reconnectRequested = TRUE;
+}
+
+Bool DisconnectManager::isLost() const
+{
+#if RETAIL_COMPATIBLE_NETWORKING
+	return FALSE;
+#else
+	return m_lostSince != 0;
+#endif
+}
 
 Bool DisconnectManager::takeLeaveRequest()
 {
@@ -140,6 +162,8 @@ DisconnectManager::DisconnectManager()
 	m_lastStallLog = 0;
 	m_lastStallRecord = 0;
 	m_lastFlowUpdate = 0;
+	m_lostSince = 0;
+	m_lastAutoReconnect = 0;
 	for (i = 0; i < MAX_SLOTS - 1; ++i) {
 		m_busy[i] = FALSE;
 		m_busyShown[i] = FALSE;
@@ -234,7 +258,10 @@ void DisconnectManager::init() {
 	m_lastStallLog = 0;
 	m_lastStallRecord = 0;
 	m_lastFlowUpdate = 0;
+	m_lostSince = 0;
+	m_lastAutoReconnect = 0;
 	s_leaveRequested = FALSE;
+	s_reconnectRequested = FALSE;
 #endif
 
 	m_pingFrame = 0;
@@ -437,8 +464,13 @@ void DisconnectManager::updateDisconnectStatus(ConnectionManager *conMgr) {
 					TheDisconnectMenu->setPlayerTimeoutText(slot, UnicodeString(L"\x0437\x0430\x043D\x044F\x0442 / busy"));
 					continue;
 				}
+				if (m_lostSince != 0) {
+					// lost and frozen: the others removed this computer, it does not remove them
+					TheDisconnectMenu->setPlayerTimeoutText(slot, UnicodeString(L"\x043D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 / no link"));
+					continue;
+				}
 				if (m_hearsNoOne == TRUE) {
-					// this computer is the lost one: it does not remove the others and continue alone, it leaves at the timeout
+					// this computer is the lost one: it does not remove the others and continue alone
 					TheDisconnectMenu->setPlayerTimeoutTime(slot, newTime > 0 ? newTime : 0);
 					continue;
 				}
@@ -797,6 +829,9 @@ void DisconnectManager::nextFrame(UnsignedInt frame, ConnectionManager *conMgr) 
 	}
 	for (Int i = 0; i < MAX_SLOTS - 1; ++i) {
 		m_frameWaitStart[i] = 0;
+	}
+	if (m_lostSince != 0) {
+		leaveLostState("the match goes on");
 	}
 	m_noConnectionShown = FALSE;
 	m_limitWarningShown = FALSE;
@@ -1210,6 +1245,41 @@ void DisconnectManager::requestLeave(const char *why, const UnicodeString &text)
 	s_leaveRequested = TRUE;
 }
 
+void DisconnectManager::enterLostState() {
+	m_lostSince = timeGetTime();
+	m_lastAutoReconnect = m_lostSince;
+	MatchLog::event("this computer is lost: it stays in the match and can reconnect for %u s", RETURN_LOST_WAIT_LIMIT / 1000);
+	CrashRecord::setStall("lost: waits for Reconnect or Quit");
+	DM_TRACE(("lost: waits for Reconnect or Quit"));
+	if (FrameShots::getLanTestSlot() >= 0) {
+		printf("lost flow: this computer is lost at frame %u, it waits for Reconnect\n", TheGameLogic->getFrame());
+		fflush(stdout);
+	}
+	TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438. \x00AB\x041F\x0435\x0440\x0435\x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x044C\x0441\x044F\x00BB \x0432\x0435\x0440\x043D\x0451\x0442 \x0432 \x043C\x0430\x0442\x0447, \x00AB\x0412\x044B\x0439\x0442\x0438\x00BB \x2014 \x0432 \x043C\x0435\x043D\x044E. / No connection to the other players. Reconnect goes back into the match, Quit to the menu."));
+	TheDisconnectMenu->showReconnect(TRUE);
+}
+
+void DisconnectManager::updateLostState(time_t now) {
+	if ((now - m_lostSince) > (time_t)RETURN_LOST_WAIT_LIMIT) {
+		requestLeave("lost: no return into the match in time", UnicodeString(L"\x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x043C\x0430\x0442\x0447 \x043D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430 5 \x043C\x0438\x043D 30 \x0441. / No return into the match within 5 min 30 s."));
+		return;
+	}
+	// test only: Reconnect is pressed by itself every N seconds while lost
+	extern UnsignedInt TheTestAutoReconnect;
+	if ((TheTestAutoReconnect != 0) && ((now - m_lastAutoReconnect) >= (time_t)TheTestAutoReconnect * 1000)) {
+		m_lastAutoReconnect = now;
+		MatchLog::event("test: Reconnect pressed by itself");
+		requestReconnect();
+	}
+}
+
+void DisconnectManager::leaveLostState(const char *why) {
+	m_lostSince = 0;
+	TheDisconnectMenu->showReconnect(FALSE);
+	MatchLog::event("this computer is no longer lost: %s", why);
+	DM_TRACE(("no longer lost: %s", why));
+}
+
 void DisconnectManager::updateStallFlow(ConnectionManager *conMgr, time_t stalledTime) {
 	if (m_leaving == TRUE) {
 		return;
@@ -1256,8 +1326,14 @@ void DisconnectManager::updateStallFlow(ConnectionManager *conMgr, time_t stalle
 		TheDisconnectMenu->showStatusText(UnicodeString(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438 / No connection to the other players"));
 		MatchLog::event("this computer hears no other player");
 	}
+	// TheSuperHackers @feature DarBaala 26/12/2026 The lost computer no longer leaves: it stays in the match, frozen, and can come
+	// back with Reconnect, or leave with Quit. Its own limit replaces the hard limit while it is lost.
+	if (m_lostSince != 0) {
+		updateLostState(now);
+		return;
+	}
 	if ((m_hearsNoOne == TRUE) && (stalledTime > TheGlobalData->m_networkPlayerTimeoutTime)) {
-		requestLeave("no connection to the other players", UnicodeString(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438: \x043C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D. / No connection to the other players: the match has ended."));
+		enterLostState();
 		return;
 	}
 	if ((stalledTime > STALL_LIMIT_WARNING_TIME) && (m_limitWarningShown == FALSE)) {

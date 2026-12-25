@@ -261,6 +261,7 @@ protected:
 	UnsignedInt m_resyncLastDraw;
 	UnsignedInt m_resyncLastNotice;
 	void leaveAfterResync();
+	void startReturn();		///< the lost computer asks the others to take it back into the match
 	Int m_resyncBytes;
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
@@ -739,6 +740,12 @@ Bool Network::serviceResync()
 }
 
 // TheSuperHackers @feature The repair took too long or the player left it: this computer leaves the match the normal way.
+// TheSuperHackers @feature DarBaala 26/12/2026 The player of a lost computer pressed Reconnect.
+void Network::startReturn()
+{
+	MatchLog::event("Reconnect pressed");
+}
+
 void Network::leaveAfterResync()
 {
 	MatchLog::event("back to the menu: the repair was given up");
@@ -1560,6 +1567,9 @@ void Network::update()
 		MatchLog::event("back to the menu: the match was left by the lost player flow");
 		quitGame();
 		return;
+	}
+	if (DisconnectManager::takeReconnectRequest() && (m_localStatus == NETLOCALSTATUS_INGAME)) {
+		startReturn();
 	}
 #endif
 

@@ -63,6 +63,10 @@ public:
 	/// The reason of the last such leave for the menu, once; empty when there is none.
 	static UnicodeString takeMatchEndReason();
 	static void setMatchEndReason(const UnicodeString &reason);
+	/// TRUE once when the player of this lost computer pressed Reconnect. Network asks the others to take it back then.
+	static Bool takeReconnectRequest();
+	static void requestReconnect();
+	Bool isLost() const;	///< this computer heard nobody, was surely removed, and waits for Reconnect or Leave
 
 	// For disconnect blame assignment
 	UnsignedInt getPingFrame();
@@ -95,6 +99,9 @@ protected:
 	void updateBusyPlayers(ConnectionManager *conMgr);	///< which players are busy (their game stops, their network thread says so)
 	void requestLeave(const char *why, const UnicodeString &text);
 	void describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size);
+	void enterLostState();
+	void updateLostState(time_t now);
+	void leaveLostState(const char *why);
 #endif
 	Bool hasPlayerTimedOut(Int slot); ///< returns true if this player has timed out.
 	void sendPlayerDestruct(Int slot, ConnectionManager *conMgr); ///< send a destruct player network message.
@@ -148,6 +155,8 @@ protected:
 	time_t m_lastFlowUpdate;		///< when updateStallFlow ran last: after a long frame the packets that came meanwhile are not counted yet
 	Bool m_busy[MAX_SLOTS - 1];		///< translated slot: busy, and the stall is still below the limit for busy players: not removed
 	Bool m_busyShown[MAX_SLOTS - 1];
+	time_t m_lostSince;			///< this computer is lost since then, frozen in the match, 0 = not lost
+	time_t m_lastAutoReconnect;	///< test option -autoReconnect: when Reconnect was pressed by itself
 #endif
 	time_t m_packetRouterTimeout;
 
