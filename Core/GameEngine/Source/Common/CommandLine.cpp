@@ -27,6 +27,7 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/CommandLine.h"
+#include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "Common/CRCDebug.h"
 #include "Common/FrameRateLimit.h"
 #include "Common/FrameProfile.h"
@@ -1253,6 +1254,20 @@ Int parseSpotSetup(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @performance -openListIndex 0 turns the cost index of the pathfinder's open list off (for comparisons).
+// The results are the same either way.
+Int parseOpenListIndex(char *args[], int num)
+{
+	if (num > 1)
+	{
+#if !RETAIL_COMPATIBLE_PATHFINDING
+		PathfindCellList::setCostIndexAllowed(atoi(args[1]) != 0);
+#endif
+		return 2;
+	}
+	return 1;
+}
+
 Int parseLanTestAI(char *args[], int num)
 {
 	FrameShots::setLanTestAI();
@@ -1912,6 +1927,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-reloadFrame", parseReloadFrame },
 	{ "-lanTest", parseLanTest },
 	{ "-lanTestAI", parseLanTestAI },
+	{ "-openListIndex", parseOpenListIndex },
 	{ "-desyncFrames", parseDesyncFrames },
 	{ "-lanLoss", parseLanLoss },
 	{ "-spotTestStop", parseSpotTestStop },

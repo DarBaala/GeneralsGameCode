@@ -151,6 +151,9 @@ Pathfinder::Pathfinder() :m_map(nullptr)
 {
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	m_openList.enableCostIndex();
+#endif
 	reset();
 }
 

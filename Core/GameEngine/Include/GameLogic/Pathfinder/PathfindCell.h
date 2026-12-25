@@ -99,6 +99,7 @@ public:
 
 	// Reverse insertion sort, in ascending cost order
 	void reverseInsertionSort(PathfindCellList& list);
+	void indexedInsertionSort(PathfindCellList& list);
 
 	/// put self on "open" list in ascending cost order
 	void putOnSortedOpenList( PathfindCellList &list );

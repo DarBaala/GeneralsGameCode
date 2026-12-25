@@ -587,6 +587,38 @@ void PathfindCell::forwardInsertionSort(PathfindCellList& list)
 	m_info->m_prevOpen = current->m_info;
 }
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+// TheSuperHackers @performance Puts the cell behind the last cell whose total cost is not higher, the same place as
+// forwardInsertionSort and reverseInsertionSort, found through the cost index of the list.
+void PathfindCell::indexedInsertionSort(PathfindCellList& list)
+{
+	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
+	DEBUG_ASSERTCRASH(m_info->m_closed == FALSE && m_info->m_open == FALSE, ("Serious error - Invalid flags. jba"));
+
+	m_info->m_open = true;
+	m_info->m_closed = false;
+
+	const UnsignedShort cost = m_info->m_totalCost;
+	m_info->m_openCost = cost;
+	const Int at = list.highestCostAtMost(cost);
+	PathfindCellInfo *prev = at >= 0 ? list.m_costIndex->last[at] : nullptr;
+	PathfindCellInfo *next = prev != nullptr ? prev->m_nextOpen : (list.m_head != nullptr ? list.m_head->m_info : nullptr);
+
+	m_info->m_prevOpen = prev;
+	m_info->m_nextOpen = next;
+	if (prev != nullptr)
+		prev->m_nextOpen = m_info;
+	else
+		list.m_head = this;
+	if (next != nullptr)
+		next->m_prevOpen = m_info;
+	else
+		list.m_tail = this;
+
+	list.indexAdd(cost, m_info);
+}
+#endif
+
 // Reverse insertion sort, returns early if the list is being initialized or we are appending the list
 void PathfindCell::reverseInsertionSort(PathfindCellList& list)
 {
@@ -643,6 +675,13 @@ void PathfindCell::putOnSortedOpenList( PathfindCellList &list )
 	}
 #endif
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	if (list.m_costIndex != nullptr) {
+		indexedInsertionSort(list);
+		return;
+	}
+#endif
+
 	// TheSuperHackers @performance Mauller 20/03/2026 Implement reverse insertion sorting.
 	// Long and complex paths often append PathfindCell's, with high total path costs, to the open list.
 	// Appending and reverse traversal allow faster insertion of these cells, reducing pathfinding overhead by 50 - 66%.
@@ -659,6 +698,10 @@ void PathfindCell::removeFromOpenList( PathfindCellList &list )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==TRUE, ("Serious error - Invalid flags. jba"));
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	if (list.m_costIndex != nullptr)
+		list.indexRemove(m_info->m_openCost, m_info);
+#endif
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;
 	else {
