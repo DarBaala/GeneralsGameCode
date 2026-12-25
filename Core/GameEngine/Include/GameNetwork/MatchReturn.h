@@ -43,6 +43,8 @@ namespace MatchReturn
 		TEXT_DAMAGED,
 		TEXT_NOT_FOUND,			///< nobody answered in time
 		TEXT_REFUSED,				///< refused for good
+		TEXT_QUESTION,			///< the question of the main menu
+		TEXT_NO_ADDRESS,		///< the address of the match is not on this computer yet (VPN not connected): try again later
 		TEXT_COUNT
 	};
 	/// The texts of the return, Russian and English, from our own table.
@@ -56,7 +58,8 @@ namespace MatchReturn
 	/// The LAN lobby: TRUE when the file allows a return now. Otherwise *why tells the reason (may be null).
 	Bool isOffered(UnicodeString *why);
 	/// Starts the match from the file, without a lobby; the copy then asks the others to take it back. FALSE with a text.
-	Bool start(UnicodeString *why);
+	/// *canRetry (may be null) is TRUE when the reason may go away by itself (the VPN is not connected yet).
+	Bool start(UnicodeString *why, Bool *canRetry = nullptr);
 
 	/// The copy that was started from the file, until it is back in the match or has given up.
 	Bool isStarting();

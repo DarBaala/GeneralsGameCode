@@ -31,6 +31,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameNetwork/DisconnectManager.h"
+#include "GameNetwork/MatchReturn.h"
+#include "Common/MatchLog.h"
+#include "Common/CommandLine.h"
+#include "Common/FrameShots.h"
 #include "gamespy/ghttp/ghttp.h"
 
 #include "Common/GameEngine.h"
@@ -781,6 +785,50 @@ void ResolutionDialogUpdate()
 */
 
 //-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 The main menu asks once per start of the game when a usable return file
+// is there: Yes does what the button of the LAN lobby does, No leaves the button in the lobby.
+//-------------------------------------------------------------------------------------------------
+static Bool s_returnAsked = FALSE;
+
+static void returnAskYes()
+{
+	UnicodeString why;
+	Bool canRetry = FALSE;
+	if (MatchReturn::start(&why, &canRetry))
+		return;
+	const UnicodeString title(MatchReturn::getText(MatchReturn::TEXT_BUTTON));
+	if (canRetry)
+	{
+		UnicodeString body = why;
+		body.concat(L"\n\n\x041F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0441\x043D\x043E\x0432\x0430? / Try again?");
+		MessageBoxYesNo(title, body, returnAskYes, nullptr);
+	}
+	else
+		MessageBoxOk(title, why, nullptr);
+}
+
+static void askReturnOnce()
+{
+	if (s_returnAsked)
+		return;
+	if (TheTransitionHandler == nullptr || !TheTransitionHandler->isFinished())
+		return;
+	s_returnAsked = TRUE;
+	// test copies never ask unless -returnAsk says so
+	extern Bool TheTestLanLobby;
+	extern Bool TheTestReturnAsk;
+	const Bool isTestCopy = CommandLine::getUserDataDirOverride() != nullptr || FrameShots::getLanTestSlot() >= 0
+		|| TheTestLanLobby || TheGlobalData->m_headless;
+	if (isTestCopy && !TheTestReturnAsk)
+		return;
+	if (MatchReturn::isStarting() || !MatchReturn::isOffered(nullptr))
+		return;
+	MatchLog::event("ui: the main menu asks about the running match");
+	MessageBoxYesNo(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)),
+		UnicodeString(MatchReturn::getText(MatchReturn::TEXT_QUESTION)), returnAskYes, nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Main menu update method */
 //-------------------------------------------------------------------------------------------------
 void DownloadMenuUpdate( WindowLayout *layout, void *userData );
@@ -829,6 +877,9 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 
 	if(dontAllowTransitions && TheTransitionHandler->isFinished())
 		dontAllowTransitions = FALSE;
+
+	if (!justEntered && !DontShowMainMenu && !dontAllowTransitions)
+		askReturnOnce();
 
 	if(showLogo && dontAllowTransitions == FALSE)
 	{

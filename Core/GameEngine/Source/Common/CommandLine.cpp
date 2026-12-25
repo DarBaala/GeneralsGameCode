@@ -1460,6 +1460,14 @@ Int parseTestLanLobby(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @test -returnAsk: the main menu asks about a running match also in a test copy (they never ask without it).
+Bool TheTestReturnAsk = FALSE;
+Int parseTestReturnAsk(char *args[], int num)
+{
+	TheTestReturnAsk = TRUE;
+	return 1;
+}
+
 Int parseTestLogicFps(char *args[], int num)
 {
 	if (num > 1)
@@ -2054,6 +2062,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-autoReconnect", parseTestAutoReconnect },
 	{ "-rejoin", parseTestRejoin },
 	{ "-lanLobby", parseTestLanLobby },
+	{ "-returnAsk", parseTestReturnAsk },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 	{ "-forcefullviewport", parseFullViewport },

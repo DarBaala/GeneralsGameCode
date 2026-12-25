@@ -25,6 +25,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "GameClient/MapUtil.h"
+#include "GameNetwork/AdapterChoice.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/LANAPICallbacks.h"
@@ -94,6 +95,8 @@ namespace
 		L"\x0424\x0430\x0439\x043B \x0432\x043E\x0437\x0432\x0440\x0430\x0442\x0430 \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0451\x043D. / The return file is damaged.",
 		L"\x041C\x0430\x0442\x0447 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442: \x0434\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x044B. / The match does not answer: the other players were not found.",
 		L"\x0414\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x043D\x0435 \x043C\x043E\x0433\x0443\x0442 \x0432\x0437\x044F\x0442\x044C \x044D\x0442\x043E\x0442 \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440 \x043E\x0431\x0440\x0430\x0442\x043D\x043E. / The other players cannot take this computer back.",
+		L"\x0412\x0430\x0448 \x043C\x0430\x0442\x0447 \x0435\x0449\x0451 \x0438\x0434\x0451\x0442. \x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F? / Your match is still running. Go back?",
+		L"\x0421\x0435\x0442\x0435\x0432\x043E\x0433\x043E \x0430\x0434\x0440\x0435\x0441\x0430 \x043C\x0430\x0442\x0447\x0430 \x043F\x043E\x043A\x0430 \x043D\x0435\x0442 \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435: Radmin VPN \x0438\x043B\x0438 Hamachi \x0435\x0449\x0451 \x043D\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0451\x043D. \x041F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x0435 \x0435\x0433\x043E \x0438 \x043F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0441\x043D\x043E\x0432\x0430. / The network address of the match is not on this computer yet: Radmin VPN or Hamachi is not connected. Connect it and try again.",
 	};
 
 	Int64 nowUtc()
@@ -277,8 +280,10 @@ Bool isOffered(UnicodeString *why)
 	return TRUE;
 }
 
-Bool start(UnicodeString *why)
+Bool start(UnicodeString *why, Bool *canRetry)
 {
+	if (canRetry)
+		*canRetry = FALSE;
 	Loaded loaded;
 	Bool forgetIt = FALSE;
 	if (!check(&loaded, why, &forgetIt))
@@ -289,6 +294,22 @@ Bool start(UnicodeString *why)
 	}
 	const FileHeader &header = loaded.header;
 	const MapMetaData *md = nullptr;
+
+	// The address of the match must be on this computer (loopback for test copies). Radmin or Hamachi may still be
+	// connecting after a restart: say so and let the player try again, the file stays.
+	if ((header.localIP >> 24) != 127)
+	{
+		const UnsignedInt found = AdapterChoice::chooseForThisComputer(header.localIP);
+		if (found != 0 && found != header.localIP)
+		{
+			MatchLog::event("return: the address of the match is not on this computer yet");
+			if (why)
+				*why = getText(TEXT_NO_ADDRESS);
+			if (canRetry)
+				*canRetry = TRUE;
+			return FALSE;
+		}
+	}
 
 	// the game info takes the address of this computer from TheLAN
 	if (TheLAN == nullptr)
