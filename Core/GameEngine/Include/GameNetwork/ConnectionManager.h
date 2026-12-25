@@ -259,6 +259,8 @@ public:
 		UnsignedByte token[MATCH_TOKEN_SIZE];
 		UnsignedInt frame;				///< where the lost computer stands
 		WideChar name[16];				///< its player name, cut, zero-terminated
+		UnsignedByte restarted;			///< 1: the game was closed and started again from its return file
+		UnsignedByte reserved[3];
 	};
 	struct ReturnReplyPayload
 	{
@@ -286,6 +288,7 @@ public:
 	Bool isFileAnnounced(const AsciiString &path) const;
 	void getPacketRouterFallback(UnsignedByte *fallback) const;
 	void removeFailedReturn(Int slot);				///< packet router: the returning player did not load, it is removed again
+	Bool expireGoneCopy(Int slot);					///< packet router: the old copy of the slot was closed, see DisconnectManager
 	void enterLostStateNow();						///< a copy started from the return file is lost from the start
 	void setQuiet(Bool quiet);						///< only control messages go out, see Transport::setQuiet
 	void leaveMatch(const char *why, const UnicodeString &text);	///< this computer leaves the match, with the text for the player

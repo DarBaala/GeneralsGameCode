@@ -1321,6 +1321,32 @@ void DisconnectManager::removeFailedReturn(Int slot, ConnectionManager *conMgr) 
 	sendPlayerDestruct(slot, conMgr);
 }
 
+// TheSuperHackers @feature DarBaala 26/12/2026 A request with the right token from a copy started again from its return file proves that
+// the old copy is gone, if no game packet of the slot came for RETURN_GONE_SILENCE (a second start next to a running copy changes
+// nothing). The slot then times out at once and is removed by the usual synchronized way of a timeout.
+Bool DisconnectManager::expireGoneCopy(Int slot, ConnectionManager *conMgr) {
+	enum { RETURN_GONE_SILENCE = 5000 };
+	if ((slot < 0) || (slot >= MAX_SLOTS) || (conMgr->isPlayerConnected(slot) == FALSE)) {
+		return FALSE;
+	}
+	const UnsignedInt now = timeGetTime();
+	const UnsignedInt lastPacket = conMgr->getLastPacketTime(slot);
+	if ((lastPacket != 0) && ((now - lastPacket) < (UnsignedInt)RETURN_GONE_SILENCE)) {
+		return FALSE;
+	}
+	const Int transSlot = translatedSlotPosition(slot, conMgr->getLocalPlayerID());
+	if (transSlot == -1) {
+		return FALSE;
+	}
+	const time_t expired = (time_t)now - (time_t)TheGlobalData->m_networkPlayerTimeoutTime - 1;
+	if (m_playerTimeouts[transSlot] > expired) {
+		m_playerTimeouts[transSlot] = expired;
+		m_busy[transSlot] = FALSE;
+		MatchLog::event("slot %d asks from a game started again: its old copy is gone, it times out now", slot);
+	}
+	return TRUE;
+}
+
 void DisconnectManager::leaveLostState(const char *why) {
 	m_lostSince = 0;
 	TheDisconnectMenu->showReconnect(FALSE);

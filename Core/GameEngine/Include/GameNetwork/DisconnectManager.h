@@ -72,6 +72,7 @@ public:
 	void enterLostStateNow() { if (!isLost()) enterLostState(); }	///< a copy started from the return file is lost from the start
 	void leaveMatch(const char *why, const UnicodeString &text) { requestLeave(why, text); }
 	void removeFailedReturn(Int slot, ConnectionManager *conMgr);	///< packet router: the returning player did not load
+	Bool expireGoneCopy(Int slot, ConnectionManager *conMgr);	///< packet router: the copy of the slot was closed, it times out now
 
 	// For disconnect blame assignment
 	UnsignedInt getPingFrame();

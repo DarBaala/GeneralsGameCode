@@ -286,6 +286,7 @@ protected:
 	UnsignedByte m_returnCount[MAX_SLOTS];		///< returns of this player in this match
 	Bool m_returnRequested;							///< a return was executed in this frame: performReturn after the logic update
 	Int m_returnSlot;
+	UnsignedInt m_returnSlotAbsentSince;				///< m_absentSince of the returning slot before the return, for a return that is void
 	Int m_returnPendingSlot;						///< packet router: the return command is out, not yet executed; -1 = none
 	UnsignedInt m_returnPendingTime;
 	Bool m_returnAsking;								///< lost computer: Reconnect was pressed, requests go out
@@ -476,6 +477,7 @@ void Network::init()
 	memset(m_returnCount, 0, sizeof(m_returnCount));
 	m_returnRequested = FALSE;
 	m_returnSlot = -1;
+	m_returnSlotAbsentSince = 0;
 	m_returnPendingSlot = -1;
 	m_returnPendingTime = 0;
 	m_returnAsking = FALSE;
@@ -532,6 +534,7 @@ namespace
 		RESYNC_STUCK_TIME = 10 * 1000,					// no chunk acknowledged for this long: no progress
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
 		RESYNC_HARD_LIMIT = 90 * 1000,					// a whole repair or resync never holds the match longer; this computer leaves then
+		RESYNC_LOAD_RESERVE = 12 * 1000,				// kept for unpacking and loading the save after a transfer: 0.25 s measured, a slow PC late in a match perhaps 10 s
 		RESYNC_NOTICE_TIME = 5 * 1000,
 		RESYNC_DRAW_TIME = 100,
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
@@ -545,14 +548,15 @@ namespace
 		RETURN_PENDING_TIME = 30 * 1000,				// packet router: a return command that was not executed by then is forgotten
 		RETURN_READY_TIME = 15 * 1000,					// the returning computer confirms the reply within this time
 		RETURN_HOLD_LIMIT = 78 * 1000,					// the others never hold longer for a return, below RESYNC_HARD_LIMIT
-		RETURN_TRANSFER_LIMIT = 70 * 1000,			// a save that still makes progress may take this long, counted from the start of the hold
+		RETURN_TRANSFER_LIMIT = RETURN_HOLD_LIMIT - RESYNC_LOAD_RESERVE,	// a save that still makes progress may take this long, counted from the start of the hold
 		RETURN_STUCK_TIME = 15 * 1000,					// the returning computer acknowledged nothing (or the packet router sent nothing) for this long
 		RETURN_MAX_PER_PLAYER = 3,
 		RETURN_START_RETRY_GAP = 5 * 1000,			// started from the return file: the next try after this
 		RETURN_START_LIMIT = 120 * 1000				// ... and the match is given up after this without being taken back
 	};
 	static_assert(RETURN_HOLD_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "a return must never make the others leave the match");
-	static_assert(RESYNC_TRANSFER_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "after the transfer there must be time to load");
+	static_assert(RESYNC_TRANSFER_LIMIT + RESYNC_LOAD_RESERVE <= RESYNC_HARD_LIMIT, "after the transfer there must be time to load");
+	static_assert(RETURN_TRANSFER_LIMIT + RESYNC_LOAD_RESERVE <= RETURN_HOLD_LIMIT, "after the transfer of a return there must be time to load");
 
 	struct ResyncFileHeader
 	{
@@ -924,6 +928,7 @@ void Network::updateReturn()
 			memset(&request, 0, sizeof(request));
 			memcpy(request.token, m_conMgr->getLocalMatchToken(), sizeof(request.token));
 			request.frame = TheGameLogic->getFrame();
+			request.restarted = m_startAsReturner ? 1 : 0;
 			const GameSlot *own = TheGameInfo ? TheGameInfo->getConstSlot(getLocalPlayerID()) : nullptr;
 			if (own != nullptr)
 				wcsncpy(request.name, own->getName().str(), ARRAY_SIZE(request.name) - 1);
@@ -964,7 +969,12 @@ void Network::handleReturnRequest(Int slot, const ConnectionManager::ReturnReque
 	else if (memcmp(name, request.name, sizeof(name)) != 0)
 		result = ConnectionManager::RETURN_RESULT_NAME;
 	else if (m_conMgr->isPlayerConnected(slot))
+	{
+		// still in, not final; the old copy of a game started again times out at once (it is removed, the next request comes in)
 		result = ConnectionManager::RETURN_RESULT_STILL_IN;
+		if (request.restarted == 1)
+			m_conMgr->expireGoneCopy(slot);
+	}
 	else if (m_returnPendingSlot == slot || (m_returnRequested && m_returnSlot == slot))
 		result = ConnectionManager::RETURN_RESULT_UNDER_WAY;
 	else if (m_returnPendingSlot >= 0 || m_returnRequested || m_resyncRequested || m_isResyncing)
@@ -1034,6 +1044,15 @@ void Network::processReturnCommand(Int slot)
 		MatchLog::event("return of slot %d at frame %u is void: not absent or another return", slot, TheGameLogic->getFrame());
 		return;
 	}
+	// a mismatch resync of the same frame or before goes first; the returning computer would not know of it (synchronized state only)
+	if (m_resyncRequested || m_isResyncing)
+	{
+		MatchLog::event("return of slot %d at frame %u is void: a resync goes first", slot, TheGameLogic->getFrame());
+		if (isPacketRouter())
+			sendReturnReply(slot, ConnectionManager::RETURN_RESULT_BUSY);	// not final: it asks again
+		return;
+	}
+	m_returnSlotAbsentSince = m_absentSince[slot];
 	m_absentSince[slot] = 0;
 	++m_returnCount[slot];
 	m_returnRequested = TRUE;
@@ -1096,6 +1115,8 @@ Bool Network::performReturn()
 	{
 		// the save of this frame, announced to everybody, sent only to the returning computer
 		Bool ok = writeResyncFile(path);
+		if (!ok)
+			MatchLog::event("return of slot %d: the save could not be written", slot);
 		const UnsignedShort fileID = ok ? m_conMgr->sendFileAnnounce(path, (UnsignedByte)(1 << slot)) : 0;
 		ok = ok && fileID != 0;
 		Bool ready = FALSE;
@@ -1156,7 +1177,8 @@ Bool Network::performReturn()
 		const SaveResult result = TheGameState->saveGame(RESYNC_SAVE_NAME, L"Resync", SAVE_FILE_TYPE_NORMAL);
 		loaded = result.saveCode == SC_OK && loadResyncSave();
 		// the announcement of the packet router tells the name of the file
-		while (loaded && !m_conMgr->isFileAnnounced(path))
+		// the packet router removes the returning player at once when it cannot write or send the save: no further wait then
+		while (loaded && !m_conMgr->isFileAnnounced(path) && m_conMgr->isPlayerConnected(slot))
 		{
 			if (timeGetTime() - m_resyncStartTime > RETURN_READY_TIME || !serviceResync())
 				break;
@@ -1241,7 +1263,8 @@ Bool Network::performReturnAsReturner()
 			lastReady = now;
 			m_conMgr->sendReturnControl(host, ConnectionManager::RETURN_CONTROL_READY, &m_lastResyncFrame, sizeof(m_lastResyncFrame));
 		}
-		if (now - m_resyncStartTime > RETURN_HOLD_LIMIT || !m_conMgr->isPlayerConnected(host)
+		// the transfer ends early enough for the load inside the hold of the others (RESYNC_LOAD_RESERVE)
+		if (now - m_resyncStartTime > RETURN_TRANSFER_LIMIT || !m_conMgr->isPlayerConnected(host)
 				|| now - m_conMgr->getLastPacketTime(host) > RETURN_STUCK_TIME || !serviceResync())
 		{
 			ok = FALSE;
@@ -1257,7 +1280,13 @@ Bool Network::performReturnAsReturner()
 		m_conMgr->setFileProgress(path, RESYNC_LOADED);
 		while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_LOADED, RESYNC_SILENCE_TIMEOUT))
 		{
-			if (timeGetTime() - m_resyncStartTime > RETURN_HOLD_LIMIT || !serviceResync())
+			// the end of the hold or the router gone: the others did not take this computer back, it is still lost
+			if (timeGetTime() - m_resyncStartTime > RETURN_HOLD_LIMIT || !m_conMgr->isPlayerConnected(host))
+			{
+				ok = FALSE;
+				break;
+			}
+			if (!serviceResync())
 				break;
 		}
 	}
@@ -1592,6 +1621,21 @@ Bool Network::loadResyncSave()
 
 Bool Network::performResync()
 {
+	// The return command and a mismatch can come in the same frame, in either order: the resync goes first, the return is void.
+	if (m_returnRequested && m_resyncRequested)
+	{
+		const Int slot = m_returnSlot;
+		m_returnRequested = FALSE;
+		if (slot >= 0 && slot < MAX_SLOTS)
+		{
+			m_absentSince[slot] = m_returnSlotAbsentSince;
+			if (m_returnCount[slot] > 0)
+				--m_returnCount[slot];
+			MatchLog::event("return of slot %d at frame %u is void: a resync of the same frame goes first", slot, TheGameLogic->getFrame());
+			if (isPacketRouter())
+				sendReturnReply(slot, ConnectionManager::RETURN_RESULT_BUSY);	// not final: it asks again
+		}
+	}
 	Bool result;
 	if (m_returnLoadRequested)
 		result = performReturnAsReturner();

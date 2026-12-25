@@ -2706,7 +2706,8 @@ namespace
 {
 	const UnsignedByte RETURN_CONTROL_VERSION = 1;
 	const UnsignedInt MATCH_TOKEN_SEND_GAP = 1000;
-	const UnsignedInt MATCH_TOKEN_SEND_TIME = 120000;	// after this, no more tries: the players are there or lost
+	const UnsignedInt MATCH_TOKEN_SEND_TIME = 120000;	// after this, rarely: until every connected player confirmed the token
+	const UnsignedInt MATCH_TOKEN_LATE_GAP = 10000;
 
 #pragma pack(push, 1)
 	struct ReturnControlHeader
@@ -2812,12 +2813,13 @@ void ConnectionManager::updateReturnControl()
 	// the return file: at the start of the match and then every 30 s (written by the writer thread)
 	if (m_matchTokenKnown[m_localSlot])
 		MatchReturn::update(TheGameInfo, m_localSlot, m_matchToken[m_localSlot]);
-	if (!m_matchTokenKnown[m_localSlot] || now - m_matchTokenStart > MATCH_TOKEN_SEND_TIME || now - m_matchTokenLastSend < MATCH_TOKEN_SEND_GAP)
+	const UnsignedInt gap = (now - m_matchTokenStart > MATCH_TOKEN_SEND_TIME) ? MATCH_TOKEN_LATE_GAP : MATCH_TOKEN_SEND_GAP;
+	if (!m_matchTokenKnown[m_localSlot] || now - m_matchTokenLastSend < gap)
 		return;
 	m_matchTokenLastSend = now;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
-		if (i != m_localSlot && m_connections[i] != nullptr && !(m_matchTokenAcked & (1 << i)))
+		if (i != m_localSlot && m_connections[i] != nullptr && isPlayerConnected(i) && !(m_matchTokenAcked & (1 << i)))
 			sendReturnControl(i, RETURN_CONTROL_TOKEN, m_matchToken[m_localSlot], MATCH_TOKEN_SIZE);
 	}
 }
@@ -3077,6 +3079,11 @@ void ConnectionManager::getPacketRouterFallback(UnsignedByte *fallback) const
 {
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 		fallback[i] = (m_packetRouterFallback[i] < (UnsignedInt)MAX_SLOTS) ? (UnsignedByte)m_packetRouterFallback[i] : 0xff;
+}
+
+Bool ConnectionManager::expireGoneCopy(Int slot)
+{
+	return m_disconnectManager->expireGoneCopy(slot, this);
 }
 
 void ConnectionManager::removeFailedReturn(Int slot)

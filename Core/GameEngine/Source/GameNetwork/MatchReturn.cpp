@@ -74,6 +74,12 @@ namespace
 
 	UnsignedInt s_lastWrite = 0;
 	Bool s_written = FALSE;
+	// The match whose file was given up (refused for good, over, too old): no further write for it. The writer thread takes write and
+	// delete in the order they were queued, so a delete is never overtaken by an earlier write.
+	UnsignedByte s_lastToken[TOKEN_SIZE];
+	UnsignedByte s_forgottenToken[TOKEN_SIZE];
+	Bool s_hasLastToken = FALSE;
+	Bool s_hasForgotten = FALSE;
 	Bool s_starting = FALSE;
 	UnsignedByte s_startToken[TOKEN_SIZE];
 
@@ -200,6 +206,10 @@ void update(const GameInfo *game, Int localSlot, const UnsignedByte *token)
 {
 	if (game == nullptr || token == nullptr || localSlot < 0 || localSlot >= MAX_SLOTS || TheLAN == nullptr)
 		return;
+	if (s_hasForgotten && memcmp(token, s_forgottenToken, TOKEN_SIZE) == 0)
+		return;
+	memcpy(s_lastToken, token, TOKEN_SIZE);
+	s_hasLastToken = TRUE;
 	const UnsignedInt now = timeGetTime();
 	if (s_written && now - s_lastWrite < REFRESH_TIME)
 		return;
@@ -247,6 +257,11 @@ void forget()
 		MatchLog::deleteSideFile(path);
 	s_written = FALSE;
 	s_lastWrite = 0;
+	if (s_hasLastToken)
+	{
+		memcpy(s_forgottenToken, s_lastToken, TOKEN_SIZE);
+		s_hasForgotten = TRUE;
+	}
 }
 
 Bool isOffered(UnicodeString *why)
