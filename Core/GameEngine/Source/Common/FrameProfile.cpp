@@ -318,8 +318,8 @@ namespace
 	// lan<N>      main menu 20 s, LAN lobby, host a game, then 6 rounds: slots 1..N (N = 1..7) get another computer player
 	//             level the way a player does it (open the drop-down list, 0.7 s later choose), 1.5 s apart; then a picture
 	//             lan_slots.png in the user data folder, 10 s and quit. Every action goes to hitch_sum.csv as a "# action" line.
-	// texts       main menu 20 s, options menu: picture texts_options.png, keyboard menu (selection commands): picture
-	//             texts_keys.png, both in the user data folder; then quit. For checking menu texts on the real screen.
+	// texts       main menu 20 s, options menu: picture texts_options.png in the user data folder; then quit. For checking
+	//             menu texts on the real screen. (The keyboard menu cannot be used: its button is hidden and its .wnd is not shipped.)
 	std::string s_test;
 	int s_testStep = -1;
 	double s_testNextMs = 0.0;
@@ -422,22 +422,12 @@ namespace
 				clickButton("MainMenu.wnd:ButtonOptions");
 				s_testNextMs = ms + 5000.0;
 			}
-			else if (step == 1 || step == 4)
+			else if (step == 1)
 			{
-				std::string path = std::string(TheGlobalData->getPath_UserData().str()) + (step == 1 ? "texts_options.png" : "texts_keys.png");
+				std::string path = std::string(TheGlobalData->getPath_UserData().str()) + "texts_options.png";
 				if (TheDisplay != nullptr)
 					TheDisplay->takeScreenShotToFile(SCREENSHOT_PNG, path.c_str());
 				testAction(("picture " + path).c_str(), TheDisplay != nullptr);
-				s_testNextMs = ms + 3000.0;
-			}
-			else if (step == 2)
-			{
-				clickButton("OptionsMenu.wnd:ButtonKeyboardOptions");
-				s_testNextMs = ms + 5000.0;
-			}
-			else if (step == 3)
-			{
-				selectCombo("KeyboardOptionsMenu.wnd:ComboBoxCategoryList", 3);	// CATEGORY_SELECTION
 				s_testNextMs = ms + 3000.0;
 			}
 			else
