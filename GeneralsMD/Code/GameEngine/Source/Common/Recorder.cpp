@@ -442,8 +442,8 @@ void RecorderClass::init() {
  */
 void RecorderClass::reset() {
 	if (m_file != nullptr) {
+		m_file->close();	// waits for the writer thread, so the last flush of the match log sees every byte
 		MatchLog::clearReplayFile();
-		m_file->close();
 		m_file = nullptr;
 	}
 	m_fileName.clear();
@@ -595,6 +595,8 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	}
 	// TheSuperHackers @feature The writer thread of the match log forces the replay to the disk every few seconds.
 	MatchLog::setReplayFile(m_file->getOSHandle());
+	// TheSuperHackers @performance The game thread no longer writes the replay itself: a writer thread does it in the same order.
+	m_file->startWriteBehind();
 	// TheSuperHackers @info the null terminator needs to be ignored to maintain retail replay file layout
 	m_file->writeFormat("%s", s_genrep);
 
@@ -760,8 +762,8 @@ void RecorderClass::stopRecording() {
 		}
 	}
 	if (m_file != nullptr) {
+		m_file->close();	// waits for the writer thread, so the last flush of the match log sees every byte
 		MatchLog::clearReplayFile();
-		m_file->close();
 		m_file = nullptr;
 		MatchLog::event("replay closed: %s", m_fileName.str());
 

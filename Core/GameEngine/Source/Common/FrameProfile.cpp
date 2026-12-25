@@ -33,7 +33,7 @@ namespace
 	std::vector<float> s_frameMs;
 	__int64 s_lastFrame = 0;
 	UnsignedInt s_lineStart = 0;
-	FILE *s_file = nullptr;
+	bool s_perfStarted = false;	///< perf.csv has its header in the queue
 
 	// ---- hitch log: one engine frame ----
 	enum { HITCH_MIN_MS = 100, SUMMARY_FRAMES = 600, MAX_EVENTS = 24, EVENT_NAME = 80 };
@@ -79,7 +79,7 @@ namespace
 
 	// memory, loading and replay checksums
 	void (*s_videoMemoryQuery)(unsigned long long &usage, unsigned long long &budget) = nullptr;
-	unsigned long long s_peakVideoMemory = 0;
+	std::atomic<unsigned long long> s_peakVideoMemory(0);	///< also raised by the writer thread
 	__int64 s_loadStart = 0;
 	double s_loadOwnMs = 0.0;
 	unsigned s_crcChecks = 0;
@@ -107,8 +107,10 @@ namespace
 		{
 			unsigned long long usage = 0, budget = 0;
 			s_videoMemoryQuery(usage, budget);
-			if (usage > s_peakVideoMemory)
-				s_peakVideoMemory = usage;
+			unsigned long long peak = s_peakVideoMemory.load();
+			while (usage > peak && !s_peakVideoMemory.compare_exchange_weak(peak, usage))
+			{
+			}
 			m.videoMb = (unsigned)(usage >> 20);
 			m.videoBudgetMb = (unsigned)(budget >> 20);
 		}
@@ -125,24 +127,29 @@ namespace
 	std::condition_variable s_queueWake;
 	std::deque<std::string> s_hitchQueue;
 	std::deque<std::string> s_sumQueue;
+	std::deque<std::string> s_perfQueue;	///< a line without a line end still gets the memory columns from the writer
 	bool s_writerQuit = false;
 	std::thread s_writer;
 	std::string s_hitchPath;
 	std::string s_sumPath;
+	std::string s_perfPath;
 
 	void writerMain()
 	{
 		FILE *hitch = fopen(s_hitchPath.c_str(), "w");
 		FILE *sum = fopen(s_sumPath.c_str(), "w");
+		FILE *perf = nullptr;
+		bool perfFailed = false;
 		for (;;)
 		{
-			std::deque<std::string> hitchLines, sumLines;
+			std::deque<std::string> hitchLines, sumLines, perfLines;
 			bool quit;
 			{
 				std::unique_lock<std::mutex> lock(s_queueMutex);
-				s_queueWake.wait_for(lock, std::chrono::seconds(2), [] { return s_writerQuit || !s_hitchQueue.empty() || !s_sumQueue.empty(); });
+				s_queueWake.wait_for(lock, std::chrono::seconds(2), [] { return s_writerQuit || !s_hitchQueue.empty() || !s_sumQueue.empty() || !s_perfQueue.empty(); });
 				hitchLines.swap(s_hitchQueue);
 				sumLines.swap(s_sumQueue);
+				perfLines.swap(s_perfQueue);
 				quit = s_writerQuit;
 			}
 			if (hitch != nullptr && !hitchLines.empty())
@@ -157,6 +164,26 @@ namespace
 					fputs(sumLines[i].c_str(), sum);
 				fflush(sum);
 			}
+			if (!perfLines.empty() && perf == nullptr && !perfFailed)
+			{
+				perf = fopen(s_perfPath.c_str(), "w");
+				perfFailed = perf == nullptr;
+			}
+			if (perf != nullptr && !perfLines.empty())
+			{
+				for (size_t i = 0; i < perfLines.size(); ++i)
+				{
+					const std::string &line = perfLines[i];
+					fputs(line.c_str(), perf);
+					if (line.empty() || line[line.size() - 1] != '\n')
+					{
+						// the memory query runs here, so it does not hold up the game thread
+						const MemoryNow mem = memoryNow();
+						fprintf(perf, ",%u,%u,%u\n", mem.privateMb, mem.workingSetMb, mem.videoMb);
+					}
+				}
+				fflush(perf);
+			}
 			if (quit)
 				break;
 		}
@@ -164,6 +191,8 @@ namespace
 			fclose(hitch);
 		if (sum != nullptr)
 			fclose(sum);
+		if (perf != nullptr)
+			fclose(perf);
 	}
 
 	void stopWriter()
@@ -187,6 +216,15 @@ namespace
 		s_queueWake.notify_one();
 	}
 
+	void queuePerfLine(const std::string &line)
+	{
+		{
+			std::lock_guard<std::mutex> lock(s_queueMutex);
+			s_perfQueue.push_back(line);
+		}
+		s_queueWake.notify_one();
+	}
+
 	bool startWriter()
 	{
 		if (s_writer.joinable())
@@ -196,6 +234,7 @@ namespace
 		AsciiString dir = TheGlobalData->getPath_UserData();
 		s_hitchPath = std::string(dir.str()) + "hitch.csv";
 		s_sumPath = std::string(dir.str()) + "hitch_sum.csv";
+		s_perfPath = std::string(dir.str()) + "perf.csv";
 
 		LARGE_INTEGER freq;
 		QueryPerformanceFrequency(&freq);
@@ -556,7 +595,7 @@ void FrameProfile::shutdown()
 		const MemoryNow mem = memoryNow();
 		char text[320];
 		snprintf(text, sizeof(text), "end peak_private_mb=%u peak_working_set_mb=%u peak_vram_mb=%u vram_budget_mb=%u replay_crc_checks=%u replay_crc_mismatches=%u replay_crc_hash=%08X",
-			mem.peakPrivateMb, mem.peakWorkingSetMb, (unsigned)(s_peakVideoMemory >> 20), mem.videoBudgetMb, s_crcChecks, s_crcMismatches, s_crcHash);
+			mem.peakPrivateMb, mem.peakWorkingSetMb, (unsigned)(s_peakVideoMemory.load() >> 20), mem.videoBudgetMb, s_crcChecks, s_crcMismatches, s_crcHash);
 		note(text);
 	}
 	stopWriter();
@@ -678,17 +717,16 @@ void FrameProfile::onFrame()
 	if (frame < s_lineStart + LOGIC_FRAMES_PER_LINE)
 		return;
 
-	if (s_file == nullptr)
+	// TheSuperHackers @performance The row only goes into the queue; the writer thread adds the memory columns and does the disk work.
+	if (!s_perfStarted)
 	{
-		AsciiString path = TheGlobalData->getPath_UserData();
-		path.concat("perf.csv");
-		s_file = fopen(path.str(), "w");
-		if (s_file == nullptr)
+		if (!startWriter())
 		{
 			s_lineStart = frame;
 			return;
 		}
-		fprintf(s_file, "frame,renders,frame_ms,p99_ms,max_ms,logic_ms,client_ms,drawables_ms,particles_ms,particledraw_ms,views_ms,ui_ms,present_ms,objects,particles,private_mb,working_set_mb,vram_mb\n");
+		s_perfStarted = true;
+		queuePerfLine("frame,renders,frame_ms,p99_ms,max_ms,logic_ms,client_ms,drawables_ms,particles_ms,particledraw_ms,views_ms,ui_ms,present_ms,objects,particles,private_mb,working_set_mb,vram_mb\n");
 	}
 
 	double sum = 0.0;
@@ -696,17 +734,19 @@ void FrameProfile::onFrame()
 		sum += s_frameMs[i];
 	std::sort(s_frameMs.begin(), s_frameMs.end());
 	const size_t count = s_frameMs.size();
-	fprintf(s_file, "%u,%u,%.3f,%.3f,%.3f", frame, (unsigned)count, sum / count, s_frameMs[(count - 1) * 99 / 100], s_frameMs[count - 1]);
+	char part[128];
+	snprintf(part, sizeof(part), "%u,%u,%.3f,%.3f,%.3f", frame, (unsigned)count, sum / count, s_frameMs[(count - 1) * 99 / 100], s_frameMs[count - 1]);
+	std::string row = part;
 	for (int i = 0; i < STAGE_PERF_COUNT; ++i)
 	{
 		// The logic runs less often than the frame is drawn, so it is given per logic frame and the rest per drawn frame.
 		const int calls = i == STAGE_LOGIC ? s_calls[i] : (int)count;
-		fprintf(s_file, ",%.3f", calls > 0 ? s_ticks[i] * toMs / calls : 0.0);
+		snprintf(part, sizeof(part), ",%.3f", calls > 0 ? s_ticks[i] * toMs / calls : 0.0);
+		row += part;
 	}
-	const MemoryNow mem = memoryNow();
-	fprintf(s_file, ",%u,%u,%u,%u,%u\n", TheGameLogic->getObjectCount(), TheParticleSystemManager ? TheParticleSystemManager->getParticleCount() : 0u,
-		mem.privateMb, mem.workingSetMb, mem.videoMb);
-	fflush(s_file);
+	snprintf(part, sizeof(part), ",%u,%u", TheGameLogic->getObjectCount(), TheParticleSystemManager ? TheParticleSystemManager->getParticleCount() : 0u);
+	row += part;
+	queuePerfLine(row);	// no line end: the writer adds private_mb, working_set_mb and vram_mb
 
 	memset(s_ticks, 0, sizeof(s_ticks));
 	memset(s_calls, 0, sizeof(s_calls));

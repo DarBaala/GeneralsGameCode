@@ -57,6 +57,9 @@
 #include "Common/RAMFile.h"
 #include "Common/PerfTimer.h"
 
+#include <string>
+#include <vector>
+
 
 
 //----------------------------------------------------------------------------
@@ -74,6 +77,71 @@
 //----------------------------------------------------------------------------
 //         Private Types
 //----------------------------------------------------------------------------
+
+// TheSuperHackers @performance Write behind: the game thread only copies the bytes into memory; a writer thread
+// does the disk work in the same order. A slow or stalled disk then no longer stops the game thread.
+// What flush() handed over reaches the operating system within a few milliseconds, so a crash or a hard kill
+// loses at most what was written after the last flush(). close() waits until everything is on the disk.
+struct LocalFile::WriteBehind
+{
+	struct Piece
+	{
+		Int offset;				///< -1: append at the end, else write at this position (a header field)
+		std::string bytes;
+	};
+
+	FILE *file;					///< used only by the writer thread until it has ended
+	CRITICAL_SECTION lock;
+	HANDLE wake;
+	HANDLE thread;
+	std::vector<Piece> queue;	///< handed over, under the lock
+	bool quit;					///< under the lock
+	std::string open;			///< game thread only: appended since the last flush()
+	Int size;					///< game thread only: size of the file with everything written so far
+	Int pos;					///< game thread only: where the next write goes
+
+	void handOver()
+	{
+		if (open.empty())
+			return;
+		EnterCriticalSection(&lock);
+		queue.push_back(Piece());
+		queue.back().offset = -1;
+		queue.back().bytes.swap(open);
+		LeaveCriticalSection(&lock);
+		SetEvent(wake);
+	}
+
+	void writePiece(const Piece &piece)
+	{
+		if (piece.offset < 0)
+			fseek(file, 0, SEEK_END);
+		else
+			fseek(file, piece.offset, SEEK_SET);
+		fwrite(piece.bytes.data(), 1, piece.bytes.size(), file);
+	}
+
+	static DWORD WINAPI run(void *param)
+	{
+		WriteBehind *self = (WriteBehind *)param;
+		std::vector<Piece> batch;
+		for (;;)
+		{
+			WaitForSingleObject(self->wake, INFINITE);
+			EnterCriticalSection(&self->lock);
+			batch.swap(self->queue);
+			const bool stop = self->quit;
+			LeaveCriticalSection(&self->lock);
+			for (size_t i = 0; i < batch.size(); ++i)
+				self->writePiece(batch[i]);
+			if (!batch.empty())
+				fflush(self->file);
+			batch.clear();
+			if (stop)
+				return 0;	// quit is set after the last hand-over, so this batch had everything
+		}
+	}
+};
 
 
 
@@ -109,6 +177,7 @@ LocalFile::LocalFile()
 #else
 	: m_handle(-1)
 #endif
+	, m_behind(nullptr)
 {
 }
 
@@ -310,6 +379,21 @@ void LocalFile::closeWithoutDelete()
 
 void LocalFile::closeFile()
 {
+	if (m_behind)
+	{
+		// everything that was written reaches the disk before the file is closed
+		m_behind->handOver();
+		EnterCriticalSection(&m_behind->lock);
+		m_behind->quit = true;
+		LeaveCriticalSection(&m_behind->lock);
+		SetEvent(m_behind->wake);
+		WaitForSingleObject(m_behind->thread, INFINITE);
+		CloseHandle(m_behind->thread);
+		CloseHandle(m_behind->wake);
+		DeleteCriticalSection(&m_behind->lock);
+		delete m_behind;
+		m_behind = nullptr;
+	}
 #if USE_BUFFERED_IO
 	if (m_file)
 	{
@@ -400,6 +484,31 @@ Int LocalFile::write( const void *buffer, Int bytes )
 	if( !m_open || !buffer )
 	{
 		return -1;
+	}
+
+	if (m_behind)
+	{
+		if (bytes <= 0)
+			return 0;
+		if (m_behind->pos == m_behind->size)
+		{
+			m_behind->open.append((const char *)buffer, bytes);
+		}
+		else
+		{
+			// a header field: after everything before it, in order
+			m_behind->handOver();
+			EnterCriticalSection(&m_behind->lock);
+			m_behind->queue.push_back(WriteBehind::Piece());
+			m_behind->queue.back().offset = m_behind->pos;
+			m_behind->queue.back().bytes.assign((const char *)buffer, bytes);
+			LeaveCriticalSection(&m_behind->lock);
+			SetEvent(m_behind->wake);
+		}
+		m_behind->pos += bytes;
+		if (m_behind->pos > m_behind->size)
+			m_behind->size = m_behind->pos;
+		return bytes;
 	}
 
 #if USE_BUFFERED_IO
@@ -493,6 +602,19 @@ Int LocalFile::seek( Int pos, seekMode mode)
 			return -1;
 	}
 
+	if (m_behind)
+	{
+		Int target = pos;
+		if (mode == CURRENT)
+			target += m_behind->pos;
+		else if (mode == END)
+			target += m_behind->size;
+		if (target < 0)
+			return -1;
+		m_behind->pos = target;
+		return target;
+	}
+
 #if USE_BUFFERED_IO
 	Int ret = fseek(m_file, pos, lmode);
 	if (ret == 0)
@@ -511,7 +633,44 @@ Int LocalFile::seek( Int pos, seekMode mode)
 
 Bool LocalFile::flush()
 {
+	if (m_behind)
+	{
+		m_behind->handOver();
+		return TRUE;
+	}
 	return fflush(m_file) != EOF;
+}
+
+Bool LocalFile::startWriteBehind()
+{
+#if USE_BUFFERED_IO
+	if (m_behind || m_file == nullptr || !(m_access & WRITE) || (m_access & READ))
+		return FALSE;
+	fflush(m_file);
+	const long size = ftell(m_file);
+	if (size < 0)
+		return FALSE;
+	WriteBehind *behind = new WriteBehind;
+	behind->file = m_file;
+	behind->quit = false;
+	behind->size = (Int)size;
+	behind->pos = (Int)size;
+	InitializeCriticalSection(&behind->lock);
+	behind->wake = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+	behind->thread = behind->wake ? CreateThread(nullptr, 0, &WriteBehind::run, behind, 0, nullptr) : nullptr;
+	if (behind->thread == nullptr)
+	{
+		if (behind->wake)
+			CloseHandle(behind->wake);
+		DeleteCriticalSection(&behind->lock);
+		delete behind;
+		return FALSE;
+	}
+	m_behind = behind;
+	return TRUE;
+#else
+	return FALSE;
+#endif
 }
 
 void *LocalFile::getOSHandle()

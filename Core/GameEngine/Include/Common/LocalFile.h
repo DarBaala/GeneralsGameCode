@@ -84,6 +84,8 @@ class LocalFile : public File
 #else
 		int m_handle;											///< Local C file handle
 #endif
+		struct WriteBehind;
+		WriteBehind *m_behind;							///< set after startWriteBehind(): the disk work runs on a writer thread
 
 	public:
 
@@ -104,6 +106,7 @@ class LocalFile : public File
 		virtual Int		seek( Int new_pos, seekMode mode = CURRENT ) override;				///< Set file position: See File::seek
 		virtual Bool	flush() override;													///< flush data to disk
 		virtual void	*getOSHandle() override;
+		virtual Bool	startWriteBehind() override;
 		virtual void	nextLine(Char *buf = nullptr, Int bufSize = 0) override;				///< moves file position to after the next new-line
 		virtual Bool	scanInt(Int &newInt) override;																///< return what gets read in as an integer at the current file position.
 		virtual Bool	scanReal(Real &newReal) override;														///< return what gets read in as a float at the current file position.
