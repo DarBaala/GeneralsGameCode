@@ -47,6 +47,11 @@ public:
 	// Returns the instance name of the first game client.
 	static const char* getFirstInstanceName();
 
+	// TheSuperHackers @feature At most this many copies started with -testLogicFps or -lanTest run on one computer.
+	// Returns false when a further test copy must not start. Always true for a normal game.
+	static constexpr const Int MaxTestCopies = 4;
+	static bool claimTestSlot();
+
 private:
 	static HANDLE s_mutexHandle;
 	static UnsignedInt s_instanceIndex;

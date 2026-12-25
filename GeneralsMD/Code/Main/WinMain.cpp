@@ -1002,6 +1002,14 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup
 		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'Z');
 #endif
+		// TheSuperHackers @feature A limit for test copies on one computer.
+		if (!rts::ClientInstance::claimTestSlot())
+		{
+			printf("Not started: %d test copies run already.\n", rts::ClientInstance::MaxTestCopies);
+			fflush(stdout);
+			::ExitProcess(94);
+		}
+
 		// TheSuperHackers @feature The match log of this run, written to the disk by its own thread; the record of the run uses it too.
 		MatchLog::init(TheGlobalData->getPath_UserData().str());
 		CrashRecord::init(TheGlobalData->getPath_UserData().str());
