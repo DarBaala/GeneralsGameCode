@@ -566,5 +566,240 @@ int GCALL HUFF_decode(void *dest, const void *compresseddata, int *compressedsiz
     return(HUFF_decompress((unsigned char *)compresseddata, (unsigned char *)dest));
 }
 
+/* TheSuperHackers @security DarBaala 26/12/2026 HUFF_decode trusts the data: a broken or crafted stream reads and writes outside
+   the buffers and its tables, and a bad code table loops without end. This one decodes the same stream with a plain bit reader:
+   every read stays inside the compressed data, every write inside the unpacked size from the header, which must fit into
+   destsize and must come out exactly, and the code tables are checked before use. */
+
+struct HuffBoundedReader
+{
+    const unsigned char *s;
+    unsigned int  size;
+    unsigned int  pos;                          /* in bits */
+    int           ok;
+};
+
+static unsigned int HUFF_bounded_bits(struct HuffBoundedReader *r, unsigned int n)
+{
+    unsigned int v = 0;
+    unsigned int i;
+
+    if (n == 0)
+        return 0;
+    if (!r->ok || n > 32 || (r->size*8u - r->pos) < n)
+    {
+        r->ok = 0;
+        return 0;
+    }
+    for (i = 0; i < n; ++i)
+    {
+        v = (v<<1) | ((r->s[r->pos>>3] >> (7 - (r->pos&7))) & 1);
+        ++r->pos;
+    }
+    return v;
+}
+
+/* the number format of HUFF_decode (SQgetnum), also its form for 16 or more leading zeros */
+static unsigned int HUFF_bounded_num(struct HuffBoundedReader *r)
+{
+    unsigned int zeros = 0;
+    unsigned int n;
+    unsigned int v;
+
+    if (HUFF_bounded_bits(r, 1))
+        return HUFF_bounded_bits(r, 2);         /* 1xx: 4..7 minus 4 */
+    if (!r->ok)
+        return 0;
+    zeros = 1;
+    while (!HUFF_bounded_bits(r, 1))
+    {
+        if (!r->ok || ++zeros > 24)
+        {
+            r->ok = 0;
+            return 0;
+        }
+    }
+    n = (zeros < 16) ? zeros + 2 : zeros + 3;
+    v = HUFF_bounded_bits(r, n);
+    return v + (1u<<n) - 4;
+}
+
+int GCALL HUFF_decode_bounded(void *dest, int destsize, const void *compresseddata, int compressedsize)
+{
+    struct HuffBoundedReader r;
+    unsigned char *dstart;
+    unsigned char *d;
+    unsigned char *dend;
+    unsigned int  type;
+    unsigned int  ulen;
+    unsigned int  clue;
+    unsigned int  v;
+    unsigned int  numbits;
+    unsigned int  mostbits;
+    unsigned int  numchars;
+    unsigned int  basecmp;
+    unsigned int  bitnum;
+    unsigned int  cmp;
+    unsigned int  first[17];                    /* first code of each length */
+    unsigned int  count[17];                    /* number of codes of each length */
+    unsigned int  offset[17];                   /* index in codetbl of the first code of each length */
+    unsigned char codetbl[256];
+    unsigned int  i;
+
+    if (dest == 0 || compresseddata == 0 || destsize <= 0 || compressedsize < 2)
+        return 0;
+
+    r.s = (const unsigned char *) compresseddata;
+    r.size = (unsigned int) compressedsize;
+    r.pos = 0;
+    r.ok = 1;
+    dstart = (unsigned char *) dest;
+
+    type = HUFF_bounded_bits(&r, 16);
+    if (type&0x8000)                            /* 4 byte size field */
+    {
+        if (type&0x100)                         /* skip ulen */
+            HUFF_bounded_bits(&r, 32);
+        ulen = HUFF_bounded_bits(&r, 32);
+    }
+    else
+    {
+        if (type&0x100)                         /* skip ulen */
+            HUFF_bounded_bits(&r, 24);
+        ulen = HUFF_bounded_bits(&r, 24);
+    }
+    type &= ~0x100;
+    if (!r.ok || ulen == 0 || ulen > (unsigned int) destsize)
+        return 0;
+    dend = dstart + ulen;
+
+    clue = HUFF_bounded_bits(&r, 8);
+
+    /* number of codes of each length, until the code is complete */
+    numchars = 0;
+    numbits = 1;
+    basecmp = 0;
+    do
+    {
+        if (numbits > 16)
+            return 0;
+        basecmp <<= 1;
+        bitnum = HUFF_bounded_num(&r);
+        if (!r.ok || bitnum > 256 - numchars)
+            return 0;
+        first[numbits] = basecmp;
+        count[numbits] = bitnum;
+        offset[numbits] = numchars;
+        numchars += bitnum;
+        basecmp += bitnum;
+        cmp = 0;
+        if (bitnum)
+            cmp = (basecmp << (16-numbits)) & 0xffff;
+        ++numbits;
+    }
+    while (!bitnum || cmp);
+    mostbits = numbits-1;
+    if (basecmp != (1u<<mostbits))              /* too many codes for the lengths */
+        return 0;
+
+    /* leapfrog code table */
+    {
+        unsigned char leap[256];
+        unsigned int  nextchar = 255;
+
+        memset(leap, 0, sizeof(leap));
+        for (i=0;i<numchars;++i)
+        {
+            unsigned int leapdelta = HUFF_bounded_num(&r);
+            if (!r.ok || leapdelta > 255)
+                return 0;
+            ++leapdelta;
+            do
+            {
+                nextchar = (nextchar+1)&255;
+                if (!leap[nextchar])
+                    --leapdelta;
+            } while (leapdelta);
+            leap[nextchar] = 1;
+            codetbl[i] = (unsigned char) nextchar;
+        }
+    }
+
+    /* codes */
+    d = dstart;
+    for (;;)
+    {
+        unsigned int code = 0;
+        unsigned int len;
+        unsigned int symbol = 256;
+
+        for (len = 1; len <= mostbits; ++len)
+        {
+            code = (code<<1) | HUFF_bounded_bits(&r, 1);
+            if (!r.ok)
+                return 0;
+            if (code - first[len] < count[len])
+            {
+                symbol = codetbl[offset[len] + code - first[len]];
+                break;
+            }
+        }
+        if (symbol == 256)
+            return 0;
+
+        if (symbol != clue)
+        {
+            if (d >= dend)
+                return 0;
+            *d++ = (unsigned char) symbol;
+            continue;
+        }
+
+        /* clue: a run of the last byte, the end, or an explicit byte */
+        v = HUFF_bounded_num(&r);
+        if (!r.ok)
+            return 0;
+        if (v)
+        {
+            if (d == dstart || v > (unsigned int)(dend-d))
+                return 0;
+            memset(d, *(d-1), v);
+            d += v;
+            continue;
+        }
+        if (HUFF_bounded_bits(&r, 1))           /* End Of File */
+            break;
+        v = HUFF_bounded_bits(&r, 8);           /* explicit byte */
+        if (!r.ok || d >= dend)
+            return 0;
+        *d++ = (unsigned char) v;
+    }
+    if (!r.ok || d != dend)
+        return 0;
+
+    /* undelta */
+    if (type==0x32fb || type==0xb2fb)           /* deltaed? */
+    {
+        unsigned int sum = 0;
+        for (d = dstart; d < dend; ++d)
+        {
+            sum += *d;
+            *d = (unsigned char) sum;
+        }
+    }
+    else if (type==0x34fb || type==0xb4fb)      /* accelerated? */
+    {
+        unsigned int sum = 0;
+        unsigned int nextchar = 0;
+        for (d = dstart; d < dend; ++d)
+        {
+            sum += *d;
+            nextchar += sum;
+            *d = (unsigned char) nextchar;
+        }
+    }
+    return (int) ulen;
+}
+
 #endif
 

@@ -42,6 +42,8 @@ int        GCALL HUFF_decode(void *dest, const void *compresseddata, int *compre
 #else
 int        GCALL HUFF_decode(void *dest, const void *compresseddata, int *compressedsize);
 #endif
+/* Decodes only inside the given sizes. Returns the unpacked size, or 0 if the data is broken or does not fit. */
+int        GCALL HUFF_decode_bounded(void *dest, int destsize, const void *compresseddata, int compressedsize);
 
 /* Encode Functions */
 

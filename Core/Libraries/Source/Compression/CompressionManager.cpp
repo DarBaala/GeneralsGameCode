@@ -285,23 +285,15 @@ Int CompressionManager::decompressData( void *srcVoid, Int srcLen, void *destVoi
 
 	CompressionType compType = getCompressionType(src, srcLen);
 
+	// TheSuperHackers @security DarBaala 26/12/2026 WorldBuilder can also pack maps like this, and a host sends such maps. Decode
+	// only inside both buffers; broken data gives 0 instead of reading and writing outside.
 	if (compType == COMPRESSION_BTREE)
 	{
-		Int slen = srcLen - 8;
-		Int ret = BTREE_decode(dest, src+8, &slen);
-		if (ret)
-			return ret;
-		else
-			return 0;
+		return BTREE_decode_bounded(dest, destLen, src+8, srcLen-8);
 	}
 	if (compType == COMPRESSION_HUFF)
 	{
-		Int slen = srcLen - 8;
-		Int ret = HUFF_decode(dest, src+8, &slen);
-		if (ret)
-			return ret;
-		else
-			return 0;
+		return HUFF_decode_bounded(dest, destLen, src+8, srcLen-8);
 	}
 	if (compType == COMPRESSION_REFPACK)
 	{

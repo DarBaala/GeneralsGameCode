@@ -42,6 +42,8 @@ int        GCALL BTREE_decode(void *dest, const void *compresseddata, int *compr
 #else
 int        GCALL BTREE_decode(void *dest, const void *compresseddata, int *compressedsize);
 #endif
+/* Decodes only inside the given sizes. Returns the unpacked size, or 0 if the data is broken or does not fit. */
+int        GCALL BTREE_decode_bounded(void *dest, int destsize, const void *compresseddata, int compressedsize);
 
 /* Encode Functions */
 
