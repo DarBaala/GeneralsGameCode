@@ -17,7 +17,7 @@ Modified from:
 - Network matches: spot repair and full resynchronization from the host after a mismatch, fixes for stalls and lost players
 - LAN address: Radmin VPN, then Hamachi, then the home network when no address is chosen
 - Every end of the game leaves a record of its cause
-- Camera movement with W, A, S and D (`CameraWASD = yes` in Options.ini)
+- Camera movement with W, A, S and D (check box in the options menu, `CameraWASD` in Options.ini)
 - The desktop keeps its resolution when the game is in the background
 - Performance work and fixes, see the commit history
 
