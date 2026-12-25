@@ -56,6 +56,7 @@ static const time_t BULK_RETRY_START = 1500;				// before the first sample
 static const time_t BULK_RETRY_MIN = 700;
 static const time_t BULK_RETRY_MAX = 8000;
 static const time_t BULK_IDLE_RESET_TIME = 10000;	// a transfer after this long without chunks starts with a fresh window
+static const time_t BULK_SILENT_TIME = 3000;			// chunks in flight and none acknowledged for this long: the receiver is silent
 struct BulkPace
 {
 	Int window;
@@ -155,20 +156,35 @@ Int Connection::countBulkChunks(Bool *hasUnsent) const
 
 void Connection::beginBulkSendPass(Connection *const *connections, Int count)
 {
+	// A silent receiver (its line broke, its game hangs) would keep its chunks in flight and fill the window, and the live
+	// receivers would get nothing. It is left out of the count and of the share; it may keep one chunk out to come back.
+	const time_t now = timeGetTime();
 	Int inFlight = 0;
 	Int waiting = 0;
-	for (Int i = 0; i < count; ++i) {
-		if (connections[i] == nullptr)
+	Bool silent[MAX_SLOTS] = {};
+	for (Int i = 0; i < count && i < MAX_SLOTS; ++i) {
+		Connection *c = connections[i];
+		if (c == nullptr)
 			continue;
 		Bool hasUnsent = FALSE;
-		inFlight += connections[i]->countBulkChunks(&hasUnsent);
+		const Int chunks = c->countBulkChunks(&hasUnsent);
+		if (chunks == 0)
+			c->m_bulkBusySince = 0;
+		else if (c->m_bulkBusySince == 0)
+			c->m_bulkBusySince = now;
+		const time_t lastProgress = std::max(c->m_bulkBusySince, c->m_lastChunkAckTime);
+		silent[i] = (chunks > 0) && (now - lastProgress > BULK_SILENT_TIME);
+		if (silent[i]) {
+			c->m_bulkShare = 0;	// it keeps the chunks it has out; their retries probe the line
+			continue;
+		}
+		inFlight += chunks;
 		if (hasUnsent)
 			++waiting;
 	}
-	const time_t now = timeGetTime();
 	if (inFlight == 0 && waiting == 0) {
-		for (Int i = 0; i < count; ++i) {
-			if (connections[i] != nullptr)
+		for (Int i = 0; i < count && i < MAX_SLOTS; ++i) {
+			if (connections[i] != nullptr && !silent[i])
 				connections[i]->m_bulkShare = std::min(BULK_WINDOW_START, s_bulkPace.window);
 		}
 		return;
@@ -180,8 +196,8 @@ void Connection::beginBulkSendPass(Connection *const *connections, Int count)
 	// the free room of the window, shared by the receivers that still have chunks to send
 	const Int room = std::max(0, s_bulkPace.window - inFlight);
 	const Int share = (waiting > 0 && room > 0) ? std::max(1, (room + waiting - 1) / waiting) : 0;
-	for (Int i = 0; i < count; ++i) {
-		if (connections[i] != nullptr)
+	for (Int i = 0; i < count && i < MAX_SLOTS; ++i) {
+		if (connections[i] != nullptr && !silent[i])
 			connections[i]->m_bulkShare = share;
 	}
 }
@@ -219,6 +235,7 @@ Connection::Connection() {
 	memset(&m_stats, 0, sizeof(m_stats));
 	m_lastChunkAckTime = 0;
 	m_bulkShare = BULK_WINDOW_START;
+	m_bulkBusySince = 0;
 }
 
 /**
@@ -271,6 +288,7 @@ void Connection::init() {
 	memset(&m_stats, 0, sizeof(m_stats));
 	m_lastChunkAckTime = 0;
 	m_bulkShare = BULK_WINDOW_START;
+	m_bulkBusySince = 0;
 }
 
 /**

@@ -133,6 +133,7 @@ protected:
 
 	time_t m_lastChunkAckTime;
 	Int m_bulkShare;				///< new file chunks this connection may send in the present send pass
+	time_t m_bulkBusySince;			///< since when this connection has file chunks in flight, 0 = none
 
 	Real m_srtt;					///< smoothed round trip time in ms, -1 while there is no sample yet
 	Real m_rttVar;					///< mean deviation of the round trip time in ms
