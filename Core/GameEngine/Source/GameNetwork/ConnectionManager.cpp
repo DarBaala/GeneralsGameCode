@@ -3065,6 +3065,26 @@ void ConnectionManager::removeFailedReturn(Int slot)
 	m_disconnectManager->removeFailedReturn(slot, this);
 }
 
+UnsignedInt ConnectionManager::getLastFileAckTime(Int slot) const
+{
+	return (slot >= 0 && slot < MAX_SLOTS && m_connections[slot] != nullptr) ? (UnsignedInt)m_connections[slot]->getLastChunkAckTime() : 0;
+}
+
+// TheSuperHackers @feature DarBaala 26/12/2026 A slow line that still makes progress is not cut by the time limit of a transfer.
+Bool ConnectionManager::isFileStillMoving(const AsciiString &path, Int progress, UnsignedInt stuckTime)
+{
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i == m_localSlot || m_connections[i] == nullptr || getFileTransferProgress(i, path) >= progress)
+			continue;
+		const UnsignedInt lastAck = (UnsignedInt)m_connections[i]->getLastChunkAckTime();
+		if (lastAck != 0 && now - lastAck < stuckTime)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 UnsignedInt ConnectionManager::getMatchFrame() const
 {
 	return m_resyncFrame != 0 ? m_resyncFrame : TheGameLogic->getFrame();

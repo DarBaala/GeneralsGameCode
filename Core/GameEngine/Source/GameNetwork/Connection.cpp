@@ -42,6 +42,150 @@ static const time_t LEVEL_WINDOW_TIME = 2000;			// the repeat level is checked t
 static const time_t MIN_RTT_WINDOW_TIME = 10000;		// the time without queues is the lowest round trip of about this long
 static const time_t RETRY_TIME_MIN = 80;
 
+// TheSuperHackers @feature DarBaala 26/12/2026 Pacing of file data. Each connection used to have 48 chunks of about 1 KB in
+// flight and sent them again after a fixed 700 ms. On a slow upload the chunks wait longer than that in the queue (ours, the
+// modem's), so all of them went out twice or more and the transfer took three times as long. Now the chunks of all receivers
+// together are limited by one window: it grows while the round trip of the chunks stays near the round trip without queues
+// and shrinks when a queue builds up. A lost chunk does not shrink it: on lines that lose a packet now and then, that kept the
+// window small. The retry time of the chunks follows their measured round trip, so a chunk that only waits in a queue is not
+// sent twice.
+static const Int BULK_WINDOW_START = 32;
+static const Int BULK_WINDOW_MIN = 8;
+static const Int BULK_WINDOW_MAX = 384;
+static const time_t BULK_RETRY_START = 1500;				// before the first sample
+static const time_t BULK_RETRY_MIN = 700;
+static const time_t BULK_RETRY_MAX = 8000;
+static const time_t BULK_IDLE_RESET_TIME = 10000;	// a transfer after this long without chunks starts with a fresh window
+struct BulkPace
+{
+	Int window;
+	Real srtt;
+	Real rttVar;
+	Real minRtt;
+	time_t minRttTime;
+	time_t lastCut;
+	time_t lastActive;
+	Int ackedInWindow;
+	Bool wasCut;
+};
+static BulkPace s_bulkPace = { BULK_WINDOW_START, -1.0f, 0.0f, -1.0f, 0, 0, 0, 0, FALSE };
+
+static void resetBulkPace()
+{
+	s_bulkPace.window = BULK_WINDOW_START;
+	s_bulkPace.srtt = -1.0f;
+	s_bulkPace.rttVar = 0.0f;
+	s_bulkPace.minRtt = -1.0f;
+	s_bulkPace.minRttTime = 0;
+	s_bulkPace.lastCut = 0;
+	s_bulkPace.ackedInWindow = 0;
+	s_bulkPace.wasCut = FALSE;
+}
+
+static void cutBulkWindow(time_t now, Int numerator, Int denominator)
+{
+	// once per round trip: the chunks sent before the cut still come back late
+	const time_t spacing = (s_bulkPace.srtt > 0.0f) ? (time_t)s_bulkPace.srtt : BULK_RETRY_START;
+	if (now - s_bulkPace.lastCut < spacing)
+		return;
+	s_bulkPace.window = std::max(BULK_WINDOW_MIN, s_bulkPace.window * numerator / denominator);
+	s_bulkPace.lastCut = now;
+	s_bulkPace.ackedInWindow = 0;
+	s_bulkPace.wasCut = TRUE;
+}
+
+static void sampleBulkRoundTrip(Real sample, time_t now)
+{
+	if (s_bulkPace.srtt < 0.0f) {
+		s_bulkPace.srtt = sample;
+		s_bulkPace.rttVar = sample / 2.0f;
+	} else {
+		const Real err = sample - s_bulkPace.srtt;
+		s_bulkPace.srtt += err / 8.0f;
+		s_bulkPace.rttVar += (fabsf(err) - s_bulkPace.rttVar) / 4.0f;
+	}
+	if ((s_bulkPace.minRtt < 0.0f) || (sample <= s_bulkPace.minRtt)) {
+		s_bulkPace.minRtt = sample;
+		s_bulkPace.minRttTime = now;
+	} else if ((now - s_bulkPace.minRttTime) > MIN_RTT_WINDOW_TIME) {
+		s_bulkPace.minRtt = std::min(s_bulkPace.srtt, sample);
+		s_bulkPace.minRttTime = now;
+	}
+	const Real queueTime = sample - s_bulkPace.minRtt;
+	const Real allowed = std::max(150.0f, s_bulkPace.minRtt);
+	if (queueTime > allowed) {
+		cutBulkWindow(now, 3, 4);
+	} else if (queueTime < allowed / 2.0f) {
+		// doubling per round trip until the first cut, then one chunk more per window
+		if (!s_bulkPace.wasCut) {
+			s_bulkPace.window = std::min(BULK_WINDOW_MAX, s_bulkPace.window + 1);
+		} else if (++s_bulkPace.ackedInWindow >= s_bulkPace.window) {
+			s_bulkPace.window = std::min(BULK_WINDOW_MAX, s_bulkPace.window + 1);
+			s_bulkPace.ackedInWindow = 0;
+		}
+	}
+}
+
+static Bool isFileChunk(const NetCommandRef *ref)
+{
+	return ref->getCommand()->getNetCommandType() == NETCOMMANDTYPE_WRAPPER;
+}
+
+Int Connection::getBulkWindow()
+{
+	return s_bulkPace.window;
+}
+
+Int Connection::countBulkChunks(Bool *hasUnsent) const
+{
+	Int inFlight = 0;
+	*hasUnsent = FALSE;
+	if (m_netCommandList == nullptr || !m_bulkTransfer || m_isQuitting)
+		return 0;
+	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = ref->getNext()) {
+		if (!isFileChunk(ref))
+			continue;
+		if (ref->getTimeLastSent() != -1)
+			++inFlight;
+		else
+			*hasUnsent = TRUE;
+	}
+	return inFlight;
+}
+
+void Connection::beginBulkSendPass(Connection *const *connections, Int count)
+{
+	Int inFlight = 0;
+	Int waiting = 0;
+	for (Int i = 0; i < count; ++i) {
+		if (connections[i] == nullptr)
+			continue;
+		Bool hasUnsent = FALSE;
+		inFlight += connections[i]->countBulkChunks(&hasUnsent);
+		if (hasUnsent)
+			++waiting;
+	}
+	const time_t now = timeGetTime();
+	if (inFlight == 0 && waiting == 0) {
+		for (Int i = 0; i < count; ++i) {
+			if (connections[i] != nullptr)
+				connections[i]->m_bulkShare = std::min(BULK_WINDOW_START, s_bulkPace.window);
+		}
+		return;
+	}
+	if (s_bulkPace.lastActive != 0 && now - s_bulkPace.lastActive > BULK_IDLE_RESET_TIME) {
+		resetBulkPace();
+	}
+	s_bulkPace.lastActive = now;
+	// the free room of the window, shared by the receivers that still have chunks to send
+	const Int room = std::max(0, s_bulkPace.window - inFlight);
+	const Int share = (waiting > 0 && room > 0) ? std::max(1, (room + waiting - 1) / waiting) : 0;
+	for (Int i = 0; i < count; ++i) {
+		if (connections[i] != nullptr)
+			connections[i]->m_bulkShare = share;
+	}
+}
+
 /**
  * The constructor.
  */
@@ -73,6 +217,8 @@ Connection::Connection() {
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
 	memset(&m_stats, 0, sizeof(m_stats));
+	m_lastChunkAckTime = 0;
+	m_bulkShare = BULK_WINDOW_START;
 }
 
 /**
@@ -123,6 +269,8 @@ void Connection::init() {
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
 	memset(&m_stats, 0, sizeof(m_stats));
+	m_lastChunkAckTime = 0;
+	m_bulkShare = BULK_WINDOW_START;
 }
 
 /**
@@ -279,17 +427,7 @@ UnsignedInt Connection::doSend() {
 		return 0;
 	}
 
-	// Too many chunks at once overflow the receive buffer of the other computer, and lost chunks are only sent again after a while.
-	const Int maxChunksInFlight = 48;
 	const time_t retryTime = getRetryTime();
-	Int chunksInFlight = 0;
-	if (m_bulkTransfer) {
-		for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = ref->getNext()) {
-			if (ref->getCommand()->getNetCommandType() == NETCOMMANDTYPE_WRAPPER && ref->getTimeLastSent() != -1) {
-				++chunksInFlight;
-			}
-		}
-	}
 
 	// Repeats only ride along in a packet that goes out anyway: there must be a new command or one whose retry time has passed.
 	updateRepeatLevel(curtime);
@@ -303,6 +441,10 @@ UnsignedInt Connection::doSend() {
 	}
 	const Bool mayRepeat = (m_bulkTransfer == FALSE) && (m_repeatLevel > 0);
 
+	// TheSuperHackers @tweak DarBaala 26/12/2026 During a file transfer the game commands and keepalives go first, the file chunks
+	// after them, into the room that is left.
+	const Int phases = m_bulkTransfer ? 2 : 1;
+	for (Int phase = 0; phase < phases; ++phase) {
 	// iterate through all the messages and put them into a packet(s).
 	NetCommandRef *msg = m_netCommandList->getFirstMessage();
 
@@ -325,8 +467,13 @@ UnsignedInt Connection::doSend() {
 
 			time_t timeLastSent = msg->getTimeLastSent();
 
-			const Bool isNewChunk = m_bulkTransfer && timeLastSent == -1 && msg->getCommand()->getNetCommandType() == NETCOMMANDTYPE_WRAPPER;
-			if (isNewChunk && chunksInFlight >= maxChunksInFlight) {
+			const Bool isChunk = m_bulkTransfer && isFileChunk(msg);
+			if (phases == 2 && isChunk != (phase == 1)) {
+				msg = next;
+				continue;
+			}
+			const Bool isNewChunk = isChunk && timeLastSent == -1;
+			if (isNewChunk && m_bulkShare <= 0) {
 				msg = next;
 				continue;
 			}
@@ -340,7 +487,7 @@ UnsignedInt Connection::doSend() {
 				notDone = packet.addCommand(msg);
 				if (notDone) {
 					if (isNewChunk) {
-						++chunksInFlight;
+						--m_bulkShare;
 					}
 					if (isRepeat) {
 						++m_stats.repeats;
@@ -397,7 +544,10 @@ UnsignedInt Connection::doSend() {
 				++m_stats.packets;
 				m_stats.bytes += packet.getLength();
 			}
+		} else {
+			break;	// nothing more of this phase fits now
 		}
+	}
 	}
 
 	return numpackets;
@@ -459,6 +609,13 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 	if ((m_bulkTransfer == FALSE) && (firstSent != -1)) {
 		updateRoundTrip(lat);
 	}
+	if (m_bulkTransfer && isFileChunk(temp)) {
+		m_lastChunkAckTime = timeGetTime();
+		// only a chunk sent once tells its round trip for sure
+		if (temp->getSendCount() == 1 && firstSent != -1) {
+			sampleBulkRoundTrip(lat, (time_t)m_lastChunkAckTime);
+		}
+	}
 
 #if defined(RTS_DEBUG)
 	if (doDebug == TRUE) {
@@ -473,7 +630,11 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 // The time now follows the measured latency.
 time_t Connection::getRetryTime() const {
 	if (m_bulkTransfer) {
-		return 700;
+		if (s_bulkPace.srtt < 0.0f) {
+			return BULK_RETRY_START;
+		}
+		const time_t retryTime = (time_t)(s_bulkPace.srtt + 4.0f * s_bulkPace.rttVar) + 100;
+		return std::max<time_t>(BULK_RETRY_MIN, std::min<time_t>(retryTime, BULK_RETRY_MAX));
 	}
 	if (m_srtt < 0.0f) {
 		const time_t retryTime = (time_t)(m_averageLatency * 4.0f) + m_frameGrouping * 2;
@@ -490,8 +651,9 @@ time_t Connection::getRetryTime() const {
 // TheSuperHackers @bugfix Each further retry of the same command waits twice as long (up to 8 times). Repeats of the present
 // level do not count. With a full line the retries made it fuller, until the match nearly stood.
 time_t Connection::getRetryTime(time_t retryTime, const NetCommandRef *ref) const {
-	const Int retries = (Int)ref->getSendCount() - 1 - m_repeatLevel;
-	return retryTime << clamp<Int>(0, retries, 3);
+	const Int retries = (Int)ref->getSendCount() - 1 - (m_bulkTransfer ? 0 : m_repeatLevel);
+	const time_t wait = retryTime << clamp<Int>(0, retries, 3);
+	return m_bulkTransfer ? std::min<time_t>(wait, 2 * BULK_RETRY_MAX) : wait;
 }
 
 void Connection::updateRoundTrip(Real sample) {

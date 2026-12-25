@@ -120,9 +120,19 @@ public:
 	};
 	const Stats &getStats() const { return m_stats; }
 
+	// TheSuperHackers @feature DarBaala 26/12/2026 File data is paced for the upload of this computer as a whole: the chunks
+	// in flight to all receivers together are limited by a window that follows the measured round trip of the chunks.
+	static void beginBulkSendPass(Connection *const *connections, Int count);	///< before doSend of all connections
+	time_t getLastChunkAckTime() const { return m_lastChunkAckTime; }			///< the last acknowledged file chunk, 0 = none
+	static Int getBulkWindow();
+
 protected:
 	void updateRoundTrip(Real sample);
 	void updateRepeatLevel(time_t now);
+	Int countBulkChunks(Bool *hasUnsent) const;
+
+	time_t m_lastChunkAckTime;
+	Int m_bulkShare;				///< new file chunks this connection may send in the present send pass
 
 	Real m_srtt;					///< smoothed round trip time in ms, -1 while there is no sample yet
 	Real m_rttVar;					///< mean deviation of the round trip time in ms

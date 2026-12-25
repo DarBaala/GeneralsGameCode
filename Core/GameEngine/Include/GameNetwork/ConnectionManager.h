@@ -83,6 +83,8 @@ public:
 	void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID);
 	UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask);
 	Int getFileTransferProgress(Int playerID, AsciiString path);
+	UnsignedInt getLastFileAckTime(Int slot) const;	///< the last file chunk this player acknowledged, 0 = none
+	Bool isFileStillMoving(const AsciiString &path, Int progress, UnsignedInt stuckTime);	///< some receiver without the file acknowledged a chunk within stuckTime
 	Bool areAllQueuesEmpty();
 
 	// The match is paused and replaced by the save of the packet router, see Network::performResync.

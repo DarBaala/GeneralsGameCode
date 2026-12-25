@@ -68,6 +68,7 @@
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/networkutil.h"
 #include "GameClient/DisconnectMenu.h"
+#include "GameNetwork/Connection.h"
 #include "Common/MatchLog.h"
 
 
@@ -510,6 +511,8 @@ namespace
 		RESYNC_FILE_RECEIVED = 100,							// file progress values
 		RESYNC_LOADED = 200,
 		RESYNC_FILE_TIMEOUT = 60 * 1000,
+		RESYNC_TRANSFER_LIMIT = 75 * 1000,			// a transfer that still makes progress may go on up to this, counted from the start of the resync
+		RESYNC_STUCK_TIME = 10 * 1000,					// no chunk acknowledged for this long: no progress
 		RESYNC_LOAD_TIMEOUT = 180 * 1000,
 		RESYNC_HARD_LIMIT = 90 * 1000,					// a whole repair or resync never holds the match longer; this computer leaves then
 		RESYNC_NOTICE_TIME = 5 * 1000,
@@ -524,10 +527,13 @@ namespace
 		RETURN_UNDER_WAY_TIME = 45 * 1000,			// once the return command is out, it waits this long for the save
 		RETURN_PENDING_TIME = 30 * 1000,				// packet router: a return command that was not executed by then is forgotten
 		RETURN_READY_TIME = 15 * 1000,					// the returning computer confirms the reply within this time
-		RETURN_HOLD_LIMIT = 60 * 1000,					// the others never hold longer for a return, well below RESYNC_HARD_LIMIT
+		RETURN_HOLD_LIMIT = 78 * 1000,					// the others never hold longer for a return, below RESYNC_HARD_LIMIT
+		RETURN_TRANSFER_LIMIT = 70 * 1000,			// a save that still makes progress may take this long, counted from the start of the hold
+		RETURN_STUCK_TIME = 15 * 1000,					// the returning computer acknowledged nothing (or the packet router sent nothing) for this long
 		RETURN_MAX_PER_PLAYER = 3
 	};
 	static_assert(RETURN_HOLD_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "a return must never make the others leave the match");
+	static_assert(RESYNC_TRANSFER_LIMIT + 10 * 1000 < RESYNC_HARD_LIMIT, "after the transfer there must be time to load");
 
 	struct ResyncFileHeader
 	{
@@ -1082,11 +1088,14 @@ Bool Network::performReturn()
 		if (ok)
 		{
 			m_conMgr->sendFile(path, (UnsignedByte)(1 << slot), fileID);
+			const UnsignedInt sendTime = timeGetTime();
 			while (m_conMgr->getFileTransferProgress(slot, path) < RESYNC_FILE_RECEIVED)
 			{
+				// a slow line that still makes progress goes on; a line that broke ends the hold soon
 				const UnsignedInt now = timeGetTime();
-				if (!m_conMgr->isPlayerConnected(slot) || now - m_conMgr->getLastPacketTime(slot) > RESYNC_SILENCE_TIMEOUT
-						|| now - m_resyncStartTime > RETURN_HOLD_LIMIT || !serviceResync())
+				const UnsignedInt lastAck = std::max(sendTime, m_conMgr->getLastFileAckTime(slot));
+				if (!m_conMgr->isPlayerConnected(slot) || now - lastAck > RETURN_STUCK_TIME
+						|| now - m_resyncStartTime > RETURN_TRANSFER_LIMIT || !serviceResync())
 				{
 					ok = FALSE;
 					break;
@@ -1195,7 +1204,7 @@ Bool Network::performReturnAsReturner()
 			m_conMgr->sendReturnControl(host, ConnectionManager::RETURN_CONTROL_READY, &m_lastResyncFrame, sizeof(m_lastResyncFrame));
 		}
 		if (now - m_resyncStartTime > RETURN_HOLD_LIMIT || !m_conMgr->isPlayerConnected(host)
-				|| now - m_conMgr->getLastPacketTime(host) > RESYNC_SILENCE_TIMEOUT || !serviceResync())
+				|| now - m_conMgr->getLastPacketTime(host) > RETURN_STUCK_TIME || !serviceResync())
 		{
 			ok = FALSE;
 			break;
@@ -1334,11 +1343,16 @@ Bool Network::sendResyncFile(const AsciiString &path)
 	const UnsignedInt startTime = timeGetTime();
 	while (!m_conMgr->isEveryoneAtFileProgress(path, RESYNC_FILE_RECEIVED, RESYNC_SILENCE_TIMEOUT))
 	{
-		if (timeGetTime() - startTime > RESYNC_FILE_TIMEOUT)
-			break;	// whoever has no save by now is handled like a player with a lost connection
+		// whoever has no save by then is handled like a player with a lost connection; a slow line that still makes progress
+		// gets more time, within the hard limit of the resync
+		const UnsignedInt now = timeGetTime();
+		if (now - startTime > RESYNC_FILE_TIMEOUT
+				&& (now - m_resyncStartTime > RESYNC_TRANSFER_LIMIT || !m_conMgr->isFileStillMoving(path, RESYNC_FILE_RECEIVED, RESYNC_STUCK_TIME)))
+			break;
 		if (!serviceResync())
 			return FALSE;
 	}
+	if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: save sent in %u ms, file pacing window %d chunks\n", timeGetTime(), timeGetTime() - startTime, Connection::getBulkWindow()); fflush(stdout); }
 	return TRUE;
 }
 
