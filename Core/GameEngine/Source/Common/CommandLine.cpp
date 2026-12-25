@@ -27,6 +27,8 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/CommandLine.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "Common/CRCDebug.h"
 #include "Common/FrameRateLimit.h"
 #include "Common/FrameProfile.h"
@@ -440,6 +442,46 @@ Int parsePerfLog(char *[], int)
 {
 	FrameProfile::enable();
 
+	return 1;
+}
+
+// TheSuperHackers @feature -warmFileCache 0|1: read the archives once in the background (see FileCacheWarmer). Wins over Options.ini.
+Int parseWarmFileCache(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_warmFileCacheCommandLine = atoi(args[1]) != 0 ? 1 : 0;
+		TheWritableGlobalData->m_warmFileCache = TheWritableGlobalData->m_warmFileCacheCommandLine == 1;
+	}
+	return 2;
+}
+
+// TheSuperHackers @feature -preloadAssets 0|1: load the models and textures of the map's factions on the loading screen. Wins over Options.ini.
+Int parsePreloadAssets(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_preloadAssetsCommandLine = atoi(args[1]) != 0 ? 1 : 0;
+		TheWritableGlobalData->m_preloadAssets = TheWritableGlobalData->m_preloadAssetsCommandLine == 1;
+	}
+	return 2;
+}
+
+// Test only: made-up menu clicks for freeze measurements, see FrameProfile::setTest. Turns -perfLog on.
+Int parseHitchTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameProfile::enable();
+		FrameProfile::setTest(args[1]);
+	}
+	return 2;
+}
+
+// Test only: the sound is decoded and mixed as usual, then silence goes to the device, see FrameProfile::muteOutput.
+Int parseMuteOutput(char *[], int)
+{
+	FrameProfile::muteOutput();
 	return 1;
 }
 
@@ -1215,6 +1257,32 @@ Int parseSpotSetup(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @performance -openListIndex 0 turns the cost index of the pathfinder's open list off (for comparisons).
+// The results are the same either way.
+Int parseOpenListIndex(char *args[], int num)
+{
+	if (num > 1)
+	{
+#if !RETAIL_COMPATIBLE_PATHFINDING
+		PathfindCellList::setCostIndexAllowed(atoi(args[1]) != 0);
+#endif
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @performance -movementMemo 0 turns off keeping the movement checks of a pathfinder search (for comparisons).
+// The results are the same either way.
+Int parseMovementMemo(char *args[], int num)
+{
+	if (num > 1)
+	{
+		Pathfinder::setMovementMemoAllowed(atoi(args[1]) != 0);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseLanTestAI(char *args[], int num)
 {
 	FrameShots::setLanTestAI();
@@ -1850,6 +1918,8 @@ static CommandLineParam paramsForStartup[] =
 	// TheSuperHackers @feature 2026 Write the Direct3D 12 performance counters to dx12stats.log.
 	{ "-dx12stats", parseDX12Stats },
 	{ "-perfLog", parsePerfLog },
+	{ "-hitchTest", parseHitchTest },
+	{ "-muteOutput", parseMuteOutput },
 	{ "-multiInstance", parseMultiInstance },
 
 	// TheSuperHackers @feature 2026 Use another user data folder (settings, replays, saves, logs).
@@ -1893,6 +1963,8 @@ static CommandLineParam paramsForStartup[] =
 // These Params are parsed during Engine Init before INI data is loaded
 static CommandLineParam paramsForEngineInit[] =
 {
+	{ "-warmFileCache", parseWarmFileCache },
+	{ "-preloadAssets", parsePreloadAssets },
 	{ "-nologo", parseNoLogo }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-noshellmap", parseNoShellMap },
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
@@ -1917,6 +1989,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-reloadFrame", parseReloadFrame },
 	{ "-lanTest", parseLanTest },
 	{ "-lanTestAI", parseLanTestAI },
+	{ "-openListIndex", parseOpenListIndex },
+	{ "-movementMemo", parseMovementMemo },
 	{ "-desyncFrames", parseDesyncFrames },
 	{ "-lanLoss", parseLanLoss },
 	{ "-spotTestStop", parseSpotTestStop },

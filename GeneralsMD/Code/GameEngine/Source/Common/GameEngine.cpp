@@ -100,6 +100,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/GameWindowManager.h"
 #include "Common/FrameProfile.h"
+#include "Common/FileCacheWarmer.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GUICallbacks.h"
@@ -259,6 +260,12 @@ GameEngine::GameEngine()
 //-------------------------------------------------------------------------------------------------
 GameEngine::~GameEngine()
 {
+	// TheSuperHackers @feature The warm file cache thread ends first, so it never reads while the game shuts down.
+	FileCacheWarmer::stop();
+
+	// -perfLog: the end line (peak memory, replay checksums) while the display still exists
+	FrameProfile::shutdown();
+
 	//extern std::vector<std::string>	preloadTextureNamesGlobalHack;
 	//preloadTextureNamesGlobalHack.clear();
 
@@ -782,6 +789,23 @@ void GameEngine::init()
 	resetSubsystems();
 
 	HideControlBar();
+
+	// TheSuperHackers @feature Warm file cache: after the start-up reads, a background thread reads the archives used in a
+	// match once, so that their first use later comes from memory. See FileCacheWarmer.
+	if (TheGlobalData->m_warmFileCache && TheArchiveFileSystem != nullptr && !TheGlobalData->m_headless)
+	{
+		std::vector<AsciiString> names;
+		TheArchiveFileSystem->getArchiveFileNames(names);
+		std::vector<std::string> paths;
+		for (size_t i = 0; i < names.size(); ++i)
+		{
+			char full[MAX_PATH];
+			const DWORD length = GetFullPathNameA(names[i].str(), MAX_PATH, full, nullptr);
+			if (length > 0 && length < MAX_PATH)
+				paths.push_back(full);
+		}
+		FileCacheWarmer::start(paths);
+	}
 }
 
 /** -----------------------------------------------------------------------------------------------
@@ -919,11 +943,17 @@ void GameEngine::update()
 			// VERIFY CRC needs to be in this code block.  Please to not pull TheGameLogic->update() inside this block.
 			VERIFY_CRC
 
-			TheRadar->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_RADAR);
+				TheRadar->UPDATE();
+			}
 
 			/// @todo Move audio init, update, etc, into GameClient update
 
-			TheAudio->UPDATE();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_AUDIO);
+				TheAudio->UPDATE();
+			}
 			{
 				FrameProfile::Scope profile(FrameProfile::STAGE_CLIENT);
 				TheGameClient->UPDATE();
@@ -932,10 +962,14 @@ void GameEngine::update()
 			// TheSuperHackers @feature Save frame shots after the client update has drawn the frame.
 			FrameShots::onClientUpdated();
 
-			TheMessageStream->propagateMessages();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_MESSAGES);
+				TheMessageStream->propagateMessages();
+			}
 
 			if (TheNetwork != nullptr)
 			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_NETWORK);
 				TheNetwork->UPDATE();
 			}
 		}
@@ -966,7 +1000,10 @@ void GameEngine::update()
 	}
 
 	// TheSuperHackers @feature Keeps the record of this run up to date. Headless replay simulation calls it from its own loop.
-	CrashRecord::updateFromGame();
+	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_CRASH_RECORD);
+		CrashRecord::updateFromGame();
+	}
 
 	// TheSuperHackers @feature Test only (-testHang F:S): the main thread stops, as if it hung, once.
 	{
@@ -1098,7 +1135,10 @@ void GameEngine::execute()
 				}
 			}
 
-			TheFramePacer->update();
+			{
+				FrameProfile::Scope profile(FrameProfile::STAGE_PACER);
+				TheFramePacer->update();
+			}
 		}
 
 #ifdef PERF_TIMERS

@@ -124,6 +124,8 @@ public:
 	Int getRenderFpsLimit();
 	/// TheSuperHackers @feature Optional key CameraWASD: yes to move the camera with W, A, S and D. No if absent.
 	Bool getCameraWASD() const;
+	/// TheSuperHackers @feature An optional yes/no key: 1 for yes/true/1, 0 for no/false/0, -1 if absent or anything else.
+	Int getOptionalYesNo(const char *key) const;
 	/// TheSuperHackers @feature Optional key SnowStyle: Classic or Large, SNOW_STYLE_DEFAULT if absent or unknown.
 	SnowStyle getSnowStyle() const;
 	Bool getBuildingOcclusionEnabled();

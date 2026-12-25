@@ -871,6 +871,9 @@ GlobalData::GlobalData()
 	m_defaultOcclusionDelay = LOGICFRAMES_PER_SECOND * 3;	//default to 3 seconds
 
 	m_preloadAssets = FALSE;
+	m_warmFileCache = FALSE;
+	m_warmFileCacheCommandLine = -1;
+	m_preloadAssetsCommandLine = -1;
 	m_preloadEverything = FALSE;
 	m_preloadReport = FALSE;
 

@@ -2561,6 +2561,9 @@ bool Create_White_Texture()
 }
 
 
+// The counters of the frames presented since the last DX12Device_Take_Presented_Counters (-perfLog hitch log).
+DX12FrameCounters PresentedCounters;
+
 // Adds the counters of the frame just presented to the period and starts a new frame.
 void Fold_Frame_Counters()
 {
@@ -2570,6 +2573,14 @@ void Fold_Frame_Counters()
 		std::lock_guard<std::mutex> lock(ResourceMutex);
 		frame = DX12Device_Counters;
 		memset(&DX12Device_Counters, 0, sizeof(DX12Device_Counters));
+	}
+	{
+		const unsigned long long * src = (const unsigned long long *)&frame;
+		unsigned long long * dst = (unsigned long long *)&PresentedCounters;
+		for (size_t i = 0; i < sizeof(DX12FrameCounters) / sizeof(unsigned long long); ++i)
+		{
+			dst[i] += src[i];
+		}
 	}
 
 	const UINT64 now = Query_Ticks();
@@ -3549,6 +3560,22 @@ const char * DX12Device_Get_Crash_Status()
 		removed == S_OK ? "device ok" : "device removed", (unsigned)removed, memory,
 		FailureReason[0] ? ", first failure: " : "", FailureReason);
 	return status;
+}
+
+void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget)
+{
+	usage = 0;
+	budget = 0;
+	ComPtr<IDXGIAdapter3> adapter3;
+	if (D3D && Adapter && SUCCEEDED(Adapter.As(&adapter3)))
+	{
+		DXGI_QUERY_VIDEO_MEMORY_INFO info;
+		if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+		{
+			usage = info.CurrentUsage;
+			budget = info.Budget;
+		}
+	}
 }
 
 // Used by DX12TextureClass. Descriptor writes are free threaded, so this may run on the loader
@@ -5409,4 +5436,11 @@ void DX12Device::Delete_Game_Shader(unsigned handle)
 bool DX12Device::Is_Game_Shader(unsigned handle, bool vertex_shader)
 {
 	return DX12GameShaders_Resolve_Handle(handle, vertex_shader, nullptr, nullptr);
+}
+
+// -perfLog hitch log: the counters of the frames presented since the last call, in ticks of DX12Device_Query_Ticks.
+void DX12Device_Take_Presented_Counters(DX12FrameCounters & counters)
+{
+	counters = PresentedCounters;
+	memset(&PresentedCounters, 0, sizeof(PresentedCounters));
 }

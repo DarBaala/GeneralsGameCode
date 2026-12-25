@@ -34,6 +34,7 @@
 #include "Win32Device/Common/Win32GameEngine.h"
 #include "Common/PerfTimer.h"
 #include "Common/CrashRecord.h"
+#include "Common/FrameProfile.h"
 
 #include "GameNetwork/LANAPICallbacks.h"
 
@@ -122,7 +123,10 @@ void Win32GameEngine::update()
 	}
 
 	// allow windows to perform regular windows maintenance stuff like msgs
-	serviceWindowsOS();
+	{
+		FrameProfile::Scope profile(FrameProfile::STAGE_WINDOWS_OS);
+		serviceWindowsOS();
+	}
 
 }
 
@@ -164,8 +168,14 @@ void Win32GameEngine::serviceWindowsOS()
 
 		TheMessageTime = msg.time;
 		// translate and dispatch the message
-		TranslateMessage( &msg );
-		DispatchMessage( &msg );
+		{
+			// -perfLog: a single message that takes over 2 ms is named in hitch.csv
+			char msgName[32];
+			snprintf(msgName, sizeof(msgName), "msg 0x%04X", msg.message);
+			FrameProfile::EventScope profile(FrameProfile::EVENT_WINDOW_MSG, msgName, 2.0);
+			TranslateMessage( &msg );
+			DispatchMessage( &msg );
+		}
 		TheMessageTime = 0;
 
 	}

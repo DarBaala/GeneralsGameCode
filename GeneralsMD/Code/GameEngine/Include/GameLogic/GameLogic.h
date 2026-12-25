@@ -152,6 +152,9 @@ public:
 	void loadMapINI( AsciiString mapName );
 
 	void updateLoadProgress( Int progress );
+	/// TheSuperHackers @feature During a long preload: at most 4 times a second, redraw the loading screen and tell the other
+	/// players that this one is still loading (the same progress again), so that nobody counts it as timed out.
+	void keepLoadScreenAlive();
 	void deleteLoadScreen();
 
 	//Kris: Cut setGameLoading() and replaced with setLoadingMap() and setLoadingSave() -- reason: nomenclature

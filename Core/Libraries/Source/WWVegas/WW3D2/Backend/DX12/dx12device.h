@@ -46,6 +46,8 @@ extern bool DX12Device_NoShaderCache;
 // Without one the shader cache is off.
 void DX12Device_Set_User_Data_Directory(const char * directory);
 const char * DX12Device_Get_Crash_Status();
+// -perfLog: local video memory in use by this process and its budget, in bytes (0 when unknown).
+void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget);
 
 // TheSuperHackers @feature -dx12stats writes the performance counter lines to <user data>\dx12stats.log
 // without the debug layer, with frame times and the main thread time of the sections below.
@@ -156,6 +158,8 @@ private:
 
 // The counters of the frame being built.
 extern DX12FrameCounters DX12Device_Counters;
+// -perfLog hitch log: the counters of the frames presented since the last call (main thread).
+void DX12Device_Take_Presented_Counters(DX12FrameCounters & counters);
 // Directory for dx12debug.log, normally the user data directory; set before the device initializes.
 // Without one, or when the file cannot be created there, the log goes to the current directory.
 void DX12Device_Set_Debug_Log_Directory(const char * directory);
