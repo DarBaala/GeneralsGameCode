@@ -41,6 +41,13 @@ static constexpr const Int MIN_RUNAHEAD = 4;
 // computer can send commands for a frame that is one beyond twice the max runahead.
 static constexpr const Int FRAME_DATA_LENGTH = (MAX_FRAMES_AHEAD + 1) * 2;
 static constexpr const Int FRAMES_TO_KEEP = (MAX_FRAMES_AHEAD / 2) + 1;
+// TheSuperHackers @security DarBaala 25/12/2026 How far ahead of our frame F a synchronized command may be. We send frame
+// counts for frames below our execution frame, at most F + run-ahead, so no sender gets beyond that frame. Its execution
+// frame is at most its frame + run-ahead and never goes down, PLAYERLEAVE and DESTROYPLAYER add 1, a leaving player sends
+// 2 more frame counts. With run-ahead <= MAX_FRAMES_AHEAD / 2 that is at most F + MAX_FRAMES_AHEAD + 3. The kept frames
+// from F - FRAMES_TO_KEEP up to there must fit into the ring.
+static constexpr const Int MAX_COMMAND_FRAMES_AHEAD = MAX_FRAMES_AHEAD + 8;
+static_assert(FRAMES_TO_KEEP + MAX_COMMAND_FRAMES_AHEAD < FRAME_DATA_LENGTH, "commands too far ahead would overwrite kept frames");
 
 // This is the connection numbering: 1-8 are for players
 enum ConnectionNumbers CPP_11(: Int)

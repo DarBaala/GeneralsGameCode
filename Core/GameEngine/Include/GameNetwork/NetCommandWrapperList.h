@@ -40,6 +40,7 @@ public:
 	UnsignedShort getCommandID();
 	UnsignedByte getPlayerID() const { return m_playerID; }
 	Bool canTakeChunk(const NetWrapperCommandMsg *msg) const; ///< Is this a chunk of the command that is collected here?
+	Bool isStale(UnsignedInt now) const; ///< No chunk came for so long that none will come any more.
 	UnsignedInt getRawDataLength();
 	void copyChunkData(NetWrapperCommandMsg *msg);
 	UnsignedByte * getRawData();

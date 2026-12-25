@@ -315,6 +315,48 @@ void LANAPI::checkMOTD()
 
 extern Bool LANbuttonPushed;
 extern Bool LANSocketErrorDetected;
+// TheSuperHackers @security DarBaala 25/12/2026 A string of a received message ends inside its own field, not in the fields behind it.
+static void terminateLANMessageStrings(LANMessage *msg)
+{
+	msg->name[ARRAY_SIZE(msg->name) - 1] = 0;
+	msg->userName[ARRAY_SIZE(msg->userName) - 1] = 0;
+	msg->hostName[ARRAY_SIZE(msg->hostName) - 1] = 0;
+	switch (msg->messageType)
+	{
+	case LANMessage::MSG_GAME_ANNOUNCE:
+		msg->GameInfo.gameName[ARRAY_SIZE(msg->GameInfo.gameName) - 1] = 0;
+		msg->GameInfo.options[ARRAY_SIZE(msg->GameInfo.options) - 1] = 0;
+		break;
+	case LANMessage::MSG_REQUEST_GAME_INFO:
+		msg->PlayerInfo.playerName[ARRAY_SIZE(msg->PlayerInfo.playerName) - 1] = 0;
+		break;
+	case LANMessage::MSG_REQUEST_GAME_LEAVE:
+		msg->GameToLeave.gameName[ARRAY_SIZE(msg->GameToLeave.gameName) - 1] = 0;
+		break;
+	case LANMessage::MSG_JOIN_ACCEPT:
+		msg->GameJoined.gameName[ARRAY_SIZE(msg->GameJoined.gameName) - 1] = 0;
+		break;
+	case LANMessage::MSG_JOIN_DENY:
+		msg->GameNotJoined.gameName[ARRAY_SIZE(msg->GameNotJoined.gameName) - 1] = 0;
+		break;
+	case LANMessage::MSG_SET_ACCEPT:
+		msg->Accept.gameName[ARRAY_SIZE(msg->Accept.gameName) - 1] = 0;
+		break;
+	case LANMessage::MSG_MAP_AVAILABILITY:
+		msg->MapStatus.gameName[ARRAY_SIZE(msg->MapStatus.gameName) - 1] = 0;
+		break;
+	case LANMessage::MSG_CHAT:
+		msg->Chat.gameName[ARRAY_SIZE(msg->Chat.gameName) - 1] = 0;
+		msg->Chat.message[ARRAY_SIZE(msg->Chat.message) - 1] = 0;
+		break;
+	case LANMessage::MSG_GAME_OPTIONS:
+		msg->GameOptions.options[ARRAY_SIZE(msg->GameOptions.options) - 1] = 0;
+		break;
+	default:
+		break;
+	}
+}
+
 void LANAPI::update()
 {
 	if(LANbuttonPushed)
@@ -352,6 +394,7 @@ void LANAPI::update()
 			}
 
 			LANMessage *msg = (LANMessage *)(m_transport->m_inBuffer[i].data);
+			terminateLANMessageStrings(msg);
 			//DEBUG_LOG(("LAN message type %s from %ls (%s@%s)", GetMessageTypeString(msg->messageType).str(),
 			//	msg->name, msg->userName, msg->hostName));
 			switch (msg->messageType)

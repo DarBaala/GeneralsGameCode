@@ -29,6 +29,7 @@
 
 #include "GameNetwork/NetCommandWrapperList.h"
 #include "GameNetwork/NetPacket.h"
+#include "Common/MatchLog.h"
 
 // The chunks of a command are sent again every few seconds until they are acknowledged, so the chunks of one command never arrive
 // this far apart. And it takes much longer than this until the 16 bit command ID of a player comes around again.
@@ -36,6 +37,9 @@ static const UnsignedInt MAX_CHUNK_GAP_TIME = 120 * 1000;
 
 // Larger than any map file that can be transferred.
 static const UnsignedInt MAX_WRAPPED_DATA_LENGTH = 64 * 1024 * 1024;
+// All commands that are being collected at the same time, from all players.
+static const UnsignedInt MAX_OPEN_WRAPPED_DATA_LENGTH = 2 * MAX_WRAPPED_DATA_LENGTH;
+static const UnsignedInt MAX_OPEN_WRAPPED_COMMANDS = 256;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////// NetCommandWrapperListNode ///////////////////////////////////////////////////////////////////
@@ -85,6 +89,10 @@ UnsignedShort NetCommandWrapperListNode::getCommandID() {
 
 Bool NetCommandWrapperListNode::canTakeChunk(const NetWrapperCommandMsg *msg) const {
 	return m_numChunks == msg->getNumChunks() && m_totalDataLength == msg->getTotalDataLength() && timeGetTime() - m_lastChunkTime < MAX_CHUNK_GAP_TIME;
+}
+
+Bool NetCommandWrapperListNode::isStale(UnsignedInt now) const {
+	return now - m_lastChunkTime >= MAX_CHUNK_GAP_TIME;
 }
 
 UnsignedInt NetCommandWrapperListNode::getRawDataLength() {
@@ -215,6 +223,27 @@ void NetCommandWrapperList::processWrapper(NetCommandRef *ref) {
 	}
 
 	if (temp == nullptr) {
+		// TheSuperHackers @security DarBaala 25/12/2026 Every wrapper with a new command ID allocated up to 128 MB, and a node that never
+		// completes was never freed. Nodes that get no more chunks go, and all open nodes together stay below a limit.
+		const UnsignedInt now = timeGetTime();
+		UnsignedInt openLength = 0;
+		UnsignedInt openCount = 0;
+		NetCommandWrapperListNode *node = m_list;
+		while (node != nullptr) {
+			NetCommandWrapperListNode *next = node->m_next;
+			if (node->isStale(now)) {
+				removeFromList(node);
+			} else {
+				openLength += node->getRawDataLength();
+				++openCount;
+			}
+			node = next;
+		}
+		if (openCount >= MAX_OPEN_WRAPPED_COMMANDS || openLength + msg->getTotalDataLength() > MAX_OPEN_WRAPPED_DATA_LENGTH) {
+			DEBUG_CRASH(("Too many wrapper commands at once: %u commands with %u bytes", openCount, openLength));
+			MatchLog::event("wrapper command of slot %u refused: %u commands with %u bytes are open", (UnsignedInt)msg->getPlayerID(), openCount, openLength);
+			return;
+		}
 		temp = newInstance(NetCommandWrapperListNode)(msg);
 		temp->m_next = m_list;
 		m_list = temp;

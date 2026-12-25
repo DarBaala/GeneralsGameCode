@@ -25,6 +25,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/FrameShots.h"
+#include "Common/MatchLog.h"
 
 #include "Compression.h"
 #include "WWLib/strtok_r.h"
@@ -282,6 +283,7 @@ ConnectionManager::ConnectionManager()
 	m_localUser = nullptr;
 	m_localUser = newInstance(User);
 	m_resyncFrame = 0;
+	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 		m_busyNoteTime[i] = 0;
@@ -353,6 +355,7 @@ void ConnectionManager::init()
 
 	m_frameMetrics.init();
 	m_resyncFrame = 0;
+	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -613,6 +616,16 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 	// FrameData for that frame + 256, and would screw up the command count.
 	if (IsCommandSynchronized(cmdType)) {
 		if (ref->getCommand()->getExecutionFrame() < getMatchFrame()) {
+			return TRUE;
+		}
+		// TheSuperHackers @security DarBaala 25/12/2026 The same for a frame too far ahead: the frame data is a ring, such a command
+		// would land on the slot of a frame that is still kept. See MAX_COMMAND_FRAMES_AHEAD for why no valid command is dropped.
+		if (ref->getCommand()->getExecutionFrame() > getMatchFrame() + MAX_COMMAND_FRAMES_AHEAD) {
+			const UnsignedInt sender = msg->getPlayerID();
+			if (m_farAheadDrops[sender]++ == 0) {
+				MatchLog::event("command of slot %u for frame %u dropped: more than %d frames ahead of frame %u",
+					sender, ref->getCommand()->getExecutionFrame(), MAX_COMMAND_FRAMES_AHEAD, getMatchFrame());
+			}
 			return TRUE;
 		}
 	}
@@ -2903,7 +2916,8 @@ void ConnectionManager::sendFrameDataToPlayer(UnsignedInt playerID, UnsignedInt 
 }
 
 void ConnectionManager::sendSingleFrameToPlayer(UnsignedInt playerID, UnsignedInt frame) {
-	if ((getMatchFrame() - FRAMES_TO_KEEP) > frame) {
+	// TheSuperHackers @bugfix DarBaala 25/12/2026 Unsigned: in the first FRAMES_TO_KEEP frames the difference wrapped around and every frame was refused.
+	if ((getMatchFrame() > (UnsignedInt)FRAMES_TO_KEEP) && ((getMatchFrame() - FRAMES_TO_KEEP) > frame)) {
 		DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendSingleFrameToPlayer - player %d requested frame %d when we are on frame %d, this is too far in the past.", playerID, frame, TheGameLogic->getFrame()));
 		return;
 	}

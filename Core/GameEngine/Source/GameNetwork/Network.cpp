@@ -590,6 +590,13 @@ namespace
 		std::vector<UnsignedByte> compressed;
 		if (!readWholeFile(path, compressed) || !CompressionManager::isDataCompressed(&compressed[0], (Int)compressed.size()))
 			return FALSE;
+		// TheSuperHackers @security DarBaala 25/12/2026 Only zlib keeps to the size of the output buffer. The old EA decoders take
+		// neither the output size nor the input size and write past the buffer. These files are always written with zlib.
+		const CompressionType type = CompressionManager::getCompressionType(&compressed[0], (Int)compressed.size());
+		if (type < COMPRESSION_ZLIB1 || type > COMPRESSION_ZLIB9) {
+			MatchLog::event("resync file refused: compression type %d", (Int)type);
+			return FALSE;
+		}
 		const Int size = CompressionManager::getUncompressedSize(&compressed[0], (Int)compressed.size());
 		if (size <= 0 || size > RESYNC_MAX_SAVE_SIZE)
 			return FALSE;
@@ -831,6 +838,13 @@ Bool Network::unpackResyncFile(const AsciiString &path)
 		return FALSE;
 
 	UnsignedByte *compressed = &file[sizeof(header)];
+	// TheSuperHackers @security DarBaala 25/12/2026 Only zlib keeps to the size of the output buffer. The old EA decoders take
+	// neither the output size nor the input size and write past the buffer. These files are always written with zlib.
+	const CompressionType type = CompressionManager::getCompressionType(compressed, header.compressedSize);
+	if (type < COMPRESSION_ZLIB1 || type > COMPRESSION_ZLIB9) {
+		MatchLog::event("resync file refused: compression type %d", (Int)type);
+		return FALSE;
+	}
 	if (CompressionManager::getUncompressedSize(compressed, header.compressedSize) != (Int)header.saveSize)
 		return FALSE;
 
@@ -1453,8 +1467,10 @@ void Network::processFrameSynchronizedNetCommand(NetCommandRef *msg) {
 }
 
 void Network::processRunAheadCommand(NetRunAheadCommandMsg *msg) {
-	m_runAhead = msg->getRunAhead();
-	m_frameRate = msg->getFrameRate();
+	// TheSuperHackers @security DarBaala 25/12/2026 The same limits as where the packet router makes the values. A run-ahead beyond
+	// the frame ring puts commands on the ring slots of other frames, a frame rate of 0 stops the logic.
+	m_runAhead = clamp<Int>(MIN_RUNAHEAD, msg->getRunAhead(), MAX_FRAMES_AHEAD / 2);
+	m_frameRate = std::max<Int>(msg->getFrameRate(), MIN_LOGIC_FRAMES);
 #if RETAIL_COMPATIBLE_NETWORKING
 	time_t frameGrouping = (1000 * m_runAhead) / m_frameRate; // number of miliseconds between packet sends
 	frameGrouping = frameGrouping / 2; // since we only want the latency for one way to be a factor.
