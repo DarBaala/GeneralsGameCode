@@ -456,6 +456,10 @@ static std::vector<std::pair<ws, ws>> zipList(const Report &r, bool withReplay) 
     if (!r.lastrunCopy.empty()) f.push_back({L"lastrun.txt", r.lastrunCopy});
     if (!r.smallDump.empty()) f.push_back({baseName(r.smallDump), r.dir + baseName(r.smallDump)});
     if (withReplay && !r.replayClean.empty()) f.push_back({L"replay_clean.rep", r.replayClean});
+    // MatchReturn.dat holds the match token and the addresses of friends: it never goes into a report,
+    // even if a later change collects whole folders.
+    f.erase(std::remove_if(f.begin(), f.end(), [](const std::pair<ws, ws> &e) {
+        return lower(baseName(e.second)) == L"matchreturn.dat" || lower(e.first) == L"matchreturn.dat"; }), f.end());
     return f;
 }
 static bool rebuildZip(Report &r, bool withReplay, const ws &comment) {

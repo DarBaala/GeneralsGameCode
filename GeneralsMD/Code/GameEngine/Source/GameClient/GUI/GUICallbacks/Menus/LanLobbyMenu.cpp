@@ -54,6 +54,7 @@
 #include "GameClient/GameInfoWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetListBox.h"
+#include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameWindowTransitions.h"
@@ -62,6 +63,7 @@
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
+#include "GameNetwork/MatchReturn.h"
 
 Bool LANisShuttingDown = false;
 Bool LANbuttonPushed = false;
@@ -317,6 +319,7 @@ static GameWindow *staticToolTip = nullptr;
 static GameWindow *textEntryPlayerName = nullptr;
 static GameWindow *textEntryChat = nullptr;
 static GameWindow *staticTextGameInfo = nullptr;
+static GameWindow *buttonReturn = nullptr;	///< TheSuperHackers @feature the return into the match the game was closed in, see MatchReturn
 
 //external declarations of the Gadgets the callbacks can use
 NameKeyType listboxChatWindowID = NAMEKEY_INVALID;
@@ -362,6 +365,37 @@ static void playerTooltip(GameWindow *window,
 //-------------------------------------------------------------------------------------------------
 /** Initialize the Lan Lobby Menu */
 //-------------------------------------------------------------------------------------------------
+/** TheSuperHackers @feature DarBaala 26/12/2026 The button for the return into the match this computer left when the game
+    closed. The layout file has no such button: it is made at run time with the look of Direct Connect, below it, and only
+    while a usable return file is there (MatchReturn::isOffered). */
+static void createReturnButton()
+{
+	buttonReturn = nullptr;
+	if (buttonDirectConnect == nullptr || !MatchReturn::isOffered(nullptr))
+		return;
+
+	Int x = 0, y = 0, width = 0, height = 0;
+	buttonDirectConnect->winGetPosition(&x, &y);
+	buttonDirectConnect->winGetSize(&width, &height);
+	const WinInstanceData *look = buttonDirectConnect->winGetInstanceData();
+
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+	memcpy(instData.m_enabledDrawData, look->m_enabledDrawData, sizeof(instData.m_enabledDrawData));
+	memcpy(instData.m_disabledDrawData, look->m_disabledDrawData, sizeof(instData.m_disabledDrawData));
+	memcpy(instData.m_hiliteDrawData, look->m_hiliteDrawData, sizeof(instData.m_hiliteDrawData));
+	instData.m_enabledText = look->m_enabledText;
+	instData.m_disabledText = look->m_disabledText;
+	instData.m_hiliteText = look->m_hiliteText;
+	instData.m_font = look->m_font;
+
+	buttonReturn = TheWindowManager->gogoGadgetPushButton(buttonDirectConnect->winGetParent(),
+		buttonDirectConnect->winGetStatus() | WIN_STATUS_ENABLED, x, y + height + 6, width, height, &instData, look->m_font, FALSE);
+	if (buttonReturn != nullptr)
+		GadgetButtonSetText(buttonReturn, UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)));
+}
+
 void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 {
 	LANnextScreen = nullptr;
@@ -510,6 +544,7 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	//TheWindowManager->winSetFocus( parentLanLobby );
 	TheWindowManager->winSetFocus( textEntryChat );
 	CreateLANGameInfoWindow(staticTextGameInfo);
+	createReturnButton();
 
 	//TheShell->showShellMap(FALSE);
 	//shellmapOn = FALSE;
@@ -843,6 +878,20 @@ WindowMsgHandledType LanLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 					// Echo the user's input to the chat window
 					if (!txtInput.isEmpty()) {
 						TheLAN->RequestPlayerChat(txtInput);
+					}
+				}
+				else if (buttonReturn != nullptr && control == buttonReturn)
+				{
+					UnicodeString why;
+					if (!MatchReturn::start(&why))
+					{
+						// the button stays only while the file is still usable
+						if (!MatchReturn::isOffered(nullptr))
+						{
+							buttonReturn->winHide(TRUE);
+							buttonReturn->winEnable(FALSE);
+						}
+						MessageBoxOk(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)), why, nullptr);
 					}
 				}
 				else if (controlID == buttonDirectConnectID)
