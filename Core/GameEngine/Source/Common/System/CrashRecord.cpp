@@ -51,6 +51,11 @@ namespace
 	volatile LONG s_fatal = 0;
 	CrashRecord::DeviceStatusFunction s_deviceStatus = nullptr;
 	CrashRecord::DisplayRestoreFunction s_displayRestore = nullptr;
+	// TheSuperHackers @performance The update once per second is written by its own thread: a drive that does not answer
+	// (measured: 5.5 s for this small file) must not stop the game. Fatal errors and the end still write at once.
+	HANDLE s_writerEvent = nullptr;
+	HANDLE s_writerThread = nullptr;
+	volatile LONG s_writerQuit = 0;
 
 	// A crash may happen while another thread writes. Wait a little, then write anyway: a record matters more.
 	void lockRecord()
@@ -62,6 +67,11 @@ namespace
 	void unlockRecord()
 	{
 		InterlockedExchange(&s_lock, 0);
+	}
+
+	bool tryLockRecord()
+	{
+		return InterlockedCompareExchange(&s_lock, 1, 0) == 0;
 	}
 
 	// One line: line breaks become spaces.
@@ -238,6 +248,26 @@ namespace
 		}
 	}
 
+	DWORD WINAPI writerThreadMain(LPVOID)
+	{
+		while (WaitForSingleObject(s_writerEvent, INFINITE) == WAIT_OBJECT_0 && s_writerQuit == 0)
+		{
+			// After a fatal error the record belongs to the fatal path.
+			while (s_fatal == 0 && s_writerQuit == 0)
+			{
+				if (tryLockRecord())
+				{
+					if (s_fatal == 0)
+						writeRecord(false);
+					unlockRecord();
+					break;
+				}
+				Sleep(1);
+			}
+		}
+		return 0;
+	}
+
 	void startReporter(const char *userDataDir)
 	{
 		WCHAR exePath[MAX_PATH];
@@ -375,6 +405,17 @@ void init(const char *userDataDir)
 	lockRecord();
 	writeRecord(true);
 	unlockRecord();
+
+	s_writerEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	if (s_writerEvent != nullptr)
+	{
+		s_writerThread = CreateThread(nullptr, 64 * 1024, writerThreadMain, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+		if (s_writerThread == nullptr)
+		{
+			CloseHandle(s_writerEvent);
+			s_writerEvent = nullptr;
+		}
+	}
 }
 
 bool isDue()
@@ -387,13 +428,26 @@ void update(unsigned int frame, const char *mode, const char *map, const char *r
 	if (s_file == INVALID_HANDLE_VALUE || s_fatal != 0)
 		return;
 	s_nextUpdate = GetTickCount64() + 1000;
-	lockRecord();
+	if (s_writerThread == nullptr)
+	{
+		lockRecord();
+		s_frame = frame;
+		copyLine(s_mode, sizeof(s_mode), mode);
+		copyLine(s_map, sizeof(s_map), map);
+		copyLine(s_replay, sizeof(s_replay), replay);
+		writeRecord(false);
+		unlockRecord();
+		return;
+	}
+	// The writer may still hang in the last write: then this update is skipped, the next one comes a second later.
+	if (!tryLockRecord())
+		return;
 	s_frame = frame;
 	copyLine(s_mode, sizeof(s_mode), mode);
 	copyLine(s_map, sizeof(s_map), map);
 	copyLine(s_replay, sizeof(s_replay), replay);
-	writeRecord(false);
 	unlockRecord();
+	SetEvent(s_writerEvent);
 }
 
 void setDeviceStatusFunction(DeviceStatusFunction function)
@@ -485,6 +539,14 @@ void finish(int exitCode)
 	snprintf(text, sizeof(text), "the game ended with exit code %d", exitCode);
 	if (exitCode != 0 && s_fatal == 0)
 		fatal(text, "end of WinMain");
+	if (s_writerThread != nullptr)
+	{
+		InterlockedExchange(&s_writerQuit, 1);
+		SetEvent(s_writerEvent);
+		WaitForSingleObject(s_writerThread, 2000);
+		CloseHandle(s_writerThread);
+		s_writerThread = nullptr;
+	}
 	lockRecord();
 	snprintf(s_exitCode, sizeof(s_exitCode), "%d", exitCode);
 	if (s_fatal == 0)
