@@ -16,6 +16,9 @@ Modified from:
 
 - Network matches: spot repair and full resynchronization from the host after a mismatch, fixes for stalls and lost players
 - LAN address: Radmin VPN, then Hamachi, then the home network when no address is chosen
+- Network: lost packets are repeated before they are missed, one packet per logic frame, input delay follows the measured latency
+- The match goes on when a player or the host loses the connection
+- Models, textures and archives are loaded before the match instead of during it; the game thread writes no files in a match
 - Every end of the game leaves a record of its cause
 - Camera movement with W, A, S and D (check box in the options menu, `CameraWASD` in Options.ini)
 - The desktop keeps its resolution when the game is in the background
