@@ -27,6 +27,7 @@
 
 #include "Common/ArchiveFileSystem.h"
 #include "Common/CommandLine.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "Common/CRCDebug.h"
 #include "Common/FrameRateLimit.h"
@@ -1268,6 +1269,18 @@ Int parseOpenListIndex(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @performance -movementMemo 0 turns off keeping the movement checks of a pathfinder search (for comparisons).
+// The results are the same either way.
+Int parseMovementMemo(char *args[], int num)
+{
+	if (num > 1)
+	{
+		Pathfinder::setMovementMemoAllowed(atoi(args[1]) != 0);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseLanTestAI(char *args[], int num)
 {
 	FrameShots::setLanTestAI();
@@ -1928,6 +1941,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-lanTest", parseLanTest },
 	{ "-lanTestAI", parseLanTestAI },
 	{ "-openListIndex", parseOpenListIndex },
+	{ "-movementMemo", parseMovementMemo },
 	{ "-desyncFrames", parseDesyncFrames },
 	{ "-lanLoss", parseLanLoss },
 	{ "-spotTestStop", parseSpotTestStop },

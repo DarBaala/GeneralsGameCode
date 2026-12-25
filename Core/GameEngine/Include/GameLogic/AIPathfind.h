@@ -29,6 +29,7 @@
 #pragma once
 
 #include "Common/GameType.h"
+#include <vector>
 #include "Common/Snapshot.h"
 //#include "GameLogic/Locomotor.h"	// no, do not include this, unless you like long recompiles
 #include "GameLogic/LocomotorSet.h"
@@ -276,6 +277,11 @@ protected:
 	void adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coord3D &pos, PathfindLayerEnum layer);
 	Bool checkDestination(const Object *obj, Int cellX, Int cellY, PathfindLayerEnum layer, Int iRadius, Bool centerInCell);
 	Bool checkForMovement(const Object *obj, TCheckMovementInfo &info);
+	/// TheSuperHackers @performance checkForMovement inside one search: the answer for a ground cell is kept until the next
+	/// search, because nothing that it reads (cell flags, units, obstacles) changes while a search runs.
+	Bool checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info);
+	void startMovementMemo();	///< call at the start of every search loop
+	static void setMovementMemoAllowed(Bool allowed) { s_movementMemoAllowed = allowed; }
 	Bool segmentIntersectsTallBuilding(const PathNode *curNode, PathNode *nextNode,
 		ObjectID ignoreBuilding, Coord3D *insertPos1, Coord3D *insertPos2, Coord3D *insertPos3);	///< Return true if the straight line between the given points intersects a tall building.
 	Bool circleClipsTallBuilding(const Coord3D *from, const Coord3D *to, Real radius, ObjectID ignoreBuilding, Coord3D *adjustTo);	///< Return true if the circle at the end of the line between the given points intersects a tall building.
@@ -361,6 +367,20 @@ private:
 
 	PathfindCellList m_openList;									///< Cells ready to be explored
 	PathfindCellList m_closedList;								///< Cells already explored
+
+	struct MovementMemo
+	{
+		UnsignedInt epoch;		///< valid when equal to m_movementMemoEpoch
+		Int allyFixedCount;
+		Bool ok, enemyFixed, allyMoving, allyGoal;
+	};
+	std::vector<MovementMemo> m_movementMemo;	///< one per ground cell of m_extent
+	UnsignedInt m_movementMemoEpoch;
+	Bool m_movementMemoBound;						///< the inputs of this epoch are known
+	const Object *m_movementMemoObj;
+	Int m_movementMemoRadius;
+	Bool m_movementMemoCenter;
+	static Bool s_movementMemoAllowed;
 
 	Bool m_isMapReady;														///< True if all cells of map have been classified
 	Bool m_isTunneling;														///< True if path started in an obstacle

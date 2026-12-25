@@ -147,7 +147,8 @@ void Pathfinder::forceCleanCells()
 
 //----------------------- Pathfinder ---------------------------------------
 
-Pathfinder::Pathfinder() :m_map(nullptr)
+Pathfinder::Pathfinder() :m_map(nullptr), m_movementMemoEpoch(0), m_movementMemoBound(false), m_movementMemoObj(nullptr),
+	m_movementMemoRadius(0), m_movementMemoCenter(false)
 {
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
@@ -1377,6 +1378,62 @@ Bool Pathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
 	return true;
 }
 
+Bool Pathfinder::s_movementMemoAllowed = TRUE;
+
+void Pathfinder::startMovementMemo()
+{
+	if (!s_movementMemoAllowed)
+		return;
+	const size_t cells = (size_t)(m_extent.hi.x - m_extent.lo.x + 1) * (size_t)(m_extent.hi.y - m_extent.lo.y + 1);
+	if (m_movementMemo.size() != cells || m_movementMemoEpoch == 0xFFFFFFFFu)
+	{
+		MovementMemo empty = {};
+		m_movementMemo.assign(cells, empty);
+		m_movementMemoEpoch = 0;
+	}
+	++m_movementMemoEpoch;
+	m_movementMemoBound = false;
+}
+
+Bool Pathfinder::checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info)
+{
+	if (!s_movementMemoAllowed || obj == nullptr || info.layer != LAYER_GROUND || info.considerTransient || m_movementMemoEpoch == 0)
+		return checkForMovement(obj, info);
+	if (!m_movementMemoBound)
+	{
+		m_movementMemoBound = true;
+		m_movementMemoObj = obj;
+		m_movementMemoRadius = info.radius;
+		m_movementMemoCenter = info.centerInCell;
+	}
+	else if (obj != m_movementMemoObj || info.radius != m_movementMemoRadius || info.centerInCell != m_movementMemoCenter)
+	{
+		return checkForMovement(obj, info);	// other inputs than the ones kept in this search
+	}
+	const Int x = info.cell.x - m_extent.lo.x;
+	const Int y = info.cell.y - m_extent.lo.y;
+	const Int width = m_extent.hi.x - m_extent.lo.x + 1;
+	if (x < 0 || y < 0 || x >= width || y > m_extent.hi.y - m_extent.lo.y)
+		return checkForMovement(obj, info);
+	MovementMemo &m = m_movementMemo[(size_t)y * (size_t)width + (size_t)x];
+	if (m.epoch == m_movementMemoEpoch)
+	{
+		info.allyFixedCount = m.allyFixedCount;
+		info.enemyFixed = m.enemyFixed;
+		info.allyMoving = m.allyMoving;
+		info.allyGoal = m.allyGoal;
+		return m.ok;
+	}
+	const Bool ok = checkForMovement(obj, info);
+	m.epoch = m_movementMemoEpoch;
+	m.ok = ok;
+	m.allyFixedCount = info.allyFixedCount;
+	m.enemyFixed = info.enemyFixed;
+	m.allyMoving = info.allyMoving;
+	m.allyGoal = info.allyGoal;
+	return ok;
+}
+
 /**
  * Adjusts a coordinate to the center of it's cell.
  */
@@ -2317,7 +2374,7 @@ struct ExamineCellsStruct
 			info.radius = d->radius;
 			info.considerTransient = false;
 			info.acceptableSurfaces = d->theLoco->getValidSurfaces();
-			if (!d->thePathfinder->checkForMovement(d->obj, info)) {
+			if (!d->thePathfinder->checkForMovementInSearch(d->obj, info)) {
 				return 1; //abort.
 			}
 
@@ -2508,7 +2565,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			if (dy<0) dy = -dy;
 			if (dx>1+radius) info.considerTransient = false;
 			if (dy>1+radius) info.considerTransient = false;
-			if (!checkForMovement(obj, info) || info.enemyFixed) {
+			if (!checkForMovementInSearch(obj, info) || info.enemyFixed) {
 				if (!m_isTunneling) {
 					continue;
 				}
@@ -2808,6 +2865,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	// Continue search until "open" list is empty, or
 	// until goal is found.
 	//
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -5011,6 +5069,7 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	// until goal is found.
 	//
 	Bool foundGoal = false;
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		Real dx;
@@ -6589,6 +6648,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 	boxHalfWidth += otherRadius*PATHFIND_CELL_SIZE_F;
 	if (otherCenter) boxHalfWidth+=PATHFIND_CELL_SIZE_F/2;
 
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -6830,6 +6890,7 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 		return nullptr;
 	}
 
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -7060,6 +7121,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 		checkLOS = true;
 	}
 
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
@@ -7337,6 +7399,7 @@ Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotor
 
 	Real farthestDistanceSqr = 0;
 
+	startMovementMemo();	// TheSuperHackers @performance a new search: no kept movement checks
 	while( !m_openList.empty() )
 	{
 		// take head cell off of open list - it has lowest estimated total path cost
