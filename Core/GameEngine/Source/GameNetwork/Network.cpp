@@ -1455,8 +1455,15 @@ void Network::processFrameSynchronizedNetCommand(NetCommandRef *msg) {
 void Network::processRunAheadCommand(NetRunAheadCommandMsg *msg) {
 	m_runAhead = msg->getRunAhead();
 	m_frameRate = msg->getFrameRate();
+#if RETAIL_COMPATIBLE_NETWORKING
 	time_t frameGrouping = (1000 * m_runAhead) / m_frameRate; // number of miliseconds between packet sends
 	frameGrouping = frameGrouping / 2; // since we only want the latency for one way to be a factor.
+#else
+	// TheSuperHackers @tweak One packet per logic frame. The spacing was half of the run-ahead, and that wait is part of the
+	// latency that sets the run-ahead, so a higher run-ahead made the packets rarer and the measured latency higher still. A few
+	// ms below the frame time, so that a send is not pushed to the next update by the timing of the frames.
+	time_t frameGrouping = (1000 / std::max<Int>(m_frameRate, 1)) - 6;
+#endif
 //	DEBUG_LOG(("Network::processRunAheadCommand - trying to set frame grouping to %d.  run ahead = %d, m_frameRate = %d", frameGrouping, m_runAhead, m_frameRate));
 	if (frameGrouping < 1) {
 		frameGrouping = 1; // Having a value less than 1 doesn't make sense.

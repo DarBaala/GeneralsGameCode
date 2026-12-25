@@ -66,4 +66,15 @@ protected:
 	// Keeps track of the cushion for the incoming commands.
 	UnsignedInt m_cushionIndex;															///< The next index to use for the cushion list.
 	Int m_minimumCushion;																			///< The average cushion for the history.
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	// TheSuperHackers @tweak The run-ahead follows the spread of the latency of the last seconds, not a long average, and the pace
+	// follows the frame rate of the last seconds without single slow seconds.
+	enum { LATENCY_WINDOW = 90, FPS_WINDOW = 5 };
+	Real m_latencyWindow[LATENCY_WINDOW];	///< seconds, indexed by frame
+	Real m_fpsWindow[FPS_WINDOW];
+	Int m_fpsWindowIndex;
+	Real m_runAheadLatency;					///< mean + 2 deviations of the window, at most its highest value
+	Real m_medianFps;
+#endif
 };

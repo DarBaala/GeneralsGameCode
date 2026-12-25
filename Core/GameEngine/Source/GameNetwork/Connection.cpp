@@ -31,6 +31,17 @@
 
 enum { MaxQuitFlushTime = 30000 }; // wait this many milliseconds at most to retry things before quitting
 
+// TheSuperHackers @feature Repeats of unacknowledged commands. A lost packet stopped everybody until the retry time had passed
+// (0.5 to 2 s), while the run-ahead covers only 0.2 to 0.3 s. Now each command also rides along in the next packets that are sent
+// anyway, up to REPEAT_LEVEL_MAX times, so one lost packet is covered by the next one a frame later. Repeats never make a packet
+// of their own and take at most REPEAT_BYTES_MAX of a packet. When the line fills up (the round trip time grows above the
+// time without queues, or copies have to be sent again after the retry time), fewer repeats are sent, down to none.
+static const Int REPEAT_LEVEL_MAX = 2;
+static const Int REPEAT_BYTES_MAX = 600;
+static const time_t LEVEL_WINDOW_TIME = 2000;			// the repeat level is checked this often
+static const time_t MIN_RTT_WINDOW_TIME = 10000;		// the time without queues is the lowest round trip of about this long
+static const time_t RETRY_TIME_MIN = 80;
+
 /**
  * The constructor.
  */
@@ -50,6 +61,17 @@ Connection::Connection() {
 	{
 		m_latencies[i] = 0.0f;
 	}
+	m_numRetries = 0;
+	m_retryMetricsTime = 0;
+	m_srtt = -1.0f;
+	m_rttVar = 0.0f;
+	m_minRtt = -1.0f;
+	m_minRttTime = 0;
+	m_repeatLevel = REPEAT_LEVEL_MAX;
+	m_levelTime = 0;
+	m_levelFirstSends = 0;
+	m_levelRetries = 0;
+	memset(&m_stats, 0, sizeof(m_stats));
 }
 
 /**
@@ -89,6 +111,16 @@ void Connection::init() {
 	m_averageLatency = 0;
 	m_isQuitting = FALSE;
 	m_quitTime = 0;
+
+	m_srtt = -1.0f;
+	m_rttVar = 0.0f;
+	m_minRtt = -1.0f;
+	m_minRttTime = 0;
+	m_repeatLevel = REPEAT_LEVEL_MAX;
+	m_levelTime = 0;
+	m_levelFirstSends = 0;
+	m_levelRetries = 0;
+	memset(&m_stats, 0, sizeof(m_stats));
 }
 
 /**
@@ -242,7 +274,6 @@ UnsignedInt Connection::doSend() {
 	}
 
 	if (!m_bulkTransfer && (curtime - m_lastTimeSent) < m_frameGrouping) {
-//		DEBUG_LOG(("not sending packet, time = %d, m_lastFrameSent = %d, m_frameGrouping = %d", curtime, m_lastTimeSent, m_frameGrouping));
 		return 0;
 	}
 
@@ -258,6 +289,18 @@ UnsignedInt Connection::doSend() {
 		}
 	}
 
+	// Repeats only ride along in a packet that goes out anyway: there must be a new command or one whose retry time has passed.
+	updateRepeatLevel(curtime);
+	Bool hasDue = FALSE;
+	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); (ref != nullptr) && (hasDue == FALSE); ref = ref->getNext()) {
+		const time_t t = ref->getTimeLastSent();
+		hasDue = (t == -1) || ((curtime - t) > retryTime);
+	}
+	if (hasDue == FALSE) {
+		return 0;
+	}
+	const Bool mayRepeat = (m_bulkTransfer == FALSE) && (m_repeatLevel > 0);
+
 	// iterate through all the messages and put them into a packet(s).
 	NetCommandRef *msg = m_netCommandList->getFirstMessage();
 
@@ -268,6 +311,8 @@ UnsignedInt Connection::doSend() {
 		packet.setAddress(m_user->GetIPAddr(), m_user->GetPort());
 
 		Bool notDone = TRUE;
+		Bool repeatRoom = mayRepeat;
+		Int repeatBytes = 0;
 
 		// add the command messages until either we run out of messages or the packet is full.
 		while ((msg != nullptr) && notDone) {
@@ -281,23 +326,45 @@ UnsignedInt Connection::doSend() {
 				continue;
 			}
 
-			if (((curtime - timeLastSent) > retryTime) || (timeLastSent == -1)) {
+			const Bool isDue = (timeLastSent == -1) || ((curtime - timeLastSent) > retryTime);
+			// a command sent in an earlier packet that is not acknowledged yet
+			const Bool isRepeat = (isDue == FALSE) && repeatRoom && (msg->getSendCount() <= m_repeatLevel) && ((curtime - timeLastSent) >= m_frameGrouping);
+
+			if (isDue || isRepeat) {
+				const Int lengthBefore = packet.getLength();
 				notDone = packet.addCommand(msg);
 				if (notDone) {
 					if (isNewChunk) {
 						++chunksInFlight;
 					}
+					if (isRepeat) {
+						++m_stats.repeats;
+						repeatBytes += packet.getLength() - lengthBefore;
+						if (repeatBytes >= REPEAT_BYTES_MAX) {
+							repeatRoom = FALSE;
+						}
+					} else if (timeLastSent == -1) {
+						++m_stats.firstSends;
+						++m_levelFirstSends;
+					} else {
+						++m_stats.retries;
+						++m_levelRetries;
+					}
 					// the msg command was added to the packet.
 					if (CommandRequiresAck(msg->getCommand())) {
-						if (timeLastSent != -1) {
+						if ((timeLastSent != -1) && (isRepeat == FALSE)) {
 							++m_numRetries;
 						}
 						doRetryMetrics();
-						msg->setTimeLastSent(curtime);
+						msg->countSend(curtime);
 					} else {
 						m_netCommandList->removeMessage(msg);
 						deleteInstance(msg);
 					}
+				} else if (isRepeat) {
+					// a repeat that does not fit is left out, and no more repeats go into this packet
+					repeatRoom = FALSE;
+					notDone = TRUE;
 				} else if (packet.getNumCommands() > 0) {
 					// TheSuperHackers @bugfix The packet is full. This command starts the next one, it was left out until the next send before.
 					break;
@@ -318,6 +385,10 @@ UnsignedInt Connection::doSend() {
 			// for transmission.
 			couldQueue = m_transport->queueSend(packet.getAddr(), packet.getPort(), packet.getData(), packet.getLength());
 			m_lastTimeSent = curtime;
+			if (couldQueue) {
+				++m_stats.packets;
+				m_stats.bytes += packet.getLength();
+			}
 		}
 	}
 
@@ -371,9 +442,14 @@ NetCommandRef * Connection::processAck(UnsignedShort commandID, UnsignedByte ori
 
 	Int index = temp->getCommand()->getID() % CONNECTION_LATENCY_HISTORY_LENGTH;
 	m_averageLatency -= ((Real)(m_latencies[index])) / CONNECTION_LATENCY_HISTORY_LENGTH;
-	Real lat = timeGetTime() - temp->getTimeLastSent();
+	// from the first copy: the first acknowledgement that arrives is nearly always the one of the first copy, later ones find nothing
+	const time_t firstSent = (temp->getTimeFirstSent() != -1) ? temp->getTimeFirstSent() : temp->getTimeLastSent();
+	Real lat = timeGetTime() - firstSent;
 	m_averageLatency += lat / CONNECTION_LATENCY_HISTORY_LENGTH;
 	m_latencies[index] = lat;
+	if ((m_bulkTransfer == FALSE) && (firstSent != -1)) {
+		updateRoundTrip(lat);
+	}
 
 #if defined(RTS_DEBUG)
 	if (doDebug == TRUE) {
@@ -390,8 +466,63 @@ time_t Connection::getRetryTime() const {
 	if (m_bulkTransfer) {
 		return 700;
 	}
-	const time_t retryTime = (time_t)(m_averageLatency * 4.0f) + m_frameGrouping * 2;
-	return std::max<time_t>(500, std::min<time_t>(retryTime, m_retryTime));
+	if (m_srtt < 0.0f) {
+		const time_t retryTime = (time_t)(m_averageLatency * 4.0f) + m_frameGrouping * 2;
+		return std::max<time_t>(500, std::min<time_t>(retryTime, m_retryTime));
+	}
+	// TheSuperHackers @tweak From the round trip time and its spread, as TCP does, instead of four times a long average that the
+	// loading phase spoiled. The other side acknowledges with its next packet, so up to one more packet spacing is added.
+	const time_t retryTime = (time_t)(m_srtt + std::max(4.0f * m_rttVar, 2.0f * (Real)m_frameGrouping)) + m_frameGrouping;
+	return std::max<time_t>(std::max<time_t>(RETRY_TIME_MIN, 2 * m_frameGrouping), std::min<time_t>(retryTime, m_retryTime));
+}
+
+void Connection::updateRoundTrip(Real sample) {
+	const time_t now = timeGetTime();
+	if (m_srtt < 0.0f) {
+		m_srtt = sample;
+		m_rttVar = sample / 2.0f;
+	} else {
+		const Real err = sample - m_srtt;
+		m_srtt += err / 8.0f;
+		m_rttVar += (fabsf(err) - m_rttVar) / 4.0f;
+	}
+	if ((m_minRtt < 0.0f) || (sample <= m_minRtt)) {
+		m_minRtt = sample;
+		m_minRttTime = now;
+	} else if ((now - m_minRttTime) > MIN_RTT_WINDOW_TIME) {
+		// start a new window from the present level; the next lower samples bring it down again
+		m_minRtt = std::min(m_srtt, sample);
+		m_minRttTime = now;
+	}
+}
+
+void Connection::updateRepeatLevel(time_t now) {
+	if (m_levelTime == 0) {
+		m_levelTime = now;
+		return;
+	}
+	if ((now - m_levelTime) < LEVEL_WINDOW_TIME) {
+		return;
+	}
+	const Real retryShare = (m_levelFirstSends > 0) ? (Real)m_levelRetries / (Real)m_levelFirstSends : 0.0f;
+	const Real queueTime = ((m_srtt >= 0.0f) && (m_minRtt >= 0.0f)) ? m_srtt - m_minRtt : 0.0f;
+	const Real base = std::max(m_minRtt, 50.0f);
+	Int target = REPEAT_LEVEL_MAX;
+	if ((queueTime > std::max(100.0f, base)) || (retryShare > 0.03f)) {
+		target = 1;
+	}
+	if ((queueTime > std::max(250.0f, 2.0f * base)) || (retryShare > 0.10f)) {
+		target = 0;
+	}
+	// fewer repeats at once, more again only one step per window
+	if (target < m_repeatLevel) {
+		m_repeatLevel = target;
+	} else if (target > m_repeatLevel) {
+		++m_repeatLevel;
+	}
+	m_levelTime = now;
+	m_levelFirstSends = 0;
+	m_levelRetries = 0;
 }
 
 void Connection::setFrameGrouping(time_t frameGrouping) {

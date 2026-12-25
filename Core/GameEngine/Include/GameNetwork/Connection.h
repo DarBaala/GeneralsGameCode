@@ -102,4 +102,33 @@ protected:
 	time_t m_lastTimeSent;				///< The time of the last packet send.
 	Int m_numRetries;							///< The number of retries for the last second.
 	time_t m_retryMetricsTime;		///< The start time of the current retry metrics thing.
+
+public:
+	// TheSuperHackers @feature Round trip time of this connection, from the acknowledgements, apart from the run-ahead.
+	Real getRoundTripTime() const { return m_srtt; }
+	Real getRoundTripVariance() const { return m_rttVar; }
+	Int getRepeatLevel() const { return m_repeatLevel; }
+	struct Stats
+	{
+		UnsignedInt firstSends;		///< commands sent for the first time
+		UnsignedInt repeats;		///< copies sent in later packets before an acknowledgement could be there
+		UnsignedInt retries;		///< copies sent again after the retry time
+		UnsignedInt packets;
+		UnsignedInt bytes;
+	};
+	const Stats &getStats() const { return m_stats; }
+
+protected:
+	void updateRoundTrip(Real sample);
+	void updateRepeatLevel(time_t now);
+
+	Real m_srtt;					///< smoothed round trip time in ms, -1 while there is no sample yet
+	Real m_rttVar;					///< mean deviation of the round trip time in ms
+	Real m_minRtt;					///< the lowest round trip time of the last seconds: the time without queues
+	time_t m_minRttTime;
+	Int m_repeatLevel;				///< how many packets after the first one repeat an unacknowledged command (0-2)
+	time_t m_levelTime;
+	UnsignedInt m_levelFirstSends;
+	UnsignedInt m_levelRetries;
+	Stats m_stats;
 };

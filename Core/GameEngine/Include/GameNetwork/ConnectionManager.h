@@ -231,5 +231,20 @@ private:
 	UnsignedInt getMatchFrame() const;					///< The logic frame of the match, also while a save is being loaded.
 	UnsignedInt m_resyncFrame;									///< The frame of the match during a resync, else 0.
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
+
+	// TheSuperHackers @feature Repeated commands are relayed once: per sender and original player the last command IDs seen.
+	struct RelaySeen
+	{
+		UnsignedShort id;
+		UnsignedByte relay;
+		UnsignedByte valid;
+	};
+	enum { RELAY_SEEN_SIZE = 256 };
+	RelaySeen m_relaySeen[MAX_SLOTS][MAX_SLOTS][RELAY_SEEN_SIZE];
+	UnsignedInt m_relaysSkipped;
+	Bool isRepeatedRelay(NetCommandRef *cmd);
+	void printNetStats(Bool atEnd);
+	time_t m_lastNetStatsTime;
+	time_t m_runAheadLowSince;		///< since when the computed run-ahead is lower than the present one
 	// -----------------------------------------------------------------------------
 };

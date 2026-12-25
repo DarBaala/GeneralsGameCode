@@ -44,6 +44,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/MessageBox.h"
 #include "GameNetwork/ConnectionManager.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NAT.h"
 #include "GameNetwork/NetCommandWrapperList.h"
@@ -284,6 +285,10 @@ ConnectionManager::ConnectionManager()
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 	}
+	memset(m_relaySeen, 0, sizeof(m_relaySeen));
+	m_relaysSkipped = 0;
+	m_lastNetStatsTime = 0;
+	m_runAheadLowSince = 0;
 }
 
 /**
@@ -291,6 +296,10 @@ ConnectionManager::ConnectionManager()
  */
 void ConnectionManager::init()
 {
+	memset(m_relaySeen, 0, sizeof(m_relaySeen));
+	m_relaysSkipped = 0;
+	m_lastNetStatsTime = 0;
+	m_runAheadLowSince = 0;
 //	if (m_transport == nullptr) {
 //		m_transport = new Transport;
 //	}
@@ -510,6 +519,9 @@ void ConnectionManager::doRelay() {
 					ackCommand(cmd, m_localSlot);
 				}
 				if (!processNetCommand(cmd)) {
+#if !RETAIL_COMPATIBLE_NETWORKING
+					if (!isRepeatedRelay(cmd))
+#endif
 					sendRemoteCommand(cmd);
 				}
 			}
@@ -1291,6 +1303,30 @@ void ConnectionManager::ackCommand(NetCommandRef *ref, UnsignedInt localSlot) {
  * This is where we relay a command from one client to others (including ourselves).
  * This should only be done by the current packet router.
  */
+// A copy of a command that came from the same sender with the same relay before was relayed then already: the connections to the
+// others send it until it is acknowledged. Relaying it again would only multiply the repeats. A command that comes from another
+// sender or for other players (after a new packet router) is relayed as before.
+Bool ConnectionManager::isRepeatedRelay(NetCommandRef *cmd) {
+	const NetCommandMsg *msg = cmd->getCommand();
+	if ((msg == nullptr) || (CommandRequiresAck(msg) == FALSE)) {
+		return FALSE;
+	}
+	const Int sender = m_currentSenderSlot;
+	const UnsignedInt player = msg->getPlayerID();
+	if ((sender < 0) || (sender >= MAX_SLOTS) || (player >= MAX_SLOTS)) {
+		return FALSE;
+	}
+	RelaySeen &seen = m_relaySeen[sender][player][msg->getID() % RELAY_SEEN_SIZE];
+	if ((seen.valid != 0) && (seen.id == msg->getID()) && (seen.relay == cmd->getRelay())) {
+		++m_relaysSkipped;
+		return TRUE;
+	}
+	seen.id = msg->getID();
+	seen.relay = cmd->getRelay();
+	seen.valid = 1;
+	return FALSE;
+}
+
 void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
 	UnsignedByte actualRelay = 0;
 	if (msg->getCommand() == nullptr) {
@@ -1420,7 +1456,39 @@ void ConnectionManager::update(Bool isInGame) {
 	}
 
 	m_transport->doSend();
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+	if ((FrameShots::getLanTestSlot() >= 0) && isInGame) {
+		const time_t now = timeGetTime();
+		if (m_lastNetStatsTime == 0) {
+			m_lastNetStatsTime = now;
+		} else if ((now - m_lastNetStatsTime) >= 10000) {
+			printNetStats(FALSE);
+			m_lastNetStatsTime = now;
+		}
+	}
+#endif
 }
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+// Test output (-lanTest): per connection the round trip time, the repeat level and what was sent, totals since the start.
+void ConnectionManager::printNetStats(Bool atEnd) {
+	printf("net %s frame %u: run-ahead %u, frame rate %u, relays skipped %u", atEnd ? "at the end" : "so far", TheGameLogic->getFrame(),
+		TheNetwork != nullptr ? TheNetwork->getRunAhead() : 0, TheNetwork != nullptr ? TheNetwork->getFrameRate() : 0, m_relaysSkipped);
+	for (Int i = 0; i < MAX_SLOTS; ++i) {
+		if (m_connections[i] == nullptr) {
+			continue;
+		}
+		const Connection::Stats &st = m_connections[i]->getStats();
+		printf("; to %d: rtt %.0f+-%.0f ms, level %d, first %u, repeats %u, retries %u, packets %u, bytes %u", i, m_connections[i]->getRoundTripTime(),
+			m_connections[i]->getRoundTripVariance(), m_connections[i]->getRepeatLevel(), st.firstSends, st.repeats, st.retries, st.packets, st.bytes);
+	}
+	printf("\n");
+	fflush(stdout);
+}
+#endif
+
+static const time_t RUNAHEAD_DOWN_HOLD_TIME = 2000;
 
 void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didSelfSlug, Int nextExecutionFrame) {
 	static time_t lasttimesent = 0;
@@ -1465,6 +1533,24 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			// TheSuperHackers @info if the runahead goes below 3 logic frames it can start to introduce stutter
 			// We also limit the upper range of the runahead to prevent it getting out of hand
 			newRunAhead = clamp<Int>(MIN_RUNAHEAD, newRunAhead, MAX_FRAMES_AHEAD / 2);
+
+#if !RETAIL_COMPATIBLE_NETWORKING
+			// TheSuperHackers @tweak Up at once, down only after the lower value held for a while, one frame at a time. A short
+			// calm moment then does not take away the cushion that the next spike needs.
+			if (newRunAhead < oldRunAhead) {
+				if (m_runAheadLowSince == 0) {
+					m_runAheadLowSince = curTime;
+				}
+				if ((curTime - m_runAheadLowSince) >= RUNAHEAD_DOWN_HOLD_TIME) {
+					newRunAhead = oldRunAhead - 1;
+					m_runAheadLowSince = curTime;
+				} else {
+					newRunAhead = oldRunAhead;
+				}
+			} else {
+				m_runAheadLowSince = 0;
+			}
+#endif
 
 			NetRunAheadCommandMsg *msg = newInstance(NetRunAheadCommandMsg);
 			msg->setPlayerID(m_localSlot);
@@ -1845,9 +1931,11 @@ void ConnectionManager::setFrameGrouping(time_t frameGrouping) {
 	// may become the latency bottleneck for sending packets from one player to the next.
 	// This is probably ok since the packet router should have the fastest connection of all
 	// the players in the game.
+#if RETAIL_COMPATIBLE_NETWORKING
 	if (m_localSlot == m_packetRouterSlot) {
 		frameGrouping = frameGrouping / 2;
 	}
+#endif
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		if (m_connections[i] != nullptr) {
 			m_connections[i]->setFrameGrouping(frameGrouping);

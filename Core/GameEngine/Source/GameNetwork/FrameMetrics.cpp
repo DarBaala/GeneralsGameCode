@@ -26,6 +26,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <algorithm>
 #include <numeric>
 
 #include "GameNetwork/FrameMetrics.h"
@@ -49,10 +50,10 @@ FrameMetrics::FrameMetrics()
 }
 
 FrameMetrics::~FrameMetrics() {
-	delete m_fpsList;
+	delete[] m_fpsList;
 	m_fpsList = nullptr;
 
-	delete m_latencyList;
+	delete[] m_latencyList;
 	m_latencyList = nullptr;
 
 	delete[] m_pendingLatencies;
@@ -73,6 +74,17 @@ void FrameMetrics::init() {
 		m_latencyList[i] = (Real)0.2;
 	}
 	m_cushionIndex = 0;
+#if !RETAIL_COMPATIBLE_NETWORKING
+	for (i = 0; i < LATENCY_WINDOW; ++i) {
+		m_latencyWindow[i] = (Real)0.2;
+	}
+	for (i = 0; i < FPS_WINDOW; ++i) {
+		m_fpsWindow[i] = 30.0f;
+	}
+	m_fpsWindowIndex = 0;
+	m_runAheadLatency = (Real)0.2;
+	m_medianFps = 30.0f;
+#endif
 }
 
 void FrameMetrics::reset() {
@@ -94,6 +106,15 @@ void FrameMetrics::doPerFrameMetrics(UnsignedInt frame) {
 		++m_fpsListIndex;
 		m_fpsListIndex %= TheGlobalData->m_networkFPSHistoryLength;
 		m_lastFpsTimeThing = curTime;
+#if !RETAIL_COMPATIBLE_NETWORKING
+		// the median of the last seconds: one slow second (a hitch) does not slow the match, a slow computer does within seconds
+		m_fpsWindow[m_fpsWindowIndex] = TheDisplay->getAverageFPS();
+		m_fpsWindowIndex = (m_fpsWindowIndex + 1) % FPS_WINDOW;
+		Real sorted[FPS_WINDOW];
+		memcpy(sorted, m_fpsWindow, sizeof(sorted));
+		std::sort(sorted, sorted + FPS_WINDOW);
+		m_medianFps = sorted[FPS_WINDOW / 2];
+#endif
 	}
 
 	Int pendingLatenciesIndex = frame % MAX_FRAMES_AHEAD;
@@ -118,6 +139,21 @@ void FrameMetrics::processLatencyResponse(UnsignedInt frame) {
 	m_latencyList[latencyListIndex] = (Real)timeDiff / (Real)1000; // convert to seconds from milliseconds.
 	const Real latencySum = std::accumulate(m_latencyList, m_latencyList + TheGlobalData->m_networkLatencyHistoryLength, 0.0f);
 	m_averageLatency = latencySum / (Real)TheGlobalData->m_networkLatencyHistoryLength;
+#if !RETAIL_COMPATIBLE_NETWORKING
+	m_latencyWindow[frame % LATENCY_WINDOW] = (Real)timeDiff / (Real)1000;
+	Real sum = 0.0f;
+	Real highest = 0.0f;
+	for (Int i = 0; i < LATENCY_WINDOW; ++i) {
+		sum += m_latencyWindow[i];
+		highest = std::max(highest, m_latencyWindow[i]);
+	}
+	const Real mean = sum / (Real)LATENCY_WINDOW;
+	Real var = 0.0f;
+	for (Int i = 0; i < LATENCY_WINDOW; ++i) {
+		var += (m_latencyWindow[i] - mean) * (m_latencyWindow[i] - mean);
+	}
+	m_runAheadLatency = std::min(highest, mean + 2.0f * sqrtf(var / (Real)LATENCY_WINDOW));
+#endif
 
 	if (frame % 16 == 0) {
 //		DEBUG_LOG(("ConnectionManager::processFrameInfoAck - average latency = %f", m_averageLatency));
@@ -136,11 +172,19 @@ void FrameMetrics::addCushion(Int cushion) {
 }
 
 Int FrameMetrics::getAverageFPS() {
+#if !RETAIL_COMPATIBLE_NETWORKING
+	return (Int)m_medianFps;
+#else
 	return (Int)m_averageFps;
+#endif
 }
 
 Real FrameMetrics::getAverageLatency() {
+#if !RETAIL_COMPATIBLE_NETWORKING
+	return m_runAheadLatency;
+#else
 	return m_averageLatency;
+#endif
 }
 
 Int FrameMetrics::getMinimumCushion() {
