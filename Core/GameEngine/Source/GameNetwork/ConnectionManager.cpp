@@ -1489,8 +1489,8 @@ void ConnectionManager::printNetStats(Bool atEnd) {
 			continue;
 		}
 		const Connection::Stats &st = m_connections[i]->getStats();
-		printf("; to %d: rtt %.0f+-%.0f ms, level %d, first %u, repeats %u, retries %u, packets %u, bytes %u", i, m_connections[i]->getRoundTripTime(),
-			m_connections[i]->getRoundTripVariance(), m_connections[i]->getRepeatLevel(), st.firstSends, st.repeats, st.retries, st.packets, st.bytes);
+		printf("; to %d: rtt %.0f+-%.0f ms, level %d/%d, first %u, repeats %u, retries %u, packets %u, bytes %u", i, m_connections[i]->getRoundTripTime(),
+			m_connections[i]->getRoundTripVariance(), m_connections[i]->getRepeatLevel(), m_connections[i]->getSpacingLevel(), st.firstSends, st.repeats, st.retries, st.packets, st.bytes);
 	}
 	printf("\n");
 	fflush(stdout);

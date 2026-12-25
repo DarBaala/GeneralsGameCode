@@ -85,6 +85,7 @@ public:
 protected:
 	void doRetryMetrics();
 	time_t getRetryTime() const;
+	time_t getRetryTime(time_t retryTime, const NetCommandRef *ref) const;	///< with the wait growing per retry of this command
 
 	Bool m_isQuitting;
 	UnsignedInt m_quitTime;
@@ -108,6 +109,7 @@ public:
 	Real getRoundTripTime() const { return m_srtt; }
 	Real getRoundTripVariance() const { return m_rttVar; }
 	Int getRepeatLevel() const { return m_repeatLevel; }
+	Int getSpacingLevel() const { return m_spacingLevel; }
 	struct Stats
 	{
 		UnsignedInt firstSends;		///< commands sent for the first time
@@ -127,6 +129,7 @@ protected:
 	Real m_minRtt;					///< the lowest round trip time of the last seconds: the time without queues
 	time_t m_minRttTime;
 	Int m_repeatLevel;				///< how many packets after the first one repeat an unacknowledged command (0-2)
+	Int m_spacingLevel;				///< a full line: packets go out every 2^level packet spacings (0-2)
 	time_t m_levelTime;
 	UnsignedInt m_levelFirstSends;
 	UnsignedInt m_levelRetries;
