@@ -1,4 +1,4 @@
-"""roomui.py <out dir> [screens|way|mesh] [fake|real]
+"""roomui.py <out dir> [screens|way|mesh|hd] [fake|real] [WxH]
 Pictures and clicks of the rooms UI. Clicks and pictures go through the game's own click.req and shot.req (test builds, -lanTest).
   screens: one copy in one small VISIBLE window (800x600, -win): network menu -> rooms screen -> wrong code (message) -> OK ->
            create room -> game options with the code.
@@ -7,6 +7,8 @@ Pictures and clicks of the rooms UI. Clicks and pictures go through the game's o
            in the setup screen, then A is killed and no process started by A may stay behind.
   mesh:    (fake only) A hosts, two members without a game take numbers 2 and 3, B (number 4) joins the game; the hub says
            "mesh wait 1-2 2-3 2-4 1-4": PLAY must wait (the fourth pair); then "mesh wait 1-2 2-3 2-4": PLAY may go on.
+  hd:      both copies on hidden desktops: network menu, rooms screen, setup screen with the code, and the guest's message
+           after the host left (pictures hd_1..4), for checks in larger resolutions.
   fake: the fake helper and hub of fakeroom.py (default); real: C:\\zh64\\exe\\rooms\\NMTEGRooms.exe with real P2P, one identity
         file per copy (deleted afterwards).
 Exe from LOSTEXE (a test build). Waits until the user is away (mousewatch), takes the test lock, ends the visible copy after at
@@ -16,11 +18,15 @@ TOOLS = r'C:\zh64\tools'
 sys.path.insert(0, TOOLS)
 GAME = r'C:\zh64\game'; RUNS = r'C:\zh64\runs\lost'; PICS = r'C:\zh64\pics'; RUNNER = TOOLS + r'\smoothrun.exe'
 HELPER = r'C:\zh64\exe\rooms\NMTEGRooms.exe'; CONFIG = r'C:\zh64\secrets\epic.txt'
-W, H = 800, 600
+W, H = 800, 600   # changed by the optional 4th argument, e.g. 1920x1080
 LIMIT = 115
 WRONG = 'ZZ99ZZ'
-# 800x600 positions: rooms screen and game options screen
-CREATE, JOIN, PLAY, BACK_OPTIONS = (561, 218), (561, 266), (164, 534), (627, 534)
+# 800x600 positions: main menu, rooms screen and game options screen (scaled to the resolution by at())
+MULTIPLAYER, CREATE, JOIN, PLAY, BACK_OPTIONS = (644, 174), (561, 218), (561, 266), (164, 534), (627, 534)
+
+
+def at(xy):
+    return (xy[0] * W // 800, xy[1] * H // 600)
 u = ctypes.windll.user32
 u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 
@@ -125,10 +131,11 @@ class Copy:
         self.say('picture %s ok=%d' % (name, ok))
         return ok
 
-    def click(self, xy, what, wait=1.5):
+    def click(self, xy, what, wait=1.5, scaled=True):
         self.wake()
-        req = self.d + r'\click.req'; open(req + '.new', 'w').write('%d %d' % xy); os.replace(req + '.new', req)
-        self.say('click %s at %d,%d' % (what, xy[0], xy[1]))
+        x, y = at(xy) if scaled else xy
+        req = self.d + r'\click.req'; open(req + '.new', 'w').write('%d %d' % (x, y)); os.replace(req + '.new', req)
+        self.say('click %s at %d,%d' % (what, x, y))
         time.sleep(wait)
 
     def open_rooms(self, network_shot=None):
@@ -138,11 +145,11 @@ class Copy:
         end = time.time() + 9  # the main menu slides in first
         while time.time() < end:
             self.wake(); time.sleep(0.3)
-        self.click((644, 174), 'multiplayer', 3)
+        self.click(MULTIPLAYER, 'multiplayer', 3)
         if network_shot:
             self.shot(network_shot)
         x, y, bw, bh = map(int, m.groups())
-        self.click((x + bw // 2, y + bh // 2), 'rooms', 1)
+        self.click((x + bw // 2, y + bh // 2), 'rooms', 1, scaled=False)
         return self.wait(r'rooms: the helper is ready', 15) is not None
 
     def kill(self):
@@ -178,7 +185,7 @@ def screens(out, mode, t0, port, me_dir, hub):
     a.shot('3_wrong_code')
     if ok:
         ox, oy, ow, oh = map(int, ok.groups())
-        a.click((ox + ow // 2, oy + oh // 2), 'OK of the message', 1.5)
+        a.click((ox + ow // 2, oy + oh // 2), 'OK of the message', 1.5, scaled=False)
     a.click(CREATE, 'create room', 0)
     if not a.wait(r'rooms: the code is shown', 20):
         return copies, 1
@@ -289,6 +296,38 @@ def meshcheck(out, mode, t0, port, me_dir, hub):
     return copies, 0 if refused and after == before else 1
 
 
+def hd(out, mode, t0, port, me_dir, hub):
+    """Both copies on hidden desktops (no window for the user): network menu, rooms screen, setup screen with the code (A),
+    and the message of the guest whose host left (B), in the resolution of the 4th argument."""
+    a = Copy('A', out, t0); b = Copy('B', out, t0)
+    copies = [a, b]
+    a.start(['-lanTest', '0/2/211'] + helper_args(mode, a, port, me_dir, out), hidden=True, seconds=150)
+    if not a.open_rooms('hd_1'):
+        return copies, 2
+    time.sleep(1)
+    a.shot('hd_2')
+    a.click(CREATE, 'create room', 0)
+    if not a.wait(r'rooms: the code is shown', 20):
+        return copies, 2
+    time.sleep(1.5)
+    a.shot('hd_4')
+    code = open(a.d + r'\roomcode.txt').read().strip()
+    b.start(['-lanTest', '1/2/211', '-roomCodeField', code] + helper_args(mode, b, port, me_dir, out), hidden=True, seconds=120)
+    time.sleep(2)
+    if not b.open_rooms():
+        return copies, 2
+    b.click(JOIN, 'join by code', 0)
+    if not a.wait(r'rooms: player \d joined', 20):
+        return copies, 1
+    time.sleep(5)
+    a.click(BACK_OPTIONS, 'host leaves in the setup screen', 0)
+    if not b.wait(r'rooms: the host left the setup screen', 20):
+        return copies, 1
+    time.sleep(2)
+    b.shot('hd_3')
+    return copies, 0
+
+
 def inner(out, scene, mode):
     sys.stdout = sys.stderr = open(out + r'\inner.txt', 'w', buffering=1)
     u.SetProcessDPIAware()
@@ -304,7 +343,7 @@ def inner(out, scene, mode):
         time.sleep(1)
     copies, result = [], 1
     try:
-        copies, result = {'way': way, 'mesh': meshcheck}.get(scene, screens)(out, mode, t0, port, me_dir, hub)
+        copies, result = {'way': way, 'mesh': meshcheck, 'hd': hd}.get(scene, screens)(out, mode, t0, port, me_dir, hub)
         for c in copies:
             c.log_summary()
     finally:
@@ -333,7 +372,10 @@ def main():
     out = os.path.abspath(sys.argv[1])
     scene = sys.argv[2] if len(sys.argv) > 2 else 'screens'
     mode = sys.argv[3] if len(sys.argv) > 3 else 'fake'
-    if len(sys.argv) > 4 and sys.argv[4] == 'inner':
+    global W, H
+    res = sys.argv[4] if len(sys.argv) > 4 else '800x600'
+    W, H = map(int, res.split('x'))
+    if len(sys.argv) > 5 and sys.argv[5] == 'inner':
         sys.exit(inner(out, scene, mode))
     import safejob, mousewatch
     if os.path.exists(r'C:\zh64\WINDOW_RUN'):
@@ -344,7 +386,7 @@ def main():
     try:
         # the visible copy ends after LIMIT s at the latest (the inner script is ended, then everything of this run)
         mousewatch.wait_idle()
-        p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), out, scene, mode, 'inner'], creationflags=0x08000000)
+        p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), out, scene, mode, res, 'inner'], creationflags=0x08000000)
         mousewatch_run_until(p, LIMIT + 20)
     finally:
         cleanup(out)
