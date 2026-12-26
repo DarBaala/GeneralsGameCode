@@ -36,6 +36,9 @@ Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
 later: in the game, Options, check box "Camera on WASD".
 
+Return to a match: after a crash or a lost connection start the game again,
+the main menu offers to go back. The army waits for the player for 5 minutes.
+
 To play together, everybody needs the same version of this patch.
 
 Based on GeneralsGameCode by TheSuperHackers and contributors, and on
