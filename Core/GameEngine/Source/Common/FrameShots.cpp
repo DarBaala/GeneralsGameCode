@@ -1236,6 +1236,8 @@ void FrameShots::onClientUpdated()
 	if (s_lanTestSlot >= 0)
 		serviceShotRequest();
 #endif
+	if (s_lanTestSlot >= 0)
+		UpdateCommandLineRoomTest();
 	if (!s_enabled)
 		return;
 

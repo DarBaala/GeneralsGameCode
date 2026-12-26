@@ -38,6 +38,7 @@
 #include "Common/WorkingDirectory.h"
 #include "GameNetwork/AdapterChoice.h"
 #include "GameNetwork/NetworkSimulation.h"
+#include "GameNetwork/RoomLink.h"
 #include "Common/MatchLog.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
@@ -1452,6 +1453,43 @@ Int parseTestRejoin(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @feature DarBaala 26/12/2026 -roomHelper <command line>: the helper program of the rooms instead of
+// NMTEGRooms.exe next to the game (tests: the fake helper). -roomConfig <path>: given to the helper as --config.
+Int parseRoomHelper(char *args[], int num)
+{
+	if (num > 1)
+	{
+		RoomLink::setHelperCommand(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRoomConfig(char *args[], int num)
+{
+	if (num > 1)
+	{
+		RoomLink::setHelperConfig(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @test -roomTest: with -lanTest, the copies meet in a room of the helper first (slot 0 creates it, the others
+// join with the code that the helper gives for tests) and the match runs through the helper. The slots follow the numbers.
+Bool TheTestRoom = FALSE;
+AsciiString TheTestRoomCode;
+Int parseTestRoom(char *args[], int num)
+{
+	TheTestRoom = TRUE;
+	if (num > 1 && args[1][0] != '-')
+	{
+		TheTestRoomCode = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // TheSuperHackers @test -lanLobby: with -lanTest, the copy opens the LAN lobby with its test address instead of a match.
 Bool TheTestLanLobby = FALSE;
 Int parseTestLanLobby(char *args[], int num)
@@ -2028,6 +2066,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-reloadFrame", parseReloadFrame },
 	{ "-lanTest", parseLanTest },
 	{ "-lanTestAI", parseLanTestAI },
+	{ "-roomHelper", parseRoomHelper },
+	{ "-roomConfig", parseRoomConfig },
+	{ "-roomTest", parseTestRoom },
 	{ "-openListIndex", parseOpenListIndex },
 	{ "-movementMemo", parseMovementMemo },
 	{ "-desyncFrames", parseDesyncFrames },

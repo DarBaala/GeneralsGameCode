@@ -70,6 +70,7 @@
 #include "GameNetwork/GUIUtil.h"
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/MatchReturn.h"
+#include "GameNetwork/RoomLink.h"
 #include "WWDownload/Registry.h"
 
 
@@ -487,11 +488,117 @@ static const char *const factions[] = { "FactionAmerica", "FactionChina", "Facti
 static const SlotState levels[] = { SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI };
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** -roomTest: the copies meet in a room of the helper before the match. Slot 0 creates the room, the others join it with the
+		code that the helper gives for tests. The slot of a copy then follows its number in the room, player n has 10.77.0.n. */
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	enum RoomTestStep { ROOM_TEST_OFF, ROOM_TEST_WAITING, ROOM_TEST_DONE };
+	RoomTestStep s_roomTestStep = ROOM_TEST_OFF;
+	UnsignedInt s_roomTestStart = 0;
+	UnsignedInt s_roomTestNextRequest = 0;
+	UnsignedInt s_roomTestLastChange = 0;
+	const UnsignedInt ROOM_TEST_TIMEOUT = 90 * 1000;
+}
+
+static void startCommandLineLanTest();
+
+static void roomTestPrint(const char *text)
+{
+	printf("RM %u: %s\n", (UnsignedInt)timeGetTime(), text);
+	fflush(stdout);
+}
+
+static Bool startCommandLineRoomTest()
+{
+	extern Bool TheTestRoom;
+	if (!TheTestRoom || s_roomTestStep == ROOM_TEST_DONE)
+		return FALSE;
+	if (s_roomTestStep == ROOM_TEST_OFF)
+	{
+		s_roomTestStep = ROOM_TEST_WAITING;
+		s_roomTestStart = timeGetTime();
+		s_roomTestNextRequest = 0;
+		if (!RoomLink::start())
+		{
+			AsciiString text;
+			text.format("the helper did not start: %ls", RoomLink::getErrorText().str());
+			roomTestPrint(text.str());
+			FrameShots::failStartup("The room helper did not start.", 9);
+			return TRUE;
+		}
+		roomTestPrint("helper started");
+	}
+	return TRUE;
+}
+
+void UpdateCommandLineRoomTest()
+{
+	if (s_roomTestStep != ROOM_TEST_WAITING)
+		return;
+	extern AsciiString TheTestRoomCode;
+	const UnsignedInt now = timeGetTime();
+	const RoomLink::State state = RoomLink::getState();
+	if (RoomLink::getChangeCount() != s_roomTestLastChange)
+	{
+		s_roomTestLastChange = RoomLink::getChangeCount();
+		AsciiString text;
+		text.format("state %d, number %d, owner %d, error '%ls'", (Int)state, RoomLink::getMyNumber(), RoomLink::getOwnerNumber(),
+			RoomLink::getErrorText().str());
+		roomTestPrint(text.str());
+	}
+	if (state == RoomLink::STATE_FAILED || now - s_roomTestStart > ROOM_TEST_TIMEOUT)
+	{
+		s_roomTestStep = ROOM_TEST_DONE;
+		roomTestPrint("the copies did not meet in the room");
+		FrameShots::failStartup("The room test could not be started.", 9);
+		return;
+	}
+	if (state == RoomLink::STATE_READY && now >= s_roomTestNextRequest)
+	{
+		// the room may not exist yet: try again a second later
+		s_roomTestNextRequest = now + 1000;
+		if (FrameShots::getLanTestSlot() == 0)
+			RoomLink::create();
+		else
+			RoomLink::join(TheTestRoomCode.isEmpty() ? AsciiString("TEST23") : TheTestRoomCode);
+		return;
+	}
+	if (state != RoomLink::STATE_IN_ROOM)
+		return;
+	const Int players = FrameShots::getLanTestPlayers();
+	for (Int n = 1; n <= players; ++n)
+	{
+		const RoomLink::PeerState peer = RoomLink::getPeerState(n);
+		if (n != RoomLink::getMyNumber() && peer != RoomLink::PEER_DIRECT && peer != RoomLink::PEER_RELAY)
+			return;
+	}
+	const Int number = RoomLink::getMyNumber();
+	if (number > players)
+	{
+		s_roomTestStep = ROOM_TEST_DONE;
+		roomTestPrint("more copies in the room than players");
+		FrameShots::failStartup("The room test could not be started.", 9);
+		return;
+	}
+	s_roomTestStep = ROOM_TEST_DONE;
+	FrameShots::setLanTestSlot(number - 1);
+	AsciiString text;
+	text.format("everybody is in the room: number %d, slot %d", number, number - 1);
+	roomTestPrint(text.str());
+	startCommandLineLanTest();
+}
+
 /** A network match between copies of the game on this computer, see FrameShots::setLanTest. Every copy fills in the same slots
 		itself, so the lobby is not needed. */
 //-------------------------------------------------------------------------------------------------
 static void startCommandLineLanTest()
 {
+	// -roomTest: first the room, UpdateCommandLineRoomTest comes back here
+	if (startCommandLineRoomTest())
+		return;
+
 	extern Bool TheTestRejoin;
 	if (TheTestRejoin)
 	{
@@ -505,7 +612,8 @@ static void startCommandLineLanTest()
 		}
 		return;
 	}
-	const UnsignedInt firstIP = 0x7F000001 + (FrameShots::getLanTestNet() << 8);
+	extern Bool TheTestRoom;
+	const UnsignedInt firstIP = TheTestRoom ? RoomLink::addressOf(1) : 0x7F000001 + (FrameShots::getLanTestNet() << 8);
 	const Int players = FrameShots::getLanTestPlayers();
 	const Int localSlot = FrameShots::getLanTestSlot();
 

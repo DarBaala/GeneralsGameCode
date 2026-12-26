@@ -54,6 +54,8 @@ public:
 	/// around. The player in slot <observer> watches.
 	static void setLanTest(const char *slotAndPlayers);
 	static Int getLanTestSlot() { return s_lanTestSlot; } ///< -1 without -lanTest.
+	/// -roomTest: the slot follows the number that the room gave to this copy.
+	static void setLanTestSlot(Int slot) { s_lanTestSlot = slot; }
 	static Int getLanTestPlayers() { return s_lanTestPlayers; }
 	static Int getLanTestNet() { return s_lanTestNet; }
 	static Int getLanTestObserver() { return s_lanTestObserver; } ///< The slot that watches, -1 without one.

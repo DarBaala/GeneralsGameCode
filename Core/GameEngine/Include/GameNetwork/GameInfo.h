@@ -310,4 +310,6 @@ extern SkirmishGameInfo *TheSkirmishGameInfo;
 
 /// TheSuperHackers @feature Starts the -skirmish game: sets up TheSkirmishGameInfo and sends MSG_NEW_GAME (SkirmishGameOptionsMenu.cpp).
 void StartCommandLineSkirmish();
+/// -roomTest: every frame until the copies have met in the room and the match was started.
+void UpdateCommandLineRoomTest();
 extern SkirmishGameInfo *TheChallengeGameInfo;

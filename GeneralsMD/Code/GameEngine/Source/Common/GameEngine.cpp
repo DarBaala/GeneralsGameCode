@@ -108,6 +108,7 @@
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/LANAPI.h"
+#include "GameNetwork/RoomLink.h"
 #include "GameNetwork/GameSpy/GameResultsThread.h"
 
 #include "Common/version.h"
@@ -262,6 +263,9 @@ GameEngine::~GameEngine()
 {
 	// TheSuperHackers @feature The warm file cache thread ends first, so it never reads while the game shuts down.
 	FileCacheWarmer::stop();
+
+	// the helper of the rooms leaves the room and ends
+	RoomLink::stop();
 
 	// -perfLog: the end line (peak memory, replay checksums) while the display still exists
 	FrameProfile::shutdown();
@@ -966,6 +970,9 @@ void GameEngine::update()
 				FrameProfile::Scope profile(FrameProfile::STAGE_MESSAGES);
 				TheMessageStream->propagateMessages();
 			}
+
+			// the lines of the helper of the rooms
+			RoomLink::update();
 
 			if (TheNetwork != nullptr)
 			{
