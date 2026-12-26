@@ -783,12 +783,12 @@ void create()
 void join(const AsciiString &code)
 {
 	s_error.clear();
-	// the code as typed, without spaces (a code copied from a chat often has some); letters and digits only on the line
+	// codes are capital letters and digits; a code copied from a chat often has spaces or small letters
 	AsciiString clean;
 	for (const char *p = code.str(); *p != 0; ++p)
 	{
-		if ((isalnum((unsigned char)*p) || *p == '-' || *p == '_') && clean.getLength() < 32)
-			clean.concat(*p);
+		if (isalnum((unsigned char)*p) && clean.getLength() < 32)
+			clean.concat((char)toupper((unsigned char)*p));
 	}
 	if (clean.isEmpty())
 	{
