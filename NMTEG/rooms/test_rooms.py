@@ -306,6 +306,245 @@ def test_main(out):
             h.stop()
 
 
+def suspend(pid, on):
+    import ctypes
+    k32, nt = ctypes.windll.kernel32, ctypes.windll.ntdll
+    h = k32.OpenProcess(0x0800, False, pid)  # PROCESS_SUSPEND_RESUME
+    (nt.NtSuspendProcess if on else nt.NtResumeProcess)(h)
+    k32.CloseHandle(h)
+
+
+def watch(h, seconds, t0):
+    """Collects all lines of h for some seconds, with the time since t0."""
+    got = []
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            line = h.lines.get(timeout=0.5)
+        except queue.Empty:
+            continue
+        if line is None:
+            break
+        got.append("%6.1f %s" % (time.time() - t0, line))
+    return got
+
+
+def test_owner_lost(out):
+    """What Epic does with a room whose owner is silent for 5.5 minutes (process suspended, as without internet)."""
+    tt = ["--test-transport"]
+    A = Helper("A", tt + ["--identity", "new"], out)
+    hs = [A]
+    try:
+        check("A ready", A.hello())
+        A.send("create")
+        m = A.expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
+        if not check("A create", m):
+            return
+        code = m.group(1); CODES.append(code)
+        time.sleep(3)
+        B = Helper("B", tt + ["--identity", "new"], out); hs.append(B)
+        B.hello()
+        B.send("join " + code)
+        if not check("B join", B.expect(r"room %s 2 1$" % code, 40)):
+            return
+        A.send("lock"); B.send("lock")
+        time.sleep(3)
+        t0 = time.time()
+        suspend(A.p.pid, True)
+        seen = watch(B, 330, t0)
+        print("B while the owner is silent:\n  " + "\n  ".join(seen), flush=True)
+        check("B gets the room", any(re.search(r"owner 2$", l) for l in seen))
+        suspend(A.p.pid, False)
+        t1 = time.time()
+        seenA = watch(A, 60, t1)
+        seenB = watch(B, 1, t1)
+        print("A after it is back:\n  " + "\n  ".join(seenA), flush=True)
+        print("B after A is back:\n  " + "\n  ".join(seenB), flush=True)
+        A.drain(); B.drain()
+        echo(A, B, 1, 2, 200, "data A->B after the owner is back")
+        echo(B, A, 2, 1, 200, "data B->A after the owner is back")
+        B.send("leave"); B.expect(r"closed left", 10)
+        time.sleep(5)
+        C = Helper("C", tt + ["--identity", "new"], out); hs.append(C)
+        C.hello()
+        C.send("join " + code)
+        m = C.expect(r"(room|error) .*", 40)
+        check("room still locked for strangers", m and m.group(0).startswith("error locked"), m.group(0) if m else "")
+    finally:
+        for h in hs:
+            h.stop()
+
+
+def test_long(out, minutes):
+    """A room open for more than an hour: the sign-in has to be renewed, then the room still works."""
+    tt = ["--test-transport"]
+    A = Helper("long", tt, out)  # the stored identity: nobody may make a new one before the renewal
+    hs = [A]
+    try:
+        check("long: ready", A.hello())
+        A.send("create")
+        m = A.expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
+        if not check("long: create", m):
+            return
+        code = m.group(1); CODES.append(code)
+        A.send("lock")
+        t0 = time.time()
+        log = os.path.join(out, "long.log")
+        while time.time() - t0 < minutes * 60:
+            if A.p.poll() is not None:
+                break
+            time.sleep(30)
+        text = open(log, encoding="utf-8", errors="replace").read()
+        check("long: helper alive", A.p.poll() is None)
+        check("long: sign-in renewed", "renewing" in text and text.count("signed in") >= 2)
+        A.send("unlock")
+        time.sleep(5)
+        B = Helper("longB", tt + ["--identity", "new"], out); hs.append(B)
+        B.hello()
+        B.send("join " + code)
+        check("long: join after %d minutes" % minutes, B.expect(r"room %s 2 1$" % code, 40))
+        time.sleep(1.5)
+        echo(A, B, 1, 2, 300, "long: data")
+        text = open(log, encoding="utf-8", errors="replace").read()
+        check("long: no failed room update", "room update:" not in text)
+    finally:
+        for h in hs:
+            h.stop()
+
+
+def stats(v):
+    v = sorted(v)
+    if not v:
+        return "none"
+    return "median %.1f, 95%% %.1f, worst %.1f ms" % (v[len(v) // 2], v[len(v) * 95 // 100], v[-1])
+
+
+def stream(a, b, a_num, b_num, rate, size, secs):
+    """a's game sends rate packets per second to b; b's game sends each back. Returns sent and round trips (ms)."""
+    import select, struct
+    a.udp.setblocking(False); b.udp.setblocking(False)
+    sent, rtts = 0, []
+    t0 = time.perf_counter(); nxt = t0; end = t0 + secs
+    while time.perf_counter() < end + 3:
+        now = time.perf_counter()
+        if nxt <= now < end:
+            a.udp.sendto(bytes([b_num]) + struct.pack("<Id", sent, now) + b"s" * (size - 12), ("127.0.0.1", a.helper_port))
+            sent += 1; nxt += 1.0 / rate
+        r, _, _ = select.select([a.udp, b.udp], [], [], 0.001)
+        for s in r:
+            try:
+                d, addr = s.recvfrom(4096)
+            except OSError:
+                continue
+            if s is b.udp and addr == ("127.0.0.1", b.helper_port) and d[0] == a_num:
+                b.udp.sendto(bytes([a_num]) + d[1:], ("127.0.0.1", b.helper_port))
+            elif s is a.udp and addr == ("127.0.0.1", a.helper_port) and d[0] == b_num and len(d) >= 13:
+                rtts.append((time.perf_counter() - struct.unpack("<Id", d[1:13])[1]) * 1000)
+    a.udp.settimeout(0.2); b.udp.settimeout(0.2)
+    return sent, rtts
+
+
+def burst(a, b, b_num, total, size, spread):
+    """750 KB from a's game to b's game, back to back (spread 0) or spread over some seconds."""
+    import select, struct
+    n = total // size + 1
+    b.udp.setblocking(False)
+    t0 = time.perf_counter()
+    got, last = set(), t0
+    for i in range(n):
+        a.udp.sendto(bytes([b_num]) + struct.pack("<I", i) + b"b" * (size - 4), ("127.0.0.1", a.helper_port))
+        if spread:
+            while time.perf_counter() < t0 + spread * (i + 1) / n:
+                pass
+        while True:
+            try:
+                d, addr = b.udp.recvfrom(4096)
+            except OSError:
+                break
+            got.add(struct.unpack("<I", d[1:5])[0]); last = time.perf_counter()
+    while time.perf_counter() < t0 + spread + 10 and len(got) < n:
+        r, _, _ = select.select([b.udp], [], [], 0.01)
+        if r:
+            try:
+                d, addr = b.udp.recvfrom(4096)
+                got.add(struct.unpack("<I", d[1:5])[0]); last = time.perf_counter()
+            except OSError:
+                pass
+    b.udp.settimeout(0.2)
+    return n, len(got), last - t0
+
+
+def wait_connected(a, b, a_num, b_num, timeout=60):
+    t = time.time()
+    while time.time() - t < timeout:
+        b.dgram(a_num, b"knock")
+        if any(re.match(r"peer %d connected" % b_num, l) for _, l in a.all) and \
+           any(re.match(r"peer %d connected" % a_num, l) for _, l in b.all):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_p2p(out, relay):
+    """Real EOS P2P between two helpers on this PC: connect time, delay, loss, bursts, a killed helper."""
+    tag = "relay" if relay else "direct"
+    extra = ["--relay"] if relay else []
+    A = Helper("p2p-%s-A" % tag, ["--identity", "new"] + extra, out)
+    hs = [A]
+    try:
+        A.hello()
+        A.send("create")
+        m = A.expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
+        if not check(tag + ": create", m):
+            return
+        code = m.group(1); CODES.append(code)
+        time.sleep(3)
+        B = Helper("p2p-%s-B" % tag, ["--identity", "new"] + extra, out); hs.append(B)
+        for h in (A, B):
+            h.udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+        B.hello()
+        t = time.time()
+        B.send("join " + code)
+        ok = B.expect(r"room %s 2 1$" % code, 40)
+        tj = time.time() - t
+        con = ok and wait_connected(A, B, 1, 2)
+        kind = [l for _, l in A.all if l.startswith("peer 2 connected")]
+        check(tag + ": connected", con, "join %.1f s, connected %.1f s after the join command (%s)" % (tj, time.time() - t, kind[:1]))
+        if not con:
+            return
+        time.sleep(2); A.drain(); B.drain()
+        sent, r = stream(A, B, 1, 2, 30, 250, 30)
+        check(tag + ": 30/s x 250 B for 30 s", len(r) >= sent * 0.99, "sent %d, back %d, loss %.2f %%, there and back %s" % (sent, len(r), 100.0 * (sent - len(r)) / max(1, sent), stats(r)))
+        sent, r = stream(A, B, 1, 2, 30, 1100, 10)
+        check(tag + ": 30/s x 1100 B for 10 s", len(r) >= sent * 0.99, "sent %d, back %d, loss %.2f %%, there and back %s" % (sent, len(r), 100.0 * (sent - len(r)) / max(1, sent), stats(r)))
+        A.drain(); B.drain()
+        n, got, dur = burst(A, B, 2, 750000, 1100, 0)
+        check(tag + ": 750 KB back to back", got >= n * 0.99, "%d of %d packets, last after %.2f s" % (got, n, dur))
+        time.sleep(2); A.drain(); B.drain()
+        n, got, dur = burst(A, B, 2, 750000, 1100, 1.0)
+        check(tag + ": 750 KB over 1 s", got >= n * 0.99, "%d of %d packets, last after %.2f s" % (got, n, dur))
+        # B's helper is killed and comes back (stored identity = B's)
+        time.sleep(2)
+        t = time.time()
+        B.kill(); B.ended(5)
+        B.stop(); hs.remove(B)
+        B2 = Helper("p2p-%s-B2" % tag, extra, out); hs.append(B2)
+        B2.udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
+        B2.hello()
+        B2.send("join " + code)
+        ok = B2.expect(r"room %s 2 1$" % code, 40)
+        con = ok and wait_connected(A, B2, 1, 2)
+        check(tag + ": killed helper comes back with number 2 and data", con and echo(B2, A, 2, 1, 300, tag + ": data after return"),
+              "connected %.1f s after the kill" % (time.time() - t))
+        print("  A saw: " + ", ".join("%s" % l for _, l in A.all if l.startswith("peer")), flush=True)
+        time.sleep(1); A.drain(); B2.drain()
+        sent, r = stream(A, B2, 1, 2, 30, 250, 10)
+        check(tag + ": after return 30/s x 250 B", len(r) >= sent * 0.99, "sent %d, back %d, there and back %s" % (sent, len(r), stats(r)))
+    finally:
+        for h in hs:
+            h.stop()
+
+
 def logs_clean(out):
     bad = re.compile(r"[0-9a-f]{32}|\b\d+\.\d+\.\d+\.\d+\b", re.I)
     for f in os.listdir(out):
@@ -322,13 +561,21 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="")
+    ap.add_argument("--only", default="", help="main, offline, owner (6 min), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--minutes", type=int, default=75)
     ARGS = ap.parse_args()
     os.makedirs(ARGS.out, exist_ok=True)
     if ARGS.only in ("", "main"):
         test_main(ARGS.out)
     if ARGS.only in ("", "offline"):
         test_offline(ARGS.out)
+    if ARGS.only == "owner":
+        test_owner_lost(ARGS.out)
+    if ARGS.only == "p2p":
+        test_p2p(ARGS.out, False)
+        test_p2p(ARGS.out, True)
+    if ARGS.only == "long":
+        test_long(ARGS.out, ARGS.minutes)
     logs_clean(ARGS.out)
     failed = [n for n, ok in RESULTS if not ok]
     print("RESULT %d passed, %d failed%s" % (len(RESULTS) - len(failed), len(failed),

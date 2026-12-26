@@ -13,6 +13,7 @@
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
 #endif
 #include <stdio.h>
+#include <share.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
@@ -42,7 +43,7 @@ static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "cl
 
 // options
 static string o_config, o_log;
-static bool o_identityNew = false, o_testTransport = false;
+static bool o_identityNew = false, o_testTransport = false, o_relay = false;
 static int o_max = 8;
 
 // log file: only with --log; never addresses, user ids, room codes or secrets
@@ -154,6 +155,7 @@ static EOS_ProductUserId g_me = nullptr;
 static string g_meStr;
 static bool g_loggedIn = false, g_loginBusy = false, g_identityDone = false, g_notifiesSet = false;
 static double g_loginStart = 0, g_nextRelogin = 0;
+static bool g_renewDue = false; // AuthExpiration came; retried until a sign-in succeeds
 static string g_version;
 static bool g_helloDone = false;
 
@@ -178,7 +180,7 @@ static bool isNetworkError(EOS_EResult r)
 }
 
 // ---------------------------------------------------------------- room state
-enum class St { Idle, Creating, Searching, Joining, WaitNumber, InRoom, Leaving };
+enum class St { Idle, Creating, Searching, Joining, WaitNumber, InRoom };
 static St g_st = St::Idle;
 static enum class Op { None, Create, Join } g_op = Op::None; // waiting for the sign-in
 static double g_opStart = 0;
@@ -589,7 +591,7 @@ static void createLobby(const string& id)
 	EOS_Lobby_CreateLobbyOptions o = {};
 	o.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST; o.LocalUserId = g_me; o.MaxLobbyMembers = (uint32_t)o_max;
 	o.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED; o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
-	o.BucketId = "zh"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_FALSE;
+	o.BucketId = "nm"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_FALSE;
 	o.bRejoinAfterKickRequiresInvite = EOS_FALSE;
 	g_lobbyId = id;
 	EOS_Lobby_CreateLobby(L, &o, (void*)(intptr_t)g_gen, onCreate);
@@ -714,7 +716,7 @@ static void leaveLobbyQuiet(const char* id)
 	EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = id;
 	EOS_Lobby_LeaveLobby(L, &o, nullptr, onLeaveQuiet);
 }
-static bool g_leaveDone = false, g_leaveTell = true;
+static bool g_leaveDone = false, g_leaveTell = true, g_leaving = false;
 static double g_leaveUntil = 0;
 static void EOS_CALL onLeave(const EOS_Lobby_LeaveLobbyCallbackInfo* d) { LOG("left the room: %s", rs(d->ResultCode)); g_leaveDone = true; }
 static void startLeave(bool tell = true)
@@ -723,7 +725,7 @@ static void startLeave(bool tell = true)
 	string id = g_lobbyId;
 	resetRoom();
 	if (inLobby && g_me) {
-		g_st = St::Leaving; g_leaveDone = false; g_leaveUntil = now() + 5; g_leaveTell = tell;
+		g_leaving = true; g_leaveDone = false; g_leaveUntil = now() + 5; g_leaveTell = tell;
 		static string keep; keep = id;
 		EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = keep.c_str();
 		EOS_Lobby_LeaveLobby(L, &o, nullptr, onLeave);
@@ -802,7 +804,7 @@ static void EOS_CALL onCreateUser(const EOS_Connect_CreateUserCallbackInfo* d)
 {
 	if (d->ResultCode == EOS_EResult::EOS_Success) afterLogin(d->LocalUserId); else loginFailed(d->ResultCode);
 }
-static void EOS_CALL onAuthExpiration(const EOS_Connect_AuthExpirationCallbackInfo*) { LOG("sign-in expires soon, renewing"); startLogin(); }
+static void EOS_CALL onAuthExpiration(const EOS_Connect_AuthExpirationCallbackInfo*) { LOG("sign-in expires soon, renewing"); g_renewDue = true; startLogin(); }
 static void EOS_CALL onLoginStatus(const EOS_Connect_LoginStatusChangedCallbackInfo* d)
 {
 	LOG("sign-in status %d -> %d", (int)d->PreviousStatus, (int)d->CurrentStatus);
@@ -811,7 +813,7 @@ static void EOS_CALL onLoginStatus(const EOS_Connect_LoginStatusChangedCallbackI
 static void beginOp();
 static void afterLogin(EOS_ProductUserId u)
 {
-	g_loginBusy = false;
+	g_loginBusy = false; g_renewDue = false;
 	string s = idStr(u);
 	if (g_me && s != g_meStr) LOG("renewed sign-in gave another identity (another helper made a new one on this PC)");
 	if (!g_me) { g_me = u; g_meStr = s; }
@@ -827,6 +829,7 @@ static void afterLogin(EOS_ProductUserId u)
 		EOS_Lobby_AddNotifyLobbyMemberStatusReceived(L, &l3, nullptr, onMemberStatus);
 		if (!o_testTransport) {
 			N = EOS_Platform_GetP2PInterface(P);
+			if (o_relay) { EOS_P2P_SetRelayControlOptions r = {}; r.ApiVersion = EOS_P2P_SETRELAYCONTROL_API_LATEST; r.RelayControl = EOS_ERelayControl::EOS_RC_ForceRelays; EOS_P2P_SetRelayControl(N, &r); }
 			EOS_P2P_AddNotifyPeerConnectionRequestOptions a1 = {}; a1.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST; a1.LocalUserId = g_me; a1.SocketId = &g_sock;
 			EOS_P2P_AddNotifyPeerConnectionRequest(N, &a1, nullptr, onP2PRequest);
 			EOS_P2P_AddNotifyPeerConnectionEstablishedOptions a2 = {}; a2.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST; a2.LocalUserId = g_me; a2.SocketId = &g_sock;
@@ -876,9 +879,11 @@ static void command(const string& line)
 		string v = line.substr(pos);
 		while (!v.empty() && v[0] == ' ') v.erase(0, 1);
 		while (!v.empty() && v.back() == ' ') v.pop_back();
-		if (v.empty()) v = "-";
-		if (v.size() > 60) { size_t k = 60; while (k > 0 && ((unsigned char)v[k] & 0xC0) == 0x80) k--; v.resize(k); }
-		g_version = v; g_helloDone = true;
+		// only a hash of the version text goes to Epic: no name of the game in anything sent there
+		unsigned long long h = 1469598103934665603ULL;
+		for (unsigned char ch : v) { h ^= ch; h *= 1099511628211ULL; }
+		char hv[24]; snprintf(hv, sizeof hv, "v%016llx", h);
+		g_version = hv; g_helloDone = true;
 		say("ready %d", g_helperPort);
 		if (P && !g_loggedIn) startLogin();
 		return;
@@ -899,7 +904,7 @@ static void command(const string& line)
 		LOG("%s", c.c_str());
 		return;
 	}
-	if (c == "leave") { if (g_st == St::Leaving) return; startLeave(); return; }
+	if (c == "leave") { if (g_leaving && g_st == St::Idle) return; startLeave(); return; }
 }
 
 // ---------------------------------------------------------------- periodic work
@@ -908,12 +913,12 @@ static void timers()
 {
 	double t = now();
 	if (g_op != Op::None && t - g_opStart > 15) { fail("network", "no answer from the sign-in server"); resetRoom(); }
-	if (!g_loginBusy && !g_loggedIn && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_st != St::Idle || g_lost)) startLogin();
+	if (!g_loginBusy && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_renewDue || (!g_loggedIn && (g_st != St::Idle || g_lost)))) startLogin();
 	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
 	if (g_st == St::Searching && g_nextSearch && t >= g_nextSearch && !g_search) startSearch();
 	if ((g_st == St::Creating || g_st == St::Searching || g_st == St::Joining) && t - g_opStart > 30) { fail("network", "no answer from the server"); startLeave(false); }
 	if (g_st == St::WaitNumber && t > g_waitNumberUntil) { fail("network", "the room owner gives no number"); startLeave(false); }
-	if (g_st == St::Leaving && (g_leaveDone || t > g_leaveUntil)) { g_st = St::Idle; if (g_leaveTell) say("closed left"); }
+	if (g_leaving && (g_leaveDone || t > g_leaveUntil)) { g_leaving = false; if (g_leaveTell) say("closed left"); }
 	if (g_st == St::InRoom && !g_lost && t > g_nextCheck) {
 		g_nextCheck = t + 5;
 		EOS_HLobbyDetails D = copyDetails();
@@ -943,6 +948,7 @@ static bool readConfig(const string& path)
 	char b[1024];
 	while (fgets(b, sizeof b, f)) {
 		string l = b; while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+		if (l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
 		size_t e = l.find('='); if (e == string::npos || l[0] == '#' || l[0] == ';') continue;
 		string k = l.substr(0, e), v = l.substr(e + 1);
 		while (!k.empty() && isspace((unsigned char)k.back())) k.pop_back();
@@ -959,15 +965,32 @@ int main(int argc, char** argv)
 	QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_t0);
 	timeBeginPeriod(1);
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-	for (int i = 1; i < argc; i++) {
-		string a = argv[i];
-		if (a == "--config" && i + 1 < argc) o_config = argv[++i];
-		else if (a == "--log" && i + 1 < argc) o_log = argv[++i];
-		else if (a == "--identity" && i + 1 < argc) o_identityNew = string(argv[++i]) == "new";
-		else if (a == "--test-transport") o_testTransport = true;
-		else if (a == "--max" && i + 1 < argc) o_max = max(2, min(8, atoi(argv[++i])));
+	// switches: the command line, then NMTEGROOMS_ARGS (lets tests switch things on without changing the game)
+	vector<string> args(argv + 1, argv + argc);
+	{
+		char e[1024]; size_t n = 0;
+		if (getenv_s(&n, e, sizeof e, "NMTEGROOMS_ARGS") == 0 && n > 1) {
+			string v = e; size_t i = 0;
+			while (i < v.size()) {
+				while (i < v.size() && v[i] == ' ') i++;
+				if (i >= v.size()) break;
+				string w;
+				if (v[i] == '"') { size_t j = v.find('"', i + 1); if (j == string::npos) j = v.size(); w = v.substr(i + 1, j - i - 1); i = j + 1; }
+				else { size_t j = v.find(' ', i); if (j == string::npos) j = v.size(); w = v.substr(i, j - i); i = j; }
+				args.push_back(w);
+			}
+		}
 	}
-	if (!o_log.empty()) { fopen_s(&g_log, o_log.c_str(), "a"); }
+	for (size_t i = 0; i < args.size(); i++) {
+		const string& a = args[i]; bool more = i + 1 < args.size();
+		if (a == "--config" && more) o_config = args[++i];
+		else if (a == "--log" && more) o_log = args[++i];
+		else if (a == "--identity" && more) o_identityNew = args[++i] == "new";
+		else if (a == "--test-transport") o_testTransport = true;
+		else if (a == "--relay") o_relay = true;
+		else if (a == "--max" && more) o_max = max(2, min(8, atoi(args[++i].c_str())));
+	}
+	if (!o_log.empty()) g_log = _fsopen(o_log.c_str(), "a", _SH_DENYNO); // others may read it while it runs
 	LOG("NMTEGRooms start%s%s", o_testTransport ? ", test transport" : "", o_identityNew ? ", new identity" : "");
 
 	WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
@@ -1032,7 +1055,7 @@ int main(int argc, char** argv)
 	}
 
 	// end: leave the room so the others see it at once, then shut down
-	if (P && g_me && !g_lobbyId.empty() && (g_st == St::InRoom || g_st == St::WaitNumber) ) {
+	if (P && g_me && !g_lobbyId.empty() && g_st != St::Idle) {
 		static string id; id = g_lobbyId;
 		g_leaveDone = false;
 		EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = id.c_str();

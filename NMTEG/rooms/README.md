@@ -15,7 +15,25 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | `--log <path>` | log file. Without it nothing is written. No addresses, user ids or room codes in it. |
 | `--identity new` | test only: a new device identity (the stored one is replaced). |
 | `--test-transport` | test only: data between helpers goes over 127.0.0.1 instead of EOS P2P; no network port is opened. |
+| `--relay` | test only: EOS P2P always through Epic's relay. |
 | `--max <n>` | test only: room size 2..8 (default 8). |
+
+Extra switches can also come from the environment variable `NMTEGROOMS_ARGS` (added after the command
+line; quotes for paths with spaces), so tests need no change in the game.
+
+## Using it from the game before P2P is allowed (test transport)
+
+The real EOS P2P part opens a UDP port and Windows shows a firewall window for a new exe, so until the user
+allowed it, game tests use the test transport: data between helpers goes over 127.0.0.1, rooms, numbers,
+lock and owner still go through Epic. Only copies on the same PC can play then.
+
+1. Build or take `C:\zh64\exe\rooms\NMTEGRooms.exe` (keep this path, the firewall window comes once per path).
+2. Before starting each game copy set, for example:
+   `NMTEGROOMS_ARGS=--test-transport --config C:\zh64\secrets\epic.txt --log C:\zh64\runs\<run>\rooms1.log`
+   and for every copy after the first one add `--identity new` (one identity per copy; the last one made
+   stays stored on the PC, so only that copy can come back with the same number after a restart).
+3. Start the copies one after another, a few seconds apart, so that two do not make an identity at once.
+4. The game must read the helper's stdout all the time: a full pipe stops the helper.
 
 ## Control lines (UTF-8, `\n`; unknown lines are ignored)
 
@@ -38,7 +56,7 @@ Per sender at most 2000 packets and 2 MB per second reach the game.
 
 - Code: 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0 O 1 I L), it is the lobby id; a new
   code is tried when it exists already.
-- Lobby attributes: `ver` (version text of `hello`), `lock` (`1` while a match runs), `n1`..`n8`
+- Bucket `nm`. Lobby attributes: `ver` (a hash of the version text of `hello`; no name of the game goes to Epic), `lock` (`1` while a match runs), `n1`..`n8`
   (number table, user id or `-`). Only the owner writes them; the owner gives a newcomer the lowest free
   number (an empty one first, then the one of a player who is not in the room).
 - The table outlives a player's absence and an owner change, so a returning player (same identity on the
