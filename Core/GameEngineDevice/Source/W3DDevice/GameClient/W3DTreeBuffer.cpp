@@ -102,13 +102,82 @@ enum
 #define DELETED_TREE_TYPE (-2)
 
 //-----------------------------------------------------------------------------
+// Helpers for the levels of detailed tree pictures. The pictures are looked at in blocks of TREE_BLOCK pixels of level 0.
+//-----------------------------------------------------------------------------
+enum { MAX_TREE_TEXTURE = 2048, TREE_BLOCK = 256, TREE_ALPHA_REF = 0x60 }; // ShaderClass sets this alpha reference
+
+static void dx12CountTreeAlpha(const UnsignedByte *bits, int pitch, unsigned x0, unsigned y0, unsigned size, unsigned (&count)[256])
+{
+	memset(count, 0, sizeof(count));
+	for (unsigned y = y0; y < y0+size; y++) {
+		const UnsignedByte *row = bits + y*pitch;
+		for (unsigned x = x0; x < x0+size; x++) {
+			count[row[x*4+3]]++;
+		}
+	}
+}
+
+// How many pixels of each block pass the alpha test in level 0.
+static void dx12CountTreeLeaves(const UnsignedByte *bits, int pitch, unsigned width, unsigned height, unsigned *leaves)
+{
+	for (unsigned y = 0; y+TREE_BLOCK <= height; y += TREE_BLOCK) {
+		for (unsigned x = 0; x+TREE_BLOCK <= width; x += TREE_BLOCK) {
+			unsigned count[256];
+			dx12CountTreeAlpha(bits, pitch, x, y, TREE_BLOCK, count);
+			*leaves = 0;
+			for (int a = TREE_ALPHA_REF; a < 256; a++) {
+				*leaves += count[a];
+			}
+			leaves++;
+		}
+	}
+}
+
+static void dx12KeepTreeLeaves(UnsignedByte *bits, int pitch, unsigned width, unsigned height, unsigned level, const unsigned *leaves)
+{
+	const unsigned size = TREE_BLOCK >> level;
+	if (size < 4) {
+		return;
+	}
+	for (unsigned y0 = 0; y0+size <= height; y0 += size) {
+		for (unsigned x0 = 0; x0+size <= width; x0 += size) {
+			const unsigned wanted = *leaves++ >> (2*level);
+			unsigned count[256];
+			dx12CountTreeAlpha(bits, pitch, x0, y0, size, count);
+			int limit = 255;
+			unsigned found = count[limit];
+			while (limit > TREE_ALPHA_REF/3 && found < wanted) {
+				found += count[--limit];
+			}
+			if (limit >= TREE_ALPHA_REF) {
+				continue;
+			}
+			for (unsigned y = y0; y < y0+size; y++) {
+				UnsignedByte *row = bits + y*pitch;
+				for (unsigned x = x0; x < x0+size; x++) {
+					const int alpha = (row[x*4+3]*TREE_ALPHA_REF + limit-1) / limit;
+					row[x*4+3] = (UnsignedByte)(alpha < 255 ? alpha : 255);
+				}
+			}
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Direct3D 12 mode: builds levels 1..n of an A8R8G8B8 texture from level 0 with a 2x2 box filter,
 // in place of D3DXFilterTexture(..., D3DX_FILTER_BOX).
 //-----------------------------------------------------------------------------
-static void dx12FilterTreeTextureMips(DX12TextureClass *tex)
+// keepLeaves raises the alpha of the smaller levels until as many pixels of each picture pass the alpha test as in
+// level 0. Without it detailed leaves thin out with the distance.
+//-----------------------------------------------------------------------------
+static void dx12FilterTreeTextureMips(DX12TextureClass *tex, Bool keepLeaves)
 {
 	if (tex == nullptr || tex->Get_Format() != WW3D_FORMAT_A8R8G8B8) {
 		return;
+	}
+	unsigned leaves[(MAX_TREE_TEXTURE/TREE_BLOCK)*(MAX_TREE_TEXTURE/TREE_BLOCK)];
+	if (tex->Get_Width(0) > MAX_TREE_TEXTURE || tex->Get_Height(0) > MAX_TREE_TEXTURE) {
+		keepLeaves = false;
 	}
 	for (unsigned level = 1; level < tex->Get_Level_Count(); level++) {
 		const unsigned srcWidth = tex->Get_Width(level-1);
@@ -119,6 +188,9 @@ static void dx12FilterTreeTextureMips(DX12TextureClass *tex)
 		int dstPitch = 0;
 		const UnsignedByte *src = (const UnsignedByte *)tex->Lock(level-1, &srcPitch, nullptr, true);
 		UnsignedByte *dst = (UnsignedByte *)tex->Lock(level, &dstPitch);
+		if (src && keepLeaves && level == 1) {
+			dx12CountTreeLeaves(src, srcPitch, srcWidth, srcHeight, leaves);
+		}
 		if (src && dst) {
 			for (unsigned y = 0; y < dstHeight; y++) {
 				const unsigned y0 = (2*y < srcHeight) ? 2*y : srcHeight-1;
@@ -135,6 +207,9 @@ static void dx12FilterTreeTextureMips(DX12TextureClass *tex)
 					}
 				}
 			}
+		}
+		if (src && dst && keepLeaves) {
+			dx12KeepTreeLeaves(dst, dstPitch, dstWidth, dstHeight, level, leaves);
 		}
 		if (dst) {
 			tex->Unlock(level);
@@ -219,7 +294,7 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		}
 	}
 	tex->Unlock(0);
-	dx12FilterTreeTextureMips(tex);
+	dx12FilterTreeTextureMips(tex, buffer->hasTexturesHD());
 	if (WW3D::Get_Texture_Reduction()) {
 		tex->Set_Min_LOD((unsigned)WW3D::Get_Texture_Reduction()); // as SetLOD in Direct3D 8
 	}
@@ -464,7 +539,7 @@ public:
 void W3DTreeBuffer::updateTexture()
 {
 
-	const Int MAX_TEX_WIDTH = 2048;
+	const Int MAX_TEX_WIDTH = MAX_TREE_TEXTURE;
 
 	Int i, j;
 	Int maxHeight = 0;
@@ -484,12 +559,19 @@ void W3DTreeBuffer::updateTexture()
 		REF_PTR_RELEASE (m_sourceTiles[i]);
 	}
 	m_numTiles = 0;
+	m_hasTexturesHD = false;
 	File *theFile = nullptr;
 	for (i=0; i<m_numTreeTypes; i++) {
 		char texturePath[ _MAX_PATH ];
 		m_treeTypes[i].m_numTiles = 0;
-		snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TERRAIN_TGA_DIR_PATH, m_treeTypes[i].m_data->m_textureName.str() );
-		theFile = TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
+		// TheSuperHackers @feature A larger picture of the tree, when there is one for this map, as for the ground.
+		theFile = WorldHeightMap::openTextureHD(m_treeTypes[i].m_data->m_textureName);
+		if (theFile != nullptr) {
+			m_hasTexturesHD = true;
+		} else {
+			snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TERRAIN_TGA_DIR_PATH, m_treeTypes[i].m_data->m_textureName.str() );
+			theFile = TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
+		}
 		if (theFile==nullptr) {
 			snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TGA_DIR_PATH, m_treeTypes[i].m_data->m_textureName.str() );
 			theFile = TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
@@ -1051,6 +1133,7 @@ for the trees. */
 W3DTreeBuffer::W3DTreeBuffer()
 {
 	m_initialized = false;
+	m_hasTexturesHD = false;
 	Int i;
 	for	(i=0; i<MAX_BUFFERS; i++) {
 		m_vertexTree[i] = nullptr;
@@ -1758,12 +1841,22 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			DX8Wrapper::Set_DX8_Texture_Stage_State_Raw(1,  D3DTSS_TEXCOORDINDEX, 1);
 			DX8Wrapper::Set_DX8_Texture_Stage_State_Raw(1,  D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
 		}
+		if (m_hasTexturesHD) {
+			// Leaves on cards seen from the side would smear, and hard steps between the levels show while zooming.
+			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MINFILTER, D3DTEXF_ANISOTROPIC);
+			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MAXANISOTROPY, 8);
+		}
 		DX8Wrapper::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
 	}
 
 	DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
 	DX8Wrapper::Set_Pixel_Shader(0);
 	DX8Wrapper::Invalidate_Cached_Render_States();	//code above mucks around with W3D states so make sure we reset
+	if (m_hasTexturesHD) {
+		// The other filters come with the next texture.
+		DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MAXANISOTROPY, TheGlobalData->m_textureAnisotropyLevel);
+	}
 
 }
 
