@@ -891,6 +891,7 @@ WindowMsgHandledType LanLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 				}
 				else if (buttonReturn != nullptr && control == buttonReturn)
 				{
+					MatchLog::event("ui: return button pressed");
 					UnicodeString why;
 					if (!MatchReturn::start(&why))
 					{

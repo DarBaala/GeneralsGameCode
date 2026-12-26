@@ -287,7 +287,7 @@ Bool isOffered(UnicodeString *why)
 	return TRUE;
 }
 
-Bool start(UnicodeString *why, Bool *canRetry)
+static Bool startFromFile(UnicodeString *why, Bool *canRetry)
 {
 	if (canRetry)
 		*canRetry = FALSE;
@@ -401,6 +401,24 @@ Bool start(UnicodeString *why, Bool *canRetry)
 		return FALSE;
 	}
 	return TRUE;
+}
+
+// The reason of a refused start goes into the match log too (the player sees it in a message box).
+Bool start(UnicodeString *why, Bool *canRetry)
+{
+	UnicodeString reason;
+	if (startFromFile(&reason, canRetry))
+		return TRUE;
+	static const char *const s_names[TEXT_COUNT] = { "button", "no file", "too old", "other build", "no map", "other address",
+		"damaged", "not found", "refused", "question", "address not there yet", "room not entered" };
+	Int id = -1;
+	for (Int i = 0; i < TEXT_COUNT; ++i)
+		if (reason.compare(getText((TextId)i)) == 0)
+			id = i;
+	MatchLog::event("return: not started from the return file: %s", id >= 0 ? s_names[id] : "other");
+	if (why)
+		*why = reason;
+	return FALSE;
 }
 
 Bool getRoomCode(AsciiString *code)
