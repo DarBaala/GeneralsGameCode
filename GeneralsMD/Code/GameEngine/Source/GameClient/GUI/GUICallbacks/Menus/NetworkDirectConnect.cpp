@@ -266,6 +266,7 @@ static UnsignedInt s_roomsMatchCount = 0;
 static UnicodeString s_roomsShownError;
 static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
 static Bool s_roomsReturnJoinAsked = FALSE;
+static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 
 static const WideChar *ROOMS_TITLE = L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG";
 
@@ -477,6 +478,8 @@ static void roomsUpdate()
 		return;
 	}
 	const RoomLink::PeerState ownerState = RoomLink::getPeerState(owner);
+	if (TheLAN->GetMyGame() != nullptr)
+		s_roomsGuestOf = owner;
 	if (TheLAN->GetMyGame() == nullptr && !LANbuttonPushed && now >= s_roomsNextJoin
 			&& (ownerState == RoomLink::PEER_DIRECT || ownerState == RoomLink::PEER_RELAY))
 	{
@@ -530,9 +533,13 @@ static void roomsInit(WindowLayout *layout)
 	}
 
 	// back from the game options screen: after a match the room goes on with a new game, else the player left the room
+	// a guest whose host left the setup screen is told so instead of a silent return
+	const Bool hostLeft = s_roomsGuestOf != 0 && TheNetwork == nullptr
+		&& (!RoomLink::isInRoom() || RoomLink::getOwnerNumber() != s_roomsGuestOf || RoomLink::getPeerState(s_roomsGuestOf) == RoomLink::PEER_LEFT);
+	s_roomsGuestOf = 0;
 	if (RoomLink::isInRoom() && TheNetwork == nullptr)
 	{
-		if (RoomLink::getMatchCount() == s_roomsMatchCount)
+		if (RoomLink::getMatchCount() == s_roomsMatchCount || hostLeft)
 			RoomLink::leave();
 		roomsDeleteLan();
 	}
@@ -542,6 +549,11 @@ static void roomsInit(WindowLayout *layout)
 	}
 	s_roomsShownError.clear();
 	s_roomsShownChange = 0xFFFFFFFF;
+	if (hostLeft)
+	{
+		MatchLog::event("rooms: the host left the setup screen, the guest is told");
+		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0425\x043E\x0441\x0442 \x0432\x044B\x0448\x0435\x043B, \x043A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430."), nullptr);
+	}
 	if (!RoomLink::start())
 		MatchLog::event("rooms: the helper could not be started");
 	roomsShowState();
