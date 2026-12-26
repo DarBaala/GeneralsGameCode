@@ -1,6 +1,7 @@
 """Fake room service for tests of the NMTEG rooms without Epic: same protocol as NMTEGRooms.exe (see RoomLink.h).
 
-  fakeroom.py hub <port> [--loss PCT] [--delay MS] [--code CODE]
+  fakeroom.py hub <port> [--loss PCT] [--delay MS] [--code CODE] [--relay]
+      --relay: as the measured EOS relay: 115 ms one way, and what a sender sends to one receiver beyond 256 KB per 0.3 s is lost.
       The rooms: numbers, owner, lock, version, and the relay of all data (UDP and TCP on 127.0.0.1:<port>).
       Lines on its standard input steer a test: "cut <id> <seconds>" (that player's data is lost, the others see
       "interrupted"), "quit".
@@ -81,6 +82,12 @@ class Hub:
         self.queue_cv = threading.Condition()
         self.sent = 0
         self.lost = 0
+        self.relay = False
+        self.buckets = {}        # (from, to) -> [window start, bytes] for --relay
+        self.relay_lost = 0
+
+    def link_word(self):
+        return 'connected relay' if self.relay else 'connected direct'
 
     def new_code(self):
         if self.first_code not in self.rooms:
@@ -96,7 +103,7 @@ class Hub:
             if other is member:
                 continue
             member.send('peer %d joined' % n)
-            member.send('peer %d %s' % (n, 'connected direct' if other.present else 'interrupted'))
+            member.send('peer %d %s' % (n, self.link_word() if other.present else 'interrupted'))
 
     def tell_others(self, room, member, line):
         for other in room.members.values():
@@ -167,7 +174,7 @@ class Hub:
                 log('player', member.ident, 'joined room', room.code, 'as', number)
                 self.room_lines_for(room, member)
                 self.tell_others(room, member, 'peer %d joined' % number)
-                self.tell_others(room, member, 'peer %d connected direct' % number)
+                self.tell_others(room, member, 'peer %d %s' % (number, self.link_word()))
         elif w == 'leave':
             self.remove(member, 'leave')
         elif w in ('lock', 'unlock') and member.room is not None:
@@ -215,10 +222,20 @@ class Hub:
             conn, _ = self.tcp.accept()
             threading.Thread(target=self.serve_member, args=(conn,), daemon=True).start()
 
-    def send_data(self, data, address):
+    def send_data(self, data, address, source=None):
         if self.loss > 0 and random.random() * 100 < self.loss:
             self.lost += 1
             return
+        if self.relay:
+            now = time.time()
+            bucket = self.buckets.setdefault((source, address), [now, 0])
+            if now - bucket[0] >= 0.3:
+                bucket[0] = now
+                bucket[1] = 0
+            if bucket[1] + len(data) > 256 * 1024:
+                self.relay_lost += 1
+                return
+            bucket[1] += len(data)
         if self.delay > 0:
             with self.queue_cv:
                 self.queue.append((time.time() + self.delay / 1000.0, data, address))
@@ -269,7 +286,7 @@ class Hub:
                 out = bytes([member.number]) + data[1:]
                 targets = [(m.udp, m) for m in targets if m.present and m.udp is not None and m.cut_until <= now]
             for address_, _ in targets:
-                self.send_data(out, address_)
+                self.send_data(out, address_, address)
 
     def housekeeping(self):
         cut_state = {}
@@ -289,7 +306,7 @@ class Hub:
                         cut_state[member.ident] = is_cut
                         self.tell_others(room, member, 'peer %d %s' % (member.number, 'interrupted' if is_cut else 'connected relay'))
             if int(now) % 30 == 0:
-                log('%d rooms, %d sent, %d lost' % (len(self.rooms), self.sent, self.lost))
+                log('%d rooms, %d sent, %d lost, %d lost by the relay limit' % (len(self.rooms), self.sent, self.lost, self.relay_lost))
 
     def control_loop(self):
         for line in sys.stdin:
@@ -435,6 +452,10 @@ def main():
         port = int(sys.argv[2])
         loss, delay, code = 0.0, 0, 'TEST23'
         a = sys.argv[3:]
+        relay = '--relay' in a
+        a = [x for x in a if x != '--relay']
+        if relay:
+            delay = 115
         for i in range(0, len(a) - 1, 2):
             if a[i] == '--loss':
                 loss = float(a[i + 1])
@@ -442,7 +463,9 @@ def main():
                 delay = int(a[i + 1])
             elif a[i] == '--code':
                 code = a[i + 1]
-        Hub(port, loss, delay, code).run()
+        hub = Hub(port, loss, delay, code)
+        hub.relay = relay
+        hub.run()
     elif mode == 'helper':
         a = sys.argv[2:]
         opts = dict(zip(a[0::2], a[1::2]))
