@@ -151,6 +151,13 @@ Bool PolygonTrigger::ParsePolygonTriggersDataChunk(DataChunkInput &file, DataChu
 	while (count>0) {
 		count--;
 		triggerName = file.readAsciiString();
+#if !RETAIL_COMPATIBLE_CRC
+		// TheSuperHackers @bugfix The map Twilight Flame misspells the outer perimeter of start position 5. Without the
+		// area, the skirmish AI at this position does not send most of its teams to attack.
+		if (triggerName == "OuterPerimter5") {
+			triggerName = "OuterPerimeter5";
+		}
+#endif
 		if (info->version >= K_TRIGGERS_VERSION_4) {
 			layerName = file.readAsciiString();
 		}
