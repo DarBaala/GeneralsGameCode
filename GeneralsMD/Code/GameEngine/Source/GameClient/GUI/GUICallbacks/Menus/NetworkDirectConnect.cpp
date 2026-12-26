@@ -561,7 +561,7 @@ static void roomsInit(WindowLayout *layout)
 	if (hostLeft)
 	{
 		MatchLog::event("rooms: the host left the setup screen, the guest is told");
-		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0425\x043E\x0441\x0442 \x0432\x044B\x0448\x0435\x043B, \x043A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430."), nullptr);
+		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0412\x044B \x0431\x043E\x043B\x044C\x0448\x0435 \x043D\x0435 \x0432 \x043A\x043E\x043C\x043D\x0430\x0442\x0435: \x0445\x043E\x0441\x0442 \x0437\x0430\x043A\x0440\x044B\x043B \x0435\x0451 \x0438\x043B\x0438 \x0443\x0431\x0440\x0430\x043B \x0432\x0430\x0441."), nullptr);
 	}
 	if (!RoomLink::start())
 		MatchLog::event("rooms: the helper could not be started");
