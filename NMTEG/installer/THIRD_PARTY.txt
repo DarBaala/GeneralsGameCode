@@ -65,7 +65,8 @@ Electronic Arts. Everything listed below belongs to its authors.
      https://github.com/xinntao/Real-ESRGAN
    - texconv (DirectXTex), Microsoft: MIT
      https://github.com/microsoft/DirectXTex
-   - часть иконок перерисована нейросетью OpenAI / some icons were redrawn
+   - часть иконок и земля карты «Сумрачное пламя» перерисованы
+     нейросетью OpenAI / some icons and the ground of Twilight Flame were redrawn
      with an AI image model by OpenAI
    Сами эти программы в установщик не входят. / The tools are not included.
 

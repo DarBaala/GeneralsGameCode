@@ -18,10 +18,10 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.4.4"
+  #define PatchVersion "2.5.0"
 #endif
 #ifndef TexturesBig
-  #define TexturesBig "C:\zh64\textures\pack_light\!ZH_HD_Textures.big"
+  #define TexturesBig "C:\zh64\textures\pack_ground\!ZH_HD_Textures.big"
 #endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
