@@ -75,6 +75,14 @@ namespace
 	Bool s_wsaStarted = FALSE;
 	Bool s_locked = FALSE;						///< the helper was told that a match runs
 	UnsignedInt s_matchCount = 0;
+	Bool s_lastMatchRuns = FALSE;
+	// The helper died or the room was closed while a match runs: the helper is started again and the room entered again, so
+	// that the match goes on (the others see a lost player meanwhile, as on a LAN). The sockets of the match stay open.
+	AsciiString s_recoverCode;
+	UnsignedInt s_recoverNext = 0;
+	UnsignedInt s_recoverUntil = 0;
+	const UnsignedInt RECOVER_PAUSE = 5 * 1000;
+	const UnsignedInt RECOVER_TIME = 6 * 60 * 1000;	// a little more than the 5 minutes the army of a lost player waits
 
 	HANDLE s_process = nullptr;
 	HANDLE s_job = nullptr;
@@ -297,9 +305,23 @@ namespace
 		s_helperPort = 0;
 	}
 
+	void startRecovery(const AsciiString &code)
+	{
+		if (code.isEmpty() || TheNetwork == nullptr)
+			return;
+		if (s_recoverCode.isEmpty())
+		{
+			s_recoverUntil = timeGetTime() + RECOVER_TIME;
+			MatchLog::event("rooms: the room is lost during the match, entering it again");
+		}
+		s_recoverCode = code;
+		s_recoverNext = timeGetTime() + 2000;
+	}
+
 	void fail(const WideChar *text)
 	{
 		MatchLog::event("rooms: %ls", text);
+		startRecovery(s_state == STATE_IN_ROOM ? s_code : s_recoverCode);
 		shutdownHelper(FALSE);
 		s_error = text;
 		s_myNumber = 0;
@@ -376,6 +398,11 @@ namespace
 			s_myNumber = me;
 			s_ownerNumber = owner;
 			s_error.clear();
+			if (s_recoverCode.isNotEmpty())
+			{
+				MatchLog::event("rooms: back in the room of the match");
+				s_recoverCode.clear();
+			}
 			MatchLog::event("rooms: in a room as number %d, owner %d", me, owner);
 			setState(STATE_IN_ROOM);
 			changed();
@@ -414,6 +441,7 @@ namespace
 		else if (strcmp(word, "closed") == 0)
 		{
 			MatchLog::event("rooms: the room was closed (%s)", count >= 2 ? words[1] : "");
+			startRecovery(s_state == STATE_IN_ROOM ? s_code : s_recoverCode);
 			resetRoom();
 			s_error = L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430.";
 			if (s_state == STATE_IN_ROOM || s_state == STATE_WAITING)
@@ -422,7 +450,8 @@ namespace
 		else if (strcmp(word, "error") == 0 && count >= 2)
 		{
 			MatchLog::event("rooms: error %s", words[1]);
-			s_error = errorText(words[1]);
+			if (s_recoverCode.isEmpty())
+				s_error = errorText(words[1]);
 			changed();
 			if (s_state == STATE_WAITING)
 				setState(STATE_READY);
@@ -597,7 +626,7 @@ Bool start()
 {
 	if (s_state != STATE_OFF && s_state != STATE_FAILED)
 		return TRUE;
-	stop();
+	shutdownHelper(FALSE);
 	s_error.clear();
 	resetRoom();
 
@@ -612,32 +641,39 @@ Bool start()
 		s_wsaStarted = TRUE;
 	}
 	UnsignedShort parkingPort = 0;
-	const SOCKET parking = openParking(&parkingPort);
+	const SOCKET parking = (s_parking != INVALID_SOCKET) ? s_parking : openParking(&parkingPort);
 	if (parking == INVALID_SOCKET)
 	{
 		fail(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C \x0441\x0435\x0442\x044C Windows \x0434\x043B\x044F \x043A\x043E\x043C\x043D\x0430\x0442.");
 		return FALSE;
 	}
+	UnsignedShort gamePort = 0;
 	{
 		Hold hold(s_socketLock);
-		s_parking = parking;
-		s_sockets[0] = parking;
-		s_socketPorts[0] = parkingPort;
-		s_socketCount = 1;
+		if (s_parking == INVALID_SOCKET)
+		{
+			s_parking = parking;
+			s_sockets[0] = parking;
+			s_socketPorts[0] = parkingPort;
+			s_socketCount = 1;
+		}
+		// a helper started again during a match: the newest socket of the match receives
+		gamePort = s_socketPorts[s_socketCount - 1];
 	}
-	s_announcedPort = parkingPort;
+	s_announcedPort = gamePort;
 
 	Bool missing = FALSE;
 	if (!startProcess(&missing))
 	{
-		closeAllSockets();
+		if (s_recoverCode.isEmpty())
+			closeAllSockets();
 		fail(missing ? L"\x041D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430 \x043F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 NMTEGRooms.exe. \x041F\x0435\x0440\x0435\x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x0438\x0433\x0440\x0443."
 			: L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x044C \x043F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0443 \x043A\x043E\x043C\x043D\x0430\x0442 NMTEGRooms.exe.");
 		return FALSE;
 	}
 	MatchLog::event("rooms: the helper was started");
 	setState(STATE_STARTING);
-	sendLine("hello 1 %u %08X%08X", (unsigned)parkingPort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC);
+	sendLine("hello 1 %u %08X%08X", (unsigned)gamePort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC);
 	return TRUE;
 }
 
@@ -654,6 +690,7 @@ void stop()
 	closeAllSockets();
 	resetRoom();
 	s_pendingRequest.clear();
+	s_recoverCode.clear();
 	if (s_wsaStarted)
 	{
 		WSACleanup();
@@ -666,6 +703,26 @@ void stop()
 
 void update()
 {
+	const UnsignedInt now = timeGetTime();
+	const Bool matchRuns = TheNetwork != nullptr;
+	if (matchRuns && !s_lastMatchRuns)
+		++s_matchCount;
+	s_lastMatchRuns = matchRuns;
+	if (s_recoverCode.isNotEmpty() && (!matchRuns || (Int)(now - s_recoverUntil) > 0))
+	{
+		MatchLog::event("rooms: the room of the match was not entered again");
+		s_recoverCode.clear();
+	}
+	if (s_state == STATE_FAILED && s_recoverCode.isNotEmpty() && (Int)(now - s_recoverNext) >= 0)
+	{
+		s_recoverNext = now + RECOVER_PAUSE;
+		const AsciiString code = s_recoverCode;
+		if (start())
+		{
+			s_pendingRequest.format("join %s", code.str());
+			s_recoverCode = code;
+		}
+	}
 	if (s_state == STATE_OFF || s_state == STATE_FAILED)
 		return;
 	takeLines();
@@ -682,18 +739,23 @@ void update()
 		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435\x043E\x0436\x0438\x0434\x0430\x043D\x043D\x043E \x0437\x0430\x0432\x0435\x0440\x0448\x0438\x043B\x0430\x0441\x044C.");
 		return;
 	}
+	// the room of the match again, after a failed attempt
+	if (s_state == STATE_READY && s_recoverCode.isNotEmpty() && (Int)(now - s_recoverNext) >= 0)
+	{
+		s_recoverNext = now + RECOVER_PAUSE;
+		sendLine("join %s", s_recoverCode.str());
+		setState(STATE_WAITING);
+	}
+
 	// while a match runs nobody new may enter the room; a player of the match may come back
-	const Bool matchRuns = TheNetwork != nullptr;
 	if (s_state == STATE_IN_ROOM && matchRuns != s_locked)
 	{
 		s_locked = matchRuns;
-		if (matchRuns)
-			++s_matchCount;
 		sendLine(matchRuns ? "lock" : "unlock");
 		MatchLog::event("rooms: %s", matchRuns ? "lock" : "unlock");
 	}
 
-	const UnsignedInt waited = timeGetTime() - s_stateTime;
+	const UnsignedInt waited = now - s_stateTime;
 	if (s_state == STATE_STARTING && waited > READY_TIMEOUT)
 		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442.");
 	else if (s_state == STATE_WAITING && waited > REQUEST_TIMEOUT)

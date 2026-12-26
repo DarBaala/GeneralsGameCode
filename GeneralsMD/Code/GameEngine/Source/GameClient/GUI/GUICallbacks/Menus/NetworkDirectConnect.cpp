@@ -406,14 +406,20 @@ static void roomsUpdate()
 		return;
 	}
 
+	if (TheNetwork != nullptr)
+		return;	// a match runs: the room may be gone for a while (RoomLink enters it again), the match goes on
 	if (state != RoomLink::STATE_IN_ROOM)
 	{
-		if (s_roomsLanStarted)
+		// out of the room (closed, helper gone): the game options screen leaves its game and comes back here, which ends the LAN
+		if (s_roomsLanStarted && TheLAN != nullptr && TheLAN->GetMyGame() != nullptr)
+		{
+			if (!LANbuttonPushed)
+				TheLAN->RequestGameLeave();
+		}
+		else if (s_roomsLanStarted)
 			roomsDeleteLan();
 		return;
 	}
-	if (TheNetwork != nullptr)
-		return;	// a match runs
 	if (!s_roomsLanStarted)
 	{
 		roomsStartLan();
