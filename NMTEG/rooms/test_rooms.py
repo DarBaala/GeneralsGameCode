@@ -161,6 +161,14 @@ def test_offline(out):
               "%s after %.1f s" % (m.group(1) if m else "nothing", time.time() - t))
     finally:
         h.stop()
+    # NMTEGROOMS_ARGS counts only with --allow-env-args (the game gives it in its test mode)
+    for allow in (False, True):
+        f = os.path.join(out, "envargs-%d.log" % allow)
+        e = dict(env); e["NMTEGROOMS_ARGS"] = '--log "%s"' % f
+        h = Helper("envargs", ["--test-transport"] + (["--allow-env-args"] if allow else []), out, e)
+        h.hello(); h.stop()
+        check("NMTEGROOMS_ARGS %s" % ("used with --allow-env-args" if allow else "ignored without --allow-env-args"),
+              os.path.exists(f) == allow)
 
 
 def test_main(out):
@@ -182,8 +190,18 @@ def test_main(out):
         open_ports = [l for l in ns.splitlines() if l.split()[-1:] == [str(A.p.pid)] and "127.0.0.1:" not in l]
         check("helper opens no network port (test transport)", not open_ports, "%d" % len(open_ports))
 
-        D = Helper("D", tt + ["--identity", "new"], out); hs.append(D)
+        D = Helper("D", tt + ["--identity", "new", "--test-search"], out); hs.append(D)
         check("D ready", D.hello("another version"))
+        time.sleep(4)  # signed in
+        D.send("testsearch " + code)
+        got = {}
+        for _ in range(2):
+            m2 = D.expect(r"testsearch (bucket|id) (\d+) (\S+)", 20)
+            if m2:
+                got[m2.group(1)] = m2
+        mb, mi = got.get("bucket"), got.get("id")
+        check("room not listed in a bucket search", mb and mb.group(2) == "0", mb.group(0) if mb else "no answer")
+        print("   (search by id from outside: %s)" % (mi.group(0) if mi else "no answer"))
         D.send("join " + code)
         check("version check", D.expect(r"error version", 30))
         D.send("join ZZZZZZ")
@@ -593,12 +611,13 @@ def test_idfile(out):
                 os.remove(f)
 
 
-def mesh_start(out, tag, relay_flags, ids, limit=20.0):
+def mesh_start(out, tag, relay_flags, ids, limit=20.0, extra=None, hold=0):
     """One start of 4 helpers at once with real P2P. Returns (ok, detail)."""
     import select
     hs = []
     try:
-        hs = [Helper("%s-%d" % (tag, k), ["--identity-file", ids[k]] + (["--relay"] if relay_flags[k] else []), out) for k in range(4)]
+        extra = extra or [[], [], [], []]
+        hs = [Helper("%s-%d" % (tag, k), ["--identity-file", ids[k]] + (["--relay"] if relay_flags[k] else []) + extra[k], out) for k in range(4)]
         for h in hs:
             if not h.hello():
                 return False, "no ready"
@@ -653,10 +672,37 @@ def mesh_start(out, tag, relay_flags, ids, limit=20.0):
         detail = "data all 12 directions after %s s, mesh ok at all 4 after %s s%s" % (
             "%.1f" % worst if worst is not None else "never", "%.1f" % mworst if mworst is not None else "never",
             ", missing " + " ".join("%d>%d" % p for p in missing) if missing else "")
+        if hold:
+            time.sleep(hold)
         return ok, detail
     finally:
         for h in hs:
             h.stop()
+
+
+def test_repairs(out, repeats):
+    """Planted faults: one helper ignores a join (repairs: the owner's list "pm", or a second join when the
+    owner missed it), the owner drops the
+    keepalives of its first link try (repair: new try after 10 s). Real Epic, 4 helpers at once."""
+    ids = [os.path.join(out, "rid%d.txt" % k) for k in range(4)]
+    cases = (("missjoin", [[], [], ["--test-miss-join"], []], "added from the owner's list"),
+             ("missjoin-owner", [["--test-miss-join"], [], [], []], "no number after 8 s"),
+             ("droptry", [["--test-drop-first-try"], [], [], []], "trying again"))
+    try:
+        for case, extra, mark in cases:
+            if ARGS.case and case != ARGS.case:
+                continue
+            for i in range(repeats):
+                tag = "rep-%s-%02d" % (case, i)
+                ok, detail = mesh_start(out, tag, [False] * 4, ids, limit=25.0, extra=extra, hold=45 if i == 0 else 0)
+                text = "".join(open(os.path.join(out, "%s-%d.log" % (tag, k)), encoding="utf-8", errors="replace").read() for k in range(4))
+                fired = mark in text
+                check("repair %s start %d" % (case, i + 1), ok and fired, detail + ("; repair fired" if fired else "; repair NOT fired"))
+                time.sleep(4)
+    finally:
+        for f in ids:
+            if os.path.exists(f):
+                os.remove(f)
 
 
 def test_mesh(out, repeats):
@@ -691,9 +737,10 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, mesh (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ap.add_argument("--repeats", type=int, default=10)
+    ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry")
     ARGS = ap.parse_args()
     os.makedirs(ARGS.out, exist_ok=True)
     if ARGS.only in ("", "main"):
@@ -702,6 +749,8 @@ if __name__ == "__main__":
         test_offline(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
+    if ARGS.only == "repairs":
+        test_repairs(ARGS.out, ARGS.repeats)
     if ARGS.only == "mesh":
         test_mesh(ARGS.out, ARGS.repeats)
     if ARGS.only == "idfile":

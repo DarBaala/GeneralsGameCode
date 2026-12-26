@@ -46,6 +46,8 @@ static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "cl
 // options
 static string o_config, o_log, o_identityFile;
 static bool o_identityNew = false, o_testTransport = false, o_relay = false;
+static bool o_testSearch = false; // test only: "testsearch <code>" shows what a search finds
+static bool o_missJoin = false, o_dropFirstTry = false; // test only: planted faults for the two repairs
 static int o_max = 8;
 
 // log file: only with --log; never addresses, user ids, room codes or secrets
@@ -192,6 +194,9 @@ static int g_createTries = 0;
 static int g_searchTries = 0;
 static double g_nextSearch = 0, g_waitNumberUntil = 0;
 static EOS_HLobbySearch g_search = nullptr;
+static bool g_joinBusy = false, g_joinChecked = false, g_numberRetried = false;
+static double g_numberRetryAt = 0;
+static void startLeave(bool tell = true);
 static bool g_searchLockSeen = false; // the found room was locked (reason for a kick while joining)
 
 static bool g_roomSent = false;       // "room" told to the game
@@ -211,6 +216,7 @@ static double g_nextCheck = 0;
 struct Peer { bool joined = false; int conn = 0; /*0 none 1 direct 2 relay 3 interrupted*/ double lastPing = 0; bool accepted = false;
 	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; double sesChangedAt = 0; int lastKind = 1;
 	double heardAt = -100, upAt = -100, attemptAt = 0, retryAt = 0; uint16_t theirMask = 0; // keepalives both ways
+	int tries = 0; uint16_t upMask = 0; double upMaskAt = -100;
 	double outTokens = 0, outFill = 0; deque<vector<uint8_t>> outQ; size_t outQBytes = 0; unsigned outDropped = 0; };
 static const double RELAY_RATE = 600000.0;  // bytes per second towards a relayed player: Epic's relay drops bursts above ~700 KB/s
 static const double RELAY_BURST = 64000.0;
@@ -219,14 +225,24 @@ static Peer g_peer[9];
 static string g_peerSession[9];   // member attribute "s" of each number: random per helper process
 static string g_session;
 static uint16_t g_memberMask[9];
-// Epic's local copy of a lobby can miss a join ("MemberData update failed on unknown user"); a search by
-// id every 5 s brings the server's view, merged with the local one.
-static EOS_HLobbySearch g_tsearch = nullptr; static EOS_HLobbyDetails g_truthD = nullptr; static double g_truthStart = 0, g_nextTruth = 0;
-static map<string, double> g_leftAt; // when the local copy saw a member go  // member attribute "m" of each number: whom it hears both ways
+// Epic's local copy of a lobby can miss a join ("MemberData update failed on unknown user"). Repairs: the
+// owner writes who is present (attribute "pm"), others add those; keepalives carry whom the sender hears
+// both ways; a joiner without a number after 8 s joins again (the owner's copy may have missed it).
+static map<string, double> g_leftAt; // when the local copy saw a member go
+static double g_memberChangeAt = 0;
+static bool g_hiddenOver = false; // the hidden member left: its next join is seen
+static string g_hiddenMember;   // --test-miss-join: the local copy "never got" this member's join
+static int g_dropTryPeer = 0;   // --test-drop-first-try: keepalives of this player's first try are dropped  // member attribute "m" of each number: whom it hears both ways
 static string g_meshLine; static double g_meshSaid = 0;
 static bool initiator(int n) { return g_myNum && g_myNum < n; } // only the lower number of a pair opens the link
 static bool heard(int n) { return now() - g_peer[n].heardAt < 3; }
 static bool linkUp(int n) { return heard(n) && (g_peer[n].theirMask & (1u << g_myNum)); }
+static uint16_t peerMask(int n) // whom player n hears both ways: its member attribute, or its last keepalive
+{
+	uint16_t m = g_memberMask[n];
+	if (now() - g_peer[n].upMaskAt < 3) m |= g_peer[n].upMask;
+	return m;
+}
 static uint16_t myMask() { uint16_t m = 0; for (int n = 1; n <= 8; n++) if (n != g_myNum && linkUp(n)) m |= uint16_t(1u << n); return m; }
 
 static int numOf(const string& id) { if (id.empty()) return 0; for (int n = 1; n <= 8; n++) if (g_tab[n] == id) return n; return 0; }
@@ -238,8 +254,8 @@ static void resetRoom()
 	g_lobbyId.clear(); g_code.clear(); g_roomSent = false; g_myNum = g_ownerNum = 0;
 	for (int n = 0; n <= 8; n++) { g_tab[n].clear(); g_peer[n] = Peer(); g_peerSession[n].clear(); g_memberMask[n] = 0; }
 	g_meshLine.clear();
-	if (g_truthD) { EOS_LobbyDetails_Release(g_truthD); g_truthD = nullptr; }
-	g_leftAt.clear(); g_nextTruth = 0;
+	g_leftAt.clear(); g_memberChangeAt = 0; g_hiddenMember.clear(); g_hiddenOver = false; g_dropTryPeer = 0;
+	g_joinChecked = false; g_numberRetried = false;
 	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
 	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
 	g_lost = false; g_lostClosed = false;
@@ -322,9 +338,11 @@ static void fromPeer(const string& from, uint8_t channel, const uint8_t* data, u
 	if (n == 0 || n == g_myNum) { g_dropBad++; return; }
 	Peer& p = g_peer[n];
 	if (channel == 1) { // keepalive: 'p', number, mask of the numbers it hears (2 bytes)
+		if (n == g_dropTryPeer && p.tries <= 1) return; // planted fault
 		if (len <= 16) {
 			p.lastPing = p.heardAt = now();
 			if (len >= 4 && data[0] == 'p') p.theirMask = uint16_t(data[2] | (data[3] << 8));
+			if (len >= 6 && data[0] == 'p') { p.upMask = uint16_t(data[4] | (data[5] << 8)); p.upMaskAt = now(); }
 			if (linkUp(n)) p.upAt = now();
 			if (p.conn == 0 || p.conn == 3) setConn(n, o_testTransport ? 1 : p.lastKind); // traffic proves the link
 		}
@@ -401,7 +419,10 @@ static void acceptPeer(int n, bool answer = false)
 	if (o_testTransport || !N || !g_me || g_peer[n].accepted || g_tab[n].empty() || n == g_myNum) return;
 	if (!answer && (!initiator(n) || now() < g_peer[n].retryAt)) return;
 	EOS_P2P_AcceptConnectionOptions a = {}; a.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST; a.LocalUserId = g_me; a.RemoteUserId = idOf(g_tab[n]); a.SocketId = &g_sock;
-	if (EOS_P2P_AcceptConnection(N, &a) == EOS_EResult::EOS_Success) { g_peer[n].accepted = true; g_peer[n].attemptAt = now(); }
+	if (EOS_P2P_AcceptConnection(N, &a) == EOS_EResult::EOS_Success) {
+		g_peer[n].accepted = true; g_peer[n].attemptAt = now(); g_peer[n].tries++;
+		if (o_dropFirstTry && !answer && !g_dropTryPeer) { g_dropTryPeer = n; LOG("test: the first try of the link to %d is dropped", n); }
+	}
 }
 static void closePeer(int n)
 {
@@ -491,6 +512,11 @@ static EOS_HLobbyDetails copyDetails()
 
 static void startRejoin();
 static void pushUpdate();
+static string presentHex() // owner: numbers of the players it sees in the room
+{
+	uint16_t m = 0; for (int n = 1; n <= 8; n++) if (!g_tab[n].empty() && g_members.count(g_tab[n])) m |= uint16_t(1u << n);
+	char b[8]; snprintf(b, sizeof b, "%x", m); return b;
+}
 
 static void EOS_CALL onUpdate(const EOS_Lobby_UpdateLobbyCallbackInfo* d)
 {
@@ -531,10 +557,12 @@ static void pushUpdate()
 	string cur[9]; readTable(D, cur);
 	bool owner = amOwner();
 	bool lockNow = attrStr(D, "lock") == "1";
+	string pmNow = attrStr(D, "pm");
 	bool verMissing = attrStr(D, "ver").empty();
 	string myTp = o_testTransport ? memberAttrStr(D, g_me, "tp") : string();
 	string mySes = memberAttrStr(D, g_me, "s");
 	string myM = memberAttrStr(D, g_me, "m");
+	bool vChange = memberAttrStr(D, g_me, "v") != g_version;
 	char mHex[8]; snprintf(mHex, sizeof mHex, "%x", myMask());
 	EOS_LobbyDetails_Release(D);
 	bool change = false;
@@ -542,23 +570,26 @@ static void pushUpdate()
 		for (int n = 1; n <= 8; n++) if (cur[n] != g_tab[n]) change = true;
 		if (lockNow != g_lockAttr) change = true;
 		if (verMissing || g_needVer) change = true;
+		if (pmNow != presentHex()) change = true;
 	}
 	bool tpChange = o_testTransport && myTp != to_string(g_testPort);
 	bool sesChange = mySes != g_session;
 	bool mChange = myM != mHex;
-	if (!change && !tpChange && !sesChange && !mChange) return;
+	if (!change && !tpChange && !sesChange && !mChange && !vChange) return;
 	EOS_Lobby_UpdateLobbyModificationOptions mo = {}; mo.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST; mo.LocalUserId = g_me; mo.LobbyId = g_lobbyId.c_str();
 	EOS_HLobbyModification M = nullptr;
 	if (EOS_Lobby_UpdateLobbyModification(L, &mo, &M) != EOS_EResult::EOS_Success) return;
 	if (owner && change) {
 		addAttr(M, "ver", g_version, false);
 		addAttr(M, "lock", g_lockAttr ? "1" : "0", false);
+		addAttr(M, "pm", presentHex(), false);
 		for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; addAttr(M, k, g_tab[n].empty() ? "-" : g_tab[n], false); }
 		g_needVer = false;
 	}
 	if (tpChange) addAttr(M, "tp", to_string(g_testPort), true);
 	if (sesChange) addAttr(M, "s", g_session, true);
 	if (mChange) addAttr(M, "m", mHex, true);
+	if (vChange) addAttr(M, "v", g_version, true); // the owner gives a number only to the same version
 	if (now() - g_updWindow > 10) { g_updWindow = now(); g_updCount = 0; }
 	if (++g_updCount > 10) { EOS_LobbyModification_Release(M); g_updRetryAt = g_updWindow + 10; LOG("room updates paused (too many)"); return; }
 	EOS_Lobby_UpdateLobbyOptions uo = {}; uo.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST; uo.LobbyModificationHandle = M;
@@ -586,31 +617,47 @@ static void refresh()
 	if (!D) return;
 	EOS_LobbyDetails_GetLobbyOwnerOptions oo = {}; oo.ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST;
 	g_owner = idStr(EOS_LobbyDetails_GetLobbyOwner(D, &oo));
-	set<string> mem; map<string, int> tp; map<string, string> ses; map<string, uint16_t> masks;
+	set<string> mem; map<string, int> tp; map<string, string> ses, ver; map<string, uint16_t> masks;
 	for (EOS_ProductUserId u : membersOf(D)) {
-		string s = idStr(u); mem.insert(s);
+		string s = idStr(u);
+		if (o_missJoin && !g_hiddenOver && s != g_meStr && (g_hiddenMember.empty() || g_hiddenMember == s) && s != g_owner) {
+			if (g_hiddenMember.empty()) { g_hiddenMember = s; LOG("test: the join of one member is ignored by the local copy"); }
+			continue;
+		}
+		mem.insert(s);
 		ses[s] = memberAttrStr(D, u, "s");
+		ver[s] = memberAttrStr(D, u, "v");
 		masks[s] = (uint16_t)strtoul(memberAttrStr(D, u, "m").c_str(), nullptr, 16);
 		if (o_testTransport) { int p = atoi(memberAttrStr(D, u, "tp").c_str()); if (p > 0 && p < 65536) tp[s] = p; }
 	}
 	string lobbyTab[9]; readTable(D, lobbyTab);
-	if (g_truthD) { // members and numbers the local copy missed
-		for (EOS_ProductUserId u : membersOf(g_truthD)) {
-			string s = idStr(u);
-			if (mem.count(s)) continue;
-			auto l = g_leftAt.find(s); if (l != g_leftAt.end() && l->second >= g_truthStart) continue; // left after the search began
-			mem.insert(s);
-			ses[s] = memberAttrStr(g_truthD, u, "s");
-			masks[s] = (uint16_t)strtoul(memberAttrStr(g_truthD, u, "m").c_str(), nullptr, 16);
-			if (o_testTransport) { int p = atoi(memberAttrStr(g_truthD, u, "tp").c_str()); if (p > 0 && p < 65536) tp[s] = p; }
-			LOG("a member missing in the local copy of the room was added from the server");
+	bool iOwn = !g_owner.empty() && g_owner == g_meStr;
+	if (!iOwn) { // players the owner sees but the local copy missed
+		uint16_t pm = (uint16_t)strtoul(attrStr(D, "pm").c_str(), nullptr, 16);
+		for (int n = 1; n <= 8; n++) {
+			if (!(pm & (1u << n)) || lobbyTab[n].empty() || mem.count(lobbyTab[n])) continue;
+			auto l = g_leftAt.find(lobbyTab[n]); if (l != g_leftAt.end() && now() - l->second < 5) continue; // just left; the owner's list follows
+			mem.insert(lobbyTab[n]);
+			static set<string> told; if (told.insert(lobbyTab[n]).second) LOG("number %d added from the owner's list (missing in the local copy)", n);
 		}
-		string tt[9]; readTable(g_truthD, tt);
-		for (int n = 1; n <= 8; n++) if (lobbyTab[n].empty() && !tt[n].empty()) lobbyTab[n] = tt[n];
 	}
+	string lobbyVer = attrStr(D, "ver");
 	bool lobbyLock = attrStr(D, "lock") == "1";
 	EOS_LobbyDetails_Release(D);
 	if (!mem.count(g_meStr)) return; // not (yet) in the member list
+	if (g_st == St::WaitNumber && !g_joinChecked && !g_lost) { // checks a search did before joining
+		if (lobbyVer.empty()) return; // the owner has not written it yet
+		bool known = false; for (int n = 1; n <= 8; n++) if (lobbyTab[n] == g_meStr) known = true;
+		g_searchLockSeen = lobbyLock;
+		if (lobbyVer != g_version) { fail("version", "the room is for another version of the game"); startLeave(false); return; }
+		if (lobbyLock && !known) { fail("locked", "a match is running"); startLeave(false); return; }
+		g_joinChecked = true;
+	}
+	if (mem != g_members) g_memberChangeAt = now();
+	{ // a new number in the table (somebody joined, maybe unseen by the local copy) also counts as a change
+		static string lastTab; string tj; for (int n = 1; n <= 8; n++) tj += lobbyTab[n] + ",";
+		if (tj != lastTab) { lastTab = tj; g_memberChangeAt = now(); }
+	}
 	g_members = mem; if (o_testTransport) g_memberTestPort = tp;
 
 	if (amOwner()) {
@@ -624,6 +671,7 @@ static void refresh()
 		for (const string& m : g_members) {
 			if (numOf(m)) continue;
 			if (g_lockAttr) { kick(m, "locked"); continue; }
+			if (ver[m] != g_version) continue; // not checked in yet, or another version (it leaves by itself)
 			int pick = 0;
 			for (int n = 1; n <= o_max && !pick; n++) if (g_tab[n].empty()) pick = n;
 			for (int n = 1; n <= o_max && !pick; n++) if (!g_members.count(g_tab[n])) pick = n;
@@ -683,7 +731,7 @@ static void EOS_CALL onMemberStatus(const EOS_Lobby_LobbyMemberStatusReceivedCal
 	g_lobbyDirty = true;
 	string who = idStr(d->TargetUserId);
 	if (d->CurrentStatus == EOS_ELobbyMemberStatus::EOS_LMS_JOINED) g_leftAt.erase(who);
-	else if (d->CurrentStatus != EOS_ELobbyMemberStatus::EOS_LMS_PROMOTED) g_leftAt[who] = now();
+	else if (d->CurrentStatus != EOS_ELobbyMemberStatus::EOS_LMS_PROMOTED) { g_leftAt[who] = now(); if (who == g_hiddenMember) g_hiddenOver = true; }
 	if (who != g_meStr) {
 		int n = numOf(who);
 		LOG("lobby: number %d status %d", n, (int)d->CurrentStatus);
@@ -714,8 +762,8 @@ static void createLobby(const string& id)
 {
 	EOS_Lobby_CreateLobbyOptions o = {};
 	o.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST; o.LocalUserId = g_me; o.MaxLobbyMembers = (uint32_t)o_max;
-	o.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED; o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
-	o.BucketId = "nm"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_FALSE;
+	o.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE; // not listed in searches o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
+	o.BucketId = "nm"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_TRUE;
 	o.bRejoinAfterKickRequiresInvite = EOS_FALSE;
 	g_lobbyId = id;
 	EOS_Lobby_CreateLobby(L, &o, (void*)(intptr_t)g_gen, onCreate);
@@ -752,80 +800,34 @@ static void EOS_CALL onCreate(const EOS_Lobby_CreateLobbyCallbackInfo* d)
 }
 
 // ---------------------------------------------------------------- join
-static void EOS_CALL onFind(const EOS_LobbySearch_FindCallbackInfo* d);
-static void EOS_CALL onJoin(const EOS_Lobby_JoinLobbyCallbackInfo* d);
-static void startSearch()
+static void EOS_CALL onJoinById(const EOS_Lobby_JoinLobbyByIdCallbackInfo* d);
+// Rooms are not advertised: only who knows the code (= lobby id) can join, by id.
+static void startJoinById(const string& id)
 {
-	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
-	EOS_Lobby_CreateLobbySearchOptions so = {}; so.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST; so.MaxResults = 1;
-	if (EOS_Lobby_CreateLobbySearch(L, &so, &g_search) != EOS_EResult::EOS_Success) { fail("internal", "search"); resetRoom(); return; }
-	EOS_LobbySearch_SetLobbyIdOptions si = {}; si.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST; si.LobbyId = g_code.c_str();
-	EOS_LobbySearch_SetLobbyId(g_search, &si);
-	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
-	g_searchTries++; g_nextSearch = 0;
-	EOS_LobbySearch_Find(g_search, &fo, (void*)(intptr_t)g_gen, onFind);
+	EOS_Lobby_JoinLobbyByIdOptions o = {}; o.ApiVersion = EOS_LOBBY_JOINLOBBYBYID_API_LATEST; o.LobbyId = id.c_str(); o.LocalUserId = g_me;
+	o.bPresenceEnabled = EOS_FALSE; o.LocalRTCOptions = nullptr;
+	g_joinBusy = true; g_searchTries++; g_nextSearch = 0;
+	EOS_Lobby_JoinLobbyById(L, &o, (void*)(intptr_t)g_gen, onJoinById);
 }
-static void EOS_CALL onFind(const EOS_LobbySearch_FindCallbackInfo* d)
+static void EOS_CALL onJoinById(const EOS_Lobby_JoinLobbyByIdCallbackInfo* d)
 {
-	if ((int)(intptr_t)d->ClientData != g_gen || !g_search) return;
-	bool rejoin = g_lost;
-	if (!rejoin && g_st != St::Searching) return;
-	EOS_HLobbyDetails D = nullptr;
-	if (d->ResultCode == EOS_EResult::EOS_Success) {
-		EOS_LobbySearch_GetSearchResultCountOptions co = {}; co.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
-		if (EOS_LobbySearch_GetSearchResultCount(g_search, &co) > 0) {
-			EOS_LobbySearch_CopySearchResultByIndexOptions ci = {}; ci.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST; ci.LobbyIndex = 0;
-			EOS_LobbySearch_CopySearchResultByIndex(g_search, &ci, &D);
-		}
-	}
-	EOS_LobbySearch_Release(g_search); g_search = nullptr;
-	string ver = D ? attrStr(D, "ver") : string();
-	if (rejoin) {
-		if (D && !ver.empty()) {
-			LOG("rejoin: room found");
-			EOS_Lobby_JoinLobbyOptions jo = {}; jo.ApiVersion = EOS_LOBBY_JOINLOBBY_API_LATEST; jo.LobbyDetailsHandle = D; jo.LocalUserId = g_me; jo.bPresenceEnabled = EOS_FALSE;
-			EOS_Lobby_JoinLobby(L, &jo, (void*)(intptr_t)g_gen, onJoin);
-		} else if (d->ResultCode == EOS_EResult::EOS_Success || d->ResultCode == EOS_EResult::EOS_NotFound) {
-			LOG("rejoin: room gone, making it again");
-			createLobby(g_lobbyId);
-		} else LOG("rejoin search: %s", rs(d->ResultCode));
-		if (D) EOS_LobbyDetails_Release(D);
-		return;
-	}
-	if (!D || ver.empty()) {
-		if (D) EOS_LobbyDetails_Release(D);
-		bool net = d->ResultCode != EOS_EResult::EOS_Success && d->ResultCode != EOS_EResult::EOS_NotFound;
-		if (g_searchTries < 3) { g_nextSearch = now() + 1.5; return; }
-		LOG("search: %s", rs(d->ResultCode));
-		if (net) fail("network", rs(d->ResultCode)); else fail("notfound", "no room with this code");
-		resetRoom(); return;
-	}
-	string tab[9]; readTable(D, tab);
-	bool known = false; for (int n = 1; n <= 8; n++) if (tab[n] == g_meStr) known = true;
-	g_searchLockSeen = attrStr(D, "lock") == "1";
-	if (ver != g_version) { EOS_LobbyDetails_Release(D); fail("version", "the room is for another version of the game"); resetRoom(); return; }
-	if (g_searchLockSeen && !known) { EOS_LobbyDetails_Release(D); fail("locked", "a match is running"); resetRoom(); return; }
-	g_st = St::Joining;
-	EOS_Lobby_JoinLobbyOptions jo = {}; jo.ApiVersion = EOS_LOBBY_JOINLOBBY_API_LATEST; jo.LobbyDetailsHandle = D; jo.LocalUserId = g_me; jo.bPresenceEnabled = EOS_FALSE;
-	EOS_Lobby_JoinLobby(L, &jo, (void*)(intptr_t)g_gen, onJoin);
-	EOS_LobbyDetails_Release(D);
-}
-static void EOS_CALL onJoin(const EOS_Lobby_JoinLobbyCallbackInfo* d)
-{
+	g_joinBusy = false;
 	if ((int)(intptr_t)d->ClientData != g_gen) { if (d->ResultCode == EOS_EResult::EOS_Success && d->LobbyId) leaveLobbyQuiet(d->LobbyId); return; }
 	if (g_lost) {
 		if (d->ResultCode == EOS_EResult::EOS_Success) { LOG("back in the room"); g_lost = false; g_updBusy = false; g_lobbyDirty = true; }
+		else if (d->ResultCode == EOS_EResult::EOS_NotFound) { LOG("rejoin: room gone, making it again"); createLobby(g_lobbyId); }
 		else LOG("rejoin: %s", rs(d->ResultCode));
 		return;
 	}
 	if (g_st != St::Joining) return;
 	if (d->ResultCode == EOS_EResult::EOS_Success) {
 		g_lobbyId = d->LobbyId ? d->LobbyId : g_code;
-		g_st = St::WaitNumber; g_waitNumberUntil = now() + 20; g_lobbyDirty = true;
+		g_st = St::WaitNumber; g_waitNumberUntil = now() + 20; g_numberRetryAt = now() + 8; g_joinChecked = false; g_lobbyDirty = true;
 		LOG("joined, waiting for a number");
 		return;
 	}
 	LOG("join: %s", rs(d->ResultCode));
+	if (d->ResultCode == EOS_EResult::EOS_NotFound && g_searchTries < 3) { g_nextSearch = now() + 1.5; return; } // a room made just now
 	if (d->ResultCode == EOS_EResult::EOS_Lobby_TooManyPlayers) fail("full", "the room is full");
 	else if (d->ResultCode == EOS_EResult::EOS_NotFound) fail("notfound", "no room with this code");
 	else if (isNetworkError(d->ResultCode)) fail("network", rs(d->ResultCode));
@@ -843,7 +845,7 @@ static void leaveLobbyQuiet(const char* id)
 static bool g_leaveDone = false, g_leaveTell = true, g_leaving = false;
 static double g_leaveUntil = 0;
 static void EOS_CALL onLeave(const EOS_Lobby_LeaveLobbyCallbackInfo* d) { LOG("left the room: %s", rs(d->ResultCode)); g_leaveDone = true; }
-static void startLeave(bool tell = true)
+static void startLeave(bool tell)
 {
 	bool inLobby = !g_lobbyId.empty() && (g_st == St::InRoom || g_st == St::WaitNumber || g_st == St::Joining || g_st == St::Creating);
 	string id = g_lobbyId;
@@ -864,8 +866,8 @@ static void startRejoin()
 static void tickRejoin()
 {
 	if (!g_lost || g_lostClosed) return;
-	if (now() - g_lostSince > LOST_LIMIT) { g_lostClosed = true; say("closed lost"); LOG("no way back into the room for %d s", (int)LOST_LIMIT); return; }
-	if (now() < g_nextRejoin || !g_loggedIn || g_search) return;
+	if (now() - g_lostSince > LOST_LIMIT) { say("closed lost"); LOG("no way back into the room for %d s", (int)LOST_LIMIT); resetRoom(); return; }
+	if (now() < g_nextRejoin || !g_loggedIn || g_joinBusy) return;
 	g_nextRejoin = now() + 5;
 	EOS_HLobbyDetails D = copyDetails();
 	if (D) { // still a member? then the loss is over
@@ -873,7 +875,7 @@ static void tickRejoin()
 		EOS_LobbyDetails_Release(D);
 		if (in) { g_lost = false; g_lobbyDirty = true; LOG("still in the room"); return; }
 	}
-	startSearch(); // code == lobby id
+	startJoinById(g_lobbyId); // code == lobby id
 }
 
 // ---------------------------------------------------------------- sign-in (device id, renewed before expiry)
@@ -1059,7 +1061,7 @@ static void beginOp()
 {
 	Op op = g_op; g_op = Op::None;
 	if (op == Op::Create) { g_createTries = 0; startCreate(); }
-	else if (op == Op::Join) { g_code = g_joinCode; g_searchTries = 0; g_st = St::Searching; startSearch(); }
+	else if (op == Op::Join) { g_code = g_joinCode; g_searchTries = 0; g_st = St::Joining; startJoinById(g_code); }
 }
 static void requestOp(Op op)
 {
@@ -1073,6 +1075,29 @@ static vector<string> words(const string& s)
 	vector<string> v; size_t i = 0;
 	while (i < s.size()) { while (i < s.size() && s[i] == ' ') i++; size_t j = i; while (j < s.size() && s[j] != ' ') j++; if (j > i) v.push_back(s.substr(i, j - i)); i = j; }
 	return v;
+}
+static EOS_HLobbySearch g_testSearchId = nullptr;
+// test only: a search in the bucket, or by id; prints how many rooms it finds (rooms are not advertised)
+static void EOS_CALL onTestSearch(const EOS_LobbySearch_FindCallbackInfo* d)
+{
+	EOS_HLobbySearch h = (EOS_HLobbySearch)d->ClientData;
+	uint32_t n = 0;
+	if (d->ResultCode == EOS_EResult::EOS_Success) { EOS_LobbySearch_GetSearchResultCountOptions o = {}; o.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST; n = EOS_LobbySearch_GetSearchResultCount(h, &o); }
+	say("testsearch %s %u %s", h == g_testSearchId ? "id" : "bucket", n, rs(d->ResultCode));
+	EOS_LobbySearch_Release(h);
+}
+static void testSearch(const string& code, bool byId)
+{
+	EOS_Lobby_CreateLobbySearchOptions co = {}; co.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST; co.MaxResults = 10;
+	EOS_HLobbySearch h = nullptr; if (EOS_Lobby_CreateLobbySearch(L, &co, &h) != EOS_EResult::EOS_Success) { say("testsearch failed"); return; }
+	if (byId) { EOS_LobbySearch_SetLobbyIdOptions o = {}; o.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST; o.LobbyId = code.c_str(); EOS_LobbySearch_SetLobbyId(h, &o); g_testSearchId = h; }
+	else {
+		EOS_Lobby_AttributeData ad = {}; ad.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST; ad.Key = EOS_LOBBY_SEARCH_BUCKET_ID; ad.Value.AsUtf8 = "nm"; ad.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+		EOS_LobbySearch_SetParameterOptions o = {}; o.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST; o.Parameter = &ad; o.ComparisonOp = EOS_EComparisonOp::EOS_CO_EQUAL;
+		EOS_LobbySearch_SetParameter(h, &o);
+	}
+	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
+	EOS_LobbySearch_Find(h, &fo, h, onTestSearch);
 }
 static void command(const string& line)
 {
@@ -1115,34 +1140,7 @@ static void command(const string& line)
 		return;
 	}
 	if (c == "leave") { if (g_leaving && g_st == St::Idle) return; startLeave(); return; }
-}
-
-static void EOS_CALL onTruth(const EOS_LobbySearch_FindCallbackInfo* d)
-{
-	EOS_HLobbySearch S = g_tsearch; g_tsearch = nullptr;
-	if (!S) return;
-	if ((int)(intptr_t)d->ClientData == g_gen && d->ResultCode == EOS_EResult::EOS_Success) {
-		EOS_LobbySearch_GetSearchResultCountOptions co = {}; co.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
-		if (EOS_LobbySearch_GetSearchResultCount(S, &co) > 0) {
-			EOS_HLobbyDetails D = nullptr;
-			EOS_LobbySearch_CopySearchResultByIndexOptions ci = {}; ci.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST; ci.LobbyIndex = 0;
-			if (EOS_LobbySearch_CopySearchResultByIndex(S, &ci, &D) == EOS_EResult::EOS_Success && D) {
-				if (g_truthD) EOS_LobbyDetails_Release(g_truthD);
-				g_truthD = D; g_lobbyDirty = true;
-			}
-		}
-	}
-	EOS_LobbySearch_Release(S);
-}
-static void startTruth()
-{
-	EOS_Lobby_CreateLobbySearchOptions so = {}; so.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST; so.MaxResults = 1;
-	if (EOS_Lobby_CreateLobbySearch(L, &so, &g_tsearch) != EOS_EResult::EOS_Success) { g_tsearch = nullptr; return; }
-	EOS_LobbySearch_SetLobbyIdOptions si = {}; si.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST; si.LobbyId = g_lobbyId.c_str();
-	EOS_LobbySearch_SetLobbyId(g_tsearch, &si);
-	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
-	g_truthStart = now();
-	EOS_LobbySearch_Find(g_tsearch, &fo, (void*)(intptr_t)g_gen, onTruth);
+	if (c == "testsearch" && o_testSearch && g_loggedIn && w.size() > 1) { testSearch(w[1], false); testSearch(w[1], true); return; }
 }
 
 // ---------------------------------------------------------------- periodic work
@@ -1154,7 +1152,13 @@ static void timers()
 	if (!g_loginBusy && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_renewDue || (!g_loggedIn && (g_st != St::Idle || g_lost)))) startLogin();
 	if (g_loginLockWait && !g_loginBusy) startLogin();
 	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; unlockIdentity(); LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
-	if (g_st == St::Searching && g_nextSearch && t >= g_nextSearch && !g_search) startSearch();
+	if (g_st == St::Joining && g_nextSearch && t >= g_nextSearch && !g_joinBusy) startJoinById(g_code);
+	// no number after 8 s: the owner's copy of the room may have missed this join; join once more
+	if (g_st == St::WaitNumber && !g_numberRetried && t > g_numberRetryAt) {
+		g_numberRetried = true; LOG("no number after 8 s, joining again");
+		leaveLobbyQuiet(g_lobbyId.c_str());
+		g_st = St::Joining; g_searchTries = 0; g_nextSearch = t + 1.5; g_opStart = t;
+	}
 	if ((g_st == St::Creating || g_st == St::Searching || g_st == St::Joining) && t - g_opStart > 30) { fail("network", "no answer from the server"); startLeave(false); }
 	if (g_st == St::WaitNumber && t > g_waitNumberUntil) { fail("network", "the room owner gives no number"); startLeave(false); }
 	if (g_leaving && (g_leaveDone || t > g_leaveUntil)) { g_leaving = false; if (g_leaveTell) say("closed left"); }
@@ -1164,7 +1168,6 @@ static void timers()
 		if (!D) startRejoin(); else EOS_LobbyDetails_Release(D);
 	}
 	tickRejoin();
-	if (g_roomSent && !g_lost && g_st == St::InRoom && !g_tsearch && t > g_nextTruth && g_loggedIn) { g_nextTruth = t + 5; startTruth(); }
 	for (int n = 1; n <= 8; n++) {
 		Peer& p = g_peer[n];
 		if (!p.sesChangedAt || t - p.sesChangedAt < 4) continue;
@@ -1175,11 +1178,12 @@ static void timers()
 	if (t > g_nextPing && g_myNum) {
 		g_nextPing = t + 0.5;
 		uint16_t hm = 0; for (int n = 1; n <= 8; n++) if (heard(n)) hm |= uint16_t(1u << n);
-		uint8_t ping[4] = { 'p', (uint8_t)g_myNum, uint8_t(hm & 0xFF), uint8_t(hm >> 8) };
+		uint16_t um = myMask();
+		uint8_t ping[6] = { 'p', (uint8_t)g_myNum, uint8_t(hm & 0xFF), uint8_t(hm >> 8), uint8_t(um & 0xFF), uint8_t(um >> 8) };
 		for (int n = 1; n <= 8; n++) if (isTarget(n)) {
 			Peer& p = g_peer[n];
 			acceptPeer(n); // the lower number opens (again) when it is time
-			if (o_testTransport || p.accepted) transportSend(g_tab[n], 1, ping, 4);
+			if (o_testTransport || p.accepted) transportSend(g_tab[n], 1, ping, 6);
 			if (o_testTransport && p.conn && p.conn != 3 && t - p.lastPing > 5) setConn(n, 3);
 			// an attempt that brings no keepalive both ways within 10 s is closed and made again after 2 s
 			if (!o_testTransport && initiator(n) && p.accepted && !linkUp(n) && t - max(p.attemptAt, p.upAt) > 10) {
@@ -1194,7 +1198,7 @@ static void timers()
 			string wait;
 			for (int a = 1; a <= 8; a++) for (int b = a + 1; b <= 8; b++) {
 				if (g_tab[a].empty() || g_tab[b].empty() || !g_members.count(g_tab[a]) || !g_members.count(g_tab[b])) continue;
-				uint16_t ma = a == g_myNum ? myMask() : g_memberMask[a], mb = b == g_myNum ? myMask() : g_memberMask[b];
+				uint16_t ma = a == g_myNum ? myMask() : peerMask(a), mb = b == g_myNum ? myMask() : peerMask(b);
 				if (!(ma & (1u << b)) || !(mb & (1u << a))) wait += " " + to_string(a) + "-" + to_string(b);
 			}
 			string line = wait.empty() ? "mesh ok" : "mesh wait" + wait;
@@ -1234,9 +1238,10 @@ int main(int argc, char** argv)
 	timeBeginPeriod(1);
 	{ unsigned a = 0, b = 0; rand_s(&a); rand_s(&b); char t[20]; snprintf(t, sizeof t, "%08x%08x", a, b); g_session = t; }
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-	// switches: the command line, then NMTEGROOMS_ARGS (lets tests switch things on without changing the game)
+	// switches: the command line, then NMTEGROOMS_ARGS if --allow-env-args is given (tests switch things on through the game)
 	vector<string> args(argv + 1, argv + argc);
-	{
+	bool envArgs = false; for (auto& a : args) if (a == "--allow-env-args") envArgs = true; // only when the game asks for it
+	if (envArgs) {
 		char e[1024]; size_t n = 0;
 		if (getenv_s(&n, e, sizeof e, "NMTEGROOMS_ARGS") == 0 && n > 1) {
 			string v = e; size_t i = 0;
@@ -1258,6 +1263,9 @@ int main(int argc, char** argv)
 		else if (a == "--identity-file" && more) o_identityFile = args[++i];
 		else if (a == "--test-transport") o_testTransport = true;
 		else if (a == "--relay") o_relay = true;
+		else if (a == "--test-miss-join") o_missJoin = true;
+		else if (a == "--test-drop-first-try") o_dropFirstTry = true;
+		else if (a == "--test-search") o_testSearch = true;
 		else if (a == "--max" && more) o_max = max(2, min(8, atoi(args[++i].c_str())));
 	}
 	if (!o_log.empty()) g_log = _fsopen(o_log.c_str(), "a", _SH_DENYNO); // others may read it while it runs
