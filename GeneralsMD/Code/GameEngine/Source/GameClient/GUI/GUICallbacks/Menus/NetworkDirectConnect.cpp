@@ -332,7 +332,17 @@ static void roomsShowState()
 	// a new error once in a message box: the line on the screen is too short for most of them
 	const UnicodeString error = RoomLink::getErrorText();
 	if (!error.isEmpty() && error.compare(s_roomsShownError) != 0)
-		MessageBoxOk(UnicodeString(ROOMS_TITLE), error, nullptr);
+	{
+		GameWindow *box = MessageBoxOk(UnicodeString(ROOMS_TITLE), error, nullptr);
+		GameWindow *ok = box ? TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:ButtonOk")) : nullptr;
+		if (ok != nullptr)
+		{
+			Int x = 0, y = 0, w = 0, h = 0;
+			ok->winGetScreenPosition(&x, &y);
+			ok->winGetSize(&w, &h);
+			MatchLog::event("ui: rooms message OK at %d,%d size %d,%d", x, y, w, h);
+		}
+	}
 	s_roomsShownError = error;
 }
 
@@ -471,9 +481,10 @@ static void roomsInit(WindowLayout *layout)
 	GadgetButtonSetText(buttonHost, UnicodeString(L"\x0421\x043E\x0437\x0434\x0430\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442\x0443"));
 	GadgetButtonSetText(buttonJoin, UnicodeString(L"\x0412\x043E\x0439\x0442\x0438"));
 	GadgetComboBoxReset(comboboxRemoteIP);
-	if (s_roomsReturnCode.isNotEmpty())
+	extern AsciiString TheTestRoomCodeField;
+	if (s_roomsReturnCode.isNotEmpty() || TheTestRoomCodeField.isNotEmpty())
 	{
-		text.translate(s_roomsReturnCode);
+		text.translate(s_roomsReturnCode.isNotEmpty() ? s_roomsReturnCode : TheTestRoomCodeField);
 		GadgetComboBoxSetText(comboboxRemoteIP, text);
 	}
 

@@ -1490,6 +1490,18 @@ Int parseTestRoom(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @test -roomCodeField <code>: the rooms screen starts with this code in its field (pictures of the screen).
+AsciiString TheTestRoomCodeField;
+Int parseTestRoomCodeField(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestRoomCodeField = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // TheSuperHackers @test -lanLobby: with -lanTest, the copy opens the LAN lobby with its test address instead of a match.
 Bool TheTestLanLobby = FALSE;
 Int parseTestLanLobby(char *args[], int num)
@@ -2069,6 +2081,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-roomHelper", parseRoomHelper },
 	{ "-roomConfig", parseRoomConfig },
 	{ "-roomTest", parseTestRoom },
+	{ "-roomCodeField", parseTestRoomCodeField },
 	{ "-openListIndex", parseOpenListIndex },
 	{ "-movementMemo", parseMovementMemo },
 	{ "-desyncFrames", parseDesyncFrames },
