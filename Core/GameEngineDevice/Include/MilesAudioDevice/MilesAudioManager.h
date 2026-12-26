@@ -332,6 +332,12 @@ class MilesAudioManager : public AudioManager, public AudioDeviceListener
 		CriticalSectionClass m_playingStreamsCS;
 		CriticalSectionClass m_fadingAudioCS;
 
+		// TheSuperHackers @bugfix The end of a sound is handled on another thread, which keeps using the PlayingAudio it found after
+		// the list lock is gone, starts the next loop and can stop other sounds to free cache space. The main thread could delete
+		// the same sound at that moment. This lock is held for the whole handling and by everything that stops, deletes, adds or
+		// moves playing sounds. Order: this lock, then the list locks, then the cache mutex, then the device.
+		CriticalSectionClass m_completionCS;
+
 		AudioFileCache *m_audioCache;
 		PlayingAudio *m_binkHandle;
 		UnsignedInt m_num2DSamples;

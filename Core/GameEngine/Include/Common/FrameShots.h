@@ -78,6 +78,7 @@ public:
 	/// -crashTest <kind>:<frame>: ends the game on purpose at that logic frame, to see what each kind of fatal error leaves behind.
 	/// Kinds: av, stack, purecall, invparam, terminate, abort, heap, fastfail, thread, throw, exit.
 	static void setCrashTest(const char *kindAndFrame);
+	static void setRemoveDeviceFunction(void (*function)()); ///< for -crashTest gpu:<frame>
 	/// -soak <frames>[:<matches>]: a status line every 1800 frames (slowest frame, objects, players, memory). The match ends
 	/// at this frame or 300 frames after it is won; then the next command line skirmish starts in the same process, with the
 	/// seed one higher and the sides moved on by one, until so many matches are played. Then the game quits.

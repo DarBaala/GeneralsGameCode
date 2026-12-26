@@ -298,6 +298,10 @@ public:
 	static bool Is_Requested() { return Requested; }
 	static void Set_Requested(bool requested) { Requested = requested; }
 	static bool Is_Active() { return Device != nullptr; }
+	// The driver was restarted or the adapter is gone: nothing can be drawn with this device any more.
+	static bool Is_Removed();
+	// Test: ends the device as a driver restart does.
+	static void Test_Remove_Device();
 
 	static bool Init(void * hwnd);
 	// Why the last Init or Set_Resolution failed, for the message the game shows: the first failure since

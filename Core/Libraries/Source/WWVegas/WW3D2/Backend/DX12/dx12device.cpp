@@ -3864,6 +3864,20 @@ const char * DX12Device::Get_Failure_Reason()
 	return FailureReason;
 }
 
+bool DX12Device::Is_Removed()
+{
+	return D3D && D3D->GetDeviceRemovedReason() != S_OK;
+}
+
+void DX12Device::Test_Remove_Device()
+{
+	ComPtr<ID3D12Device5> device5;
+	if (D3D && SUCCEEDED(D3D.As(&device5)))
+	{
+		device5->RemoveDevice();
+	}
+}
+
 const char * DX12Device::Get_Adapter_Name()
 {
 	return AdapterName;

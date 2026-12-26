@@ -907,6 +907,7 @@ void W3DDisplay::init()
 		// TheSuperHackers @feature The shader cache lives in the user data folder (-userDataDir included).
 		DX12Device_Set_User_Data_Directory(TheGlobalData->getPath_UserData().str());
 		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
+		FrameShots::setRemoveDeviceFunction(&DX12Device::Test_Remove_Device);
 		CrashRecord::setDisplayRestoreFunction(&DX8Wrapper::Restore_Display_Mode_After_Crash);
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 		{
@@ -2015,6 +2016,14 @@ void W3DDisplay::draw()
 
 	if (TheGlobalData->m_headless)
 		return;
+
+	// TheSuperHackers @bugfix After a restart of the graphics driver the picture stayed frozen for good while the match went on.
+	// End with a crash record instead: after a new start the player can return to the match.
+	if (DX12Device::Is_Removed())
+	{
+		RELEASE_CRASH("The graphics driver was restarted or the graphics card was lost; the game cannot draw any more");
+		return;
+	}
 
 	// TheSuperHackers @feature bobtista 10/07/2026 Show messages for screenshots finished by the screenshot thread.
 	W3D_UpdateScreenshotMessages();

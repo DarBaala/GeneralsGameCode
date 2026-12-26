@@ -237,6 +237,7 @@ namespace
 {
 	// -crashTest helpers. They must not be found out by the compiler, so they go through volatile values.
 	volatile Int s_crashZero = 0;
+	void (*s_crashTestRemoveDevice)() = nullptr;
 
 #pragma warning(push)
 #pragma warning(disable : 4717) // recursive on all control paths: that is the point
@@ -307,9 +308,21 @@ namespace
 			throw (Int)(42 + s_crashZero);
 		else if (strcmp(kind, "exit") == 0)
 			ExitProcess(5);
+		else if (strcmp(kind, "gpu") == 0)
+		{
+			// Ends the graphics device; the next drawn frame ends the game.
+			if (s_crashTestRemoveDevice != nullptr)
+				s_crashTestRemoveDevice();
+			return;
+		}
 		printf("Crash test '%s' did not end the game\n", kind);
 		fflush(stdout);
 	}
+}
+
+void FrameShots::setRemoveDeviceFunction(void (*function)())
+{
+	s_crashTestRemoveDevice = function;
 }
 
 void FrameShots::setCrashTest(const char *kindAndFrame)

@@ -774,6 +774,7 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 					(int)m_playingStreams.size(), fileToPlay.str(), getEffectiveVolume(event), logVol, logPan, (int)m_device->streamLoopCount(stream));
 			}
 
+				CriticalSectionClass::LockClass completionLock(m_completionCS);
 				CriticalSectionClass::LockClass lock(m_playingStreamsCS);
 				m_playingStreams.push_back(newPlaying);
 				newPlaying = nullptr;
@@ -861,6 +862,7 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 							audioLogVoiceId(sample3D), event->getFilename().str(), getEffectiveVolume(event), (float)logVol,
 							(int)logRate, logMin, logMax, logOcclusion, event->getDelay());
 					}
+					CriticalSectionClass::LockClass completionLock(m_completionCS);
 					CriticalSectionClass::LockClass lock(m_playing3DSoundsCS);
 					m_playing3DSounds.push_back(newPlaying);
 					newPlaying = nullptr;
@@ -933,6 +935,7 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 							audioLogVoiceId(sample), event->getFilename().str(), getEffectiveVolume(event), logVol, logPan,
 							(int)logRate, event->getDelay());
 					}
+					CriticalSectionClass::LockClass completionLock(m_completionCS);
 					CriticalSectionClass::LockClass lock(m_playingSoundsCS);
 					m_playingSounds.push_back(newPlaying);
 					newPlaying = nullptr;
@@ -1099,6 +1102,7 @@ void MilesAudioManager::pauseAudioEvent( AudioHandle handle )
 //-------------------------------------------------------------------------------------------------
 void *MilesAudioManager::loadFileForRead( AudioEventRTS *eventToLoadFrom )
 {
+	CriticalSectionClass::LockClass completionLock(m_completionCS);
 	return m_audioCache->openFile(eventToLoadFrom);
 }
 
@@ -1168,6 +1172,7 @@ void MilesAudioManager::releasePlayingAudio( PlayingAudio *playing )
 //-------------------------------------------------------------------------------------------------
 void MilesAudioManager::stopPlayingAudio( PlayingAudio *playing, const char *why )
 {
+	CriticalSectionClass::LockClass completionLock(m_completionCS);
 	// The sample or stream reported its end (or a loop gap wait) through the Miles callback: eos, not a decision of the manager.
 	const Bool endedByItself = (playing->m_status == PS_Stopping);
 
@@ -1250,6 +1255,7 @@ void MilesAudioManager::releasePlayingAudioInListIfStopped(std::list<PlayingAudi
 {
 	std::list<PlayingAudio *>::iterator it;
 	PlayingAudio *playing;
+	CriticalSectionClass::LockClass completionLock(m_completionCS);
 	CriticalSectionClass::LockClass lock(cs);
 
 	for (it = list.begin(); it != list.end(); )
@@ -1682,6 +1688,7 @@ Bool MilesAudioManager::isCurrentlyPlaying( AudioHandle handle )
 //-------------------------------------------------------------------------------------------------
 void MilesAudioManager::notifyOfAudioCompletion( uintptr_t handle, UnsignedInt flags )
 {
+	CriticalSectionClass::LockClass completionLock(m_completionCS);
 	PlayingAudio *playing = findPlayingAudioFrom(handle, flags);
 	if (!playing) {
 		DEBUG_CRASH(("Audio has completed playing, but we can't seem to find it. - jkmcd"));
@@ -2494,6 +2501,7 @@ void MilesAudioManager::processPlayingList()
 	// Transfer streams to fade list when signaled.
 	//
 	{
+		CriticalSectionClass::LockClass completionLock(m_completionCS);
 		CriticalSectionClass::LockClass lock(m_playingStreamsCS);
 		for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ) {
 			playing = (*it);
@@ -2690,6 +2698,7 @@ Real MilesAudioManager::getFileLengthMS( AsciiString strToLoad ) const
 //-------------------------------------------------------------------------------------------------
 void MilesAudioManager::closeAnySamplesUsingFile( const void *fileToClose )
 {
+	CriticalSectionClass::LockClass completionLock(m_completionCS);
 	std::list<PlayingAudio *>::iterator it;
 	PlayingAudio *playing;
 
@@ -3199,7 +3208,7 @@ void MilesAudioManager::onVoiceDone( uintptr_t voice, UnsignedInt kind )
 //-------------------------------------------------------------------------------------------------
 AudioFileCache::AudioFileCache( AudioDevice *device ) : m_maxSize(0), m_currentlyUsedSize(0), m_mutexName("AudioFileCacheMutex"), m_device(device)
 {
-	m_mutex = CreateMutex(nullptr, FALSE, m_mutexName);
+	m_mutex = CreateMutex(nullptr, FALSE, nullptr); // not by name: every copy of the game on this PC would share it
 }
 
 //-------------------------------------------------------------------------------------------------
