@@ -324,6 +324,7 @@ static unsigned overlapping_node_count;
 static unsigned overlapping_polygon_count;
 static unsigned overlapping_vertex_count;
 static const unsigned MAX_OVERLAPPING_NODES=4096;
+static const unsigned MAX_OVERLAPPING_VERTICES=65535;	// DynamicVBAccessClass counts in 16 bits
 static SortingNodeStruct* overlapping_nodes[MAX_OVERLAPPING_NODES];
 
 // ----------------------------------------------------------------------------
@@ -347,11 +348,13 @@ void SortingRendererClass::Insert_To_Sorted_List(SortingNodeStruct *state)
 
 void SortingRendererClass::Insert_To_Sorting_Pool(SortingNodeStruct* state)
 {
-	if (overlapping_node_count>=MAX_OVERLAPPING_NODES) {
-		Release_Refs(state);
-		delete state;
-		WWASSERT(0);
-		return;
+	// TheSuperHackers @bugfix Draw what is collected so far when the pool is full. Nodes beyond the limit were dropped, and more
+	// than 65535 vertices were cut to 16 bits, so that the copy wrote past the end of the vertex buffer.
+	if (overlapping_node_count>=MAX_OVERLAPPING_NODES || overlapping_vertex_count+state->vertex_count>MAX_OVERLAPPING_VERTICES) {
+		bool old_enable=DX8Wrapper::_Is_Triangle_Draw_Enabled();
+		DX8Wrapper::_Enable_Triangle_Draw(_EnableTriangleDraw);
+		Flush_Sorting_Pool();
+		DX8Wrapper::_Enable_Triangle_Draw(old_enable);
 	}
 
 	overlapping_nodes[overlapping_node_count]=state;

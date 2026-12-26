@@ -2673,6 +2673,23 @@ void AIGroup::groupCreateFormation( CommandSourceType cmdSource )				///< Create
 	}
 }
 
+// TheSuperHackers @bugfix Special powers and command buttons can kill or deselect members of this group at once, which
+// removes them from the member list, up to the whole list. Walk over a copy of the IDs instead of over the list itself.
+static void collectMemberIDs( const std::list<Object *> &members, std::vector<ObjectID> &ids )
+{
+	ids.reserve( members.size() );
+	for( std::list<Object *>::const_iterator it = members.begin(); it != members.end(); ++it )
+	{
+		ids.push_back( (*it)->getID() );
+	}
+}
+
+static Object *findRemainingMember( AIGroup *group, ObjectID id )
+{
+	Object *object = TheGameLogic->findObjectByID( id );
+	return object != nullptr && object->getGroup() == group ? object : nullptr;
+}
+
 /**
  * The unit(s)/structure will perform it's special power -- special powers triggered by buildings
  * don't use AIUpdateInterfaces!!! No special power uses an AIUpdateInterface immediately, but special
@@ -2681,12 +2698,20 @@ void AIGroup::groupCreateFormation( CommandSourceType cmdSource )				///< Create
 void AIGroup::groupDoSpecialPower( UnsignedInt specialPowerID, UnsignedInt commandOptions )
 {
 	//This is the no target, no position version.
-	std::list<Object *>::iterator i;
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
+
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
 		//Special powers do a lot of different things, but the top level stuff doesn't use
 		//ai interface code. It finds the special power module and calls it directly for each object.
-		Object *object = (*i);
+		Object *object = findRemainingMember( this, memberIDs[m] );
+		if( object == nullptr )
+			continue;
 		const SpecialPowerTemplate *spTemplate = TheSpecialPowerStore->findSpecialPowerTemplateByID( specialPowerID );
 		if( spTemplate )
 		{
@@ -2721,19 +2746,21 @@ void AIGroup::groupDoSpecialPowerAtLocation( UnsignedInt specialPowerID, const C
 
 
 	//This one requires a position
-	std::list<Object *>::iterator i;
-	for( i = m_memberList.begin(); i != m_memberList.end(); )
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
+
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
 		//Special powers do a lot of different things, but the top level stuff doesn't use
 		//ai interface code. It finds the special power module and calls it directly for each object.
 
-		Object *object = (*i);
-
-    ++i; // just in case the act of specialpowering changes this list,
-         // like when the rebelambush happens over the ocean, and all the rebels drown
-         // and, of course, their slowdeath behavior calls deselect(), which naturally
-         // destroys the AIGroup list, in order to keep the selection sync'ed with the group.
-         // M Lorenzen... 8/23/03
+		Object *object = findRemainingMember( this, memberIDs[m] );
+		if( object == nullptr )
+			continue;
 
     const SpecialPowerTemplate *spTemplate = TheSpecialPowerStore->findSpecialPowerTemplateByID( specialPowerID );
 		if( spTemplate )
@@ -2768,13 +2795,21 @@ void AIGroup::groupDoSpecialPowerAtLocation( UnsignedInt specialPowerID, const C
 void AIGroup::groupDoSpecialPowerAtObject( UnsignedInt specialPowerID, Object *target, UnsignedInt commandOptions )
 {
 	//This one requires a target
-	std::list<Object *>::iterator i;
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
+
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
 		//Special powers do a lot of different things, but the top level stuff doesn't use
 		//ai interface code. It finds the special power module and calls it directly for each object.
 
-		Object *object = (*i);
+		Object *object = findRemainingMember( this, memberIDs[m] );
+		if( object == nullptr )
+			continue;
 		const SpecialPowerTemplate *spTemplate = TheSpecialPowerStore->findSpecialPowerTemplateByID( specialPowerID );
 		if( spTemplate )
 		{
@@ -2960,14 +2995,18 @@ void AIGroup::groupCombatDrop( Object *target, const Coord3D &pos, CommandSource
 //-------------------------------------------------------------------------------------
 void AIGroup::groupDoCommandButton( const CommandButton *commandButton, CommandSourceType cmdSource )
 {
-	std::list<Object *>::iterator i;
-	Object *source;
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
 
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
-
-		// get object
-		source = *i;
+		Object *source = findRemainingMember( this, memberIDs[m] );
+		if( source == nullptr )
+			continue;
 
 		source->doCommandButton( commandButton, cmdSource );
 	}
@@ -2980,14 +3019,18 @@ void AIGroup::groupDoCommandButton( const CommandButton *commandButton, CommandS
 //-------------------------------------------------------------------------------------
 void AIGroup::groupDoCommandButtonAtPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource )
 {
-	std::list<Object *>::iterator i;
-	Object *source;
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
 
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
-
-		// get object
-		source = *i;
+		Object *source = findRemainingMember( this, memberIDs[m] );
+		if( source == nullptr )
+			continue;
 
 		source->doCommandButtonAtPosition( commandButton, pos, cmdSource );
 	}
@@ -2999,14 +3042,18 @@ void AIGroup::groupDoCommandButtonAtPosition( const CommandButton *commandButton
 //-------------------------------------------------------------------------------------
 void AIGroup::groupDoCommandButtonUsingWaypoints( const CommandButton *commandButton, const Waypoint *way, CommandSourceType cmdSource )
 {
-	std::list<Object *>::iterator i;
-	Object *source;
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
 
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
-
-		// get object
-		source = *i;
+		Object *source = findRemainingMember( this, memberIDs[m] );
+		if( source == nullptr )
+			continue;
 
 		source->doCommandButtonUsingWaypoints( commandButton, way, cmdSource );
 	}
@@ -3018,14 +3065,18 @@ void AIGroup::groupDoCommandButtonUsingWaypoints( const CommandButton *commandBu
 //-------------------------------------------------------------------------------------
 void AIGroup::groupDoCommandButtonAtObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource )
 {
-	std::list<Object *>::iterator i;
-	Object *source;
+#if !RETAIL_COMPATIBLE_AIGROUP
+	// Defer deletion until the end of this function.
+	AIGroupPtr refThis(this);
+#endif
 
-	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	std::vector<ObjectID> memberIDs;
+	collectMemberIDs( m_memberList, memberIDs );
+	for( size_t m = 0; m < memberIDs.size(); ++m )
 	{
-
-		// get object
-		source = *i;
+		Object *source = findRemainingMember( this, memberIDs[m] );
+		if( source == nullptr )
+			continue;
 
 		source->doCommandButtonAtObject( commandButton, obj, cmdSource );
 	}
