@@ -173,6 +173,8 @@ void ShowDisconnectReconnectButton(Bool show)
 		instData.m_disabledText = quitData->m_disabledText;
 		instData.m_hiliteText = quitData->m_hiliteText;
 		instData.m_font = quitData->m_font;
+		// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
+		instData.m_owner = quitData->m_owner;
 
 		// as wide as Quit, at least for its text; left of Quit, or above it if there is no room
 		const Int buttonWidth = max(width, 180);

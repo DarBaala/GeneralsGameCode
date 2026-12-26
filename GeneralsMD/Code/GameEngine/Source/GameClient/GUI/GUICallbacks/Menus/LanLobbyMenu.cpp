@@ -390,6 +390,8 @@ static void createReturnButton()
 	instData.m_disabledText = look->m_disabledText;
 	instData.m_hiliteText = look->m_hiliteText;
 	instData.m_font = look->m_font;
+	// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
+	instData.m_owner = look->m_owner;
 
 	buttonReturn = TheWindowManager->gogoGadgetPushButton(buttonDirectConnect->winGetParent(),
 		buttonDirectConnect->winGetStatus() | WIN_STATUS_ENABLED, x, y + height + 6, width, height, &instData, look->m_font, FALSE);
