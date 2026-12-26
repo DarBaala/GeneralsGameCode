@@ -1,10 +1,12 @@
-"""roomui.py <out dir> [screens|way] [fake|real]
+"""roomui.py <out dir> [screens|way|mesh] [fake|real]
 Pictures and clicks of the rooms UI. Clicks and pictures go through the game's own click.req and shot.req (test builds, -lanTest).
   screens: one copy in one small VISIBLE window (800x600, -win): network menu -> rooms screen -> wrong code (message) -> OK ->
            create room -> game options with the code.
   way:     copy A in the visible window, copy B on a hidden desktop (smoothrun.exe): A creates a room, B joins by code, A presses
            PLAY before every pair is linked (the fake hub holds the mesh for 25 s), B leaves, B joins again, the host A leaves
            in the setup screen, then A is killed and no process started by A may stay behind.
+  mesh:    (fake only) A hosts, a member without a game takes number 2, B and C join the game; the hub says
+           "mesh wait 1-2 2-3 2-4 3-4": PLAY must wait (pair 3-4); then "mesh wait 1-2 2-3 2-4": PLAY may start.
   fake: the fake helper and hub of fakeroom.py (default); real: C:\\zh64\\exe\\rooms\\NMTEGRooms.exe with real P2P, one identity
         file per copy (deleted afterwards).
 Exe from LOSTEXE (a test build). Waits until the user is away (mousewatch), takes the test lock, ends the visible copy after at
@@ -162,7 +164,7 @@ def helper_args(mode, copy, port, me_dir, out):
     return ['-roomHelper', '"%s" -I "%s\\fakeroom.py" helper --hub %d --id ui%s' % (sys.executable, me_dir, port, copy.name)]
 
 
-def screens(out, mode, t0, port, me_dir):
+def screens(out, mode, t0, port, me_dir, hub):
     a = Copy('A', out, t0)
     a.start(['-lanTest', '0/2/211', '-roomCodeField', WRONG] + helper_args(mode, a, port, me_dir, out))
     copies = [a]
@@ -186,7 +188,7 @@ def screens(out, mode, t0, port, me_dir):
     return copies, 0 if a.shot('5_options') else 1
 
 
-def way(out, mode, t0, port, me_dir):
+def way(out, mode, t0, port, me_dir, hub):
     a = Copy('A', out, t0); b = Copy('B', out, t0)
     copies = [a, b]
     a.start(['-lanTest', '0/2/211'] + helper_args(mode, a, port, me_dir, out))
@@ -204,18 +206,32 @@ def way(out, mode, t0, port, me_dir):
     b.click(JOIN, 'join by code', 0)
     if not b.wait(r'rooms: in a room as number 2', 20) or not a.wait(r'rooms: player 2 joined', 10):
         return copies, 1
-    time.sleep(3)
-    a.click(PLAY, 'PLAY before the links stand', 1.5)
-    waited = a.wait(r'rooms: the start waits', 5) is not None
+    if mode == 'fake':
+        # the fake hub holds the mesh for 25 s: PLAY must wait and say who is still connecting
+        time.sleep(3)
+        a.click(PLAY, 'PLAY before the links stand', 1.5)
+        waited = a.wait(r'rooms: the start waits', 5) is not None
+    else:
+        # real links stand within seconds, and PLAY would then really start: only the time until the mesh is ready is measured
+        joined = time.time(); waited = False
+        while time.time() - joined < 30 and not waited:
+            ls = a.lines()
+            first = max(i for i, l in enumerate(ls) if 'rooms: player 2 joined' in l)
+            mesh = [l for l in ls[first:] if 'rooms: mesh ' in l]
+            # ready when the last mesh line after the join says ok (a helper may skip "wait" when the link stands at once)
+            waited = bool(mesh) and 'mesh ok' in mesh[-1] or (not mesh and any('mesh ok' in l for l in ls[:first]) and time.time() - joined > 8)
+            time.sleep(0.3)
+        a.say('mesh ready=%d %.1f s after the join' % (waited, time.time() - joined))
+        time.sleep(1)
     a.shot('6_two_players_wait')
     b.shot('7_guest')
     b.click(BACK_OPTIONS, 'guest leaves (back)', 0)
-    if not a.wait(r'rooms: player 2 left', 15):
+    if not a.wait(r'rooms: player \d left', 15):
         return copies, 1
     time.sleep(2)
     a.shot('8_guest_left')
     b.click(JOIN, 'guest joins again', 0)
-    if not a.wait(r'rooms: player 2 joined', 20, nth=2):
+    if not a.wait(r'rooms: player \d joined', 20, nth=2):
         return copies, 1
     time.sleep(5)
     a.click(BACK_OPTIONS, 'host leaves in the setup screen', 0)
@@ -230,6 +246,47 @@ def way(out, mode, t0, port, me_dir):
     left = [c for c in children if c in processes()]
     a.say('killed; it had %d child processes, %d still run 3 s later%s' % (len(children), len(left), ' ORPHAN' if left else ''))
     return copies, 0 if waited and not left else 1
+
+
+def meshcheck(out, mode, t0, port, me_dir, hub):
+    """Review fault 2: number 2 is in the room but not in the game, the helper says "mesh wait 1-2 2-3 2-4 3-4"; the host's start
+    must wait for the pair 3-4. With "mesh wait 1-2 2-3 2-4" (only pairs with the player outside the game) it may start."""
+    def tell(line):
+        hub.stdin.write((line + '\n').encode()); hub.stdin.flush()
+    a = Copy('A', out, t0); b = Copy('B', out, t0); c = Copy('C', out, t0)
+    copies = [a, b, c]
+    a.start(['-lanTest', '0/3/211'] + helper_args(mode, a, port, me_dir, out))
+    if not a.find_window() or not a.open_rooms():
+        return copies, 2
+    a.click(CREATE, 'create room', 0)
+    if not a.wait(r'rooms: the code is shown', 20):
+        return copies, 2
+    code = open(a.d + r'\roomcode.txt').read().strip()
+    tell('ghost')
+    if not a.wait(r'rooms: player 2 joined', 5):
+        return copies, 1
+    for guest, slot in ((b, 1), (c, 2)):
+        guest.start(['-lanTest', '%d/3/211' % slot, '-roomCodeField', code] + helper_args(mode, guest, port, me_dir, out), hidden=True, seconds=150)
+    time.sleep(2)
+    for guest in (b, c):
+        if not guest.open_rooms():
+            return copies, 2
+        guest.click(JOIN, 'join by code', 0)
+    if not a.wait(r'rooms: player 4 joined', 25):
+        return copies, 1
+    time.sleep(5)  # the guests get into the game of A
+    tell('mesh wait 1-2 2-3 2-4 3-4')
+    time.sleep(2)
+    a.click(PLAY, 'PLAY with 3-4 not linked', 1.5)
+    refused = a.wait(r'rooms: the start waits, pairs without a link among players 0x18', 5) is not None
+    a.shot('10_mesh_3_4_missing')
+    tell('mesh wait 1-2 2-3 2-4')
+    time.sleep(2)
+    before = sum('rooms: the start waits' in l for l in a.lines())
+    a.click(PLAY, 'PLAY with only the pairs of the player outside the game missing', 3)
+    after = sum('rooms: the start waits' in l for l in a.lines())
+    a.say('start refused with 3-4 missing: %d; start refused again without it: %d' % (refused, after > before))
+    return copies, 0 if refused and after == before else 1
 
 
 def inner(out, scene, mode):
@@ -247,7 +304,7 @@ def inner(out, scene, mode):
         time.sleep(1)
     copies, result = [], 1
     try:
-        copies, result = (way if scene == 'way' else screens)(out, mode, t0, port, me_dir)
+        copies, result = {'way': way, 'mesh': meshcheck}.get(scene, screens)(out, mode, t0, port, me_dir, hub)
         for c in copies:
             c.log_summary()
     finally:
