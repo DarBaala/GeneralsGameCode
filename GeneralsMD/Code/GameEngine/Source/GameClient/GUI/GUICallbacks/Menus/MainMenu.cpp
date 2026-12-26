@@ -55,6 +55,7 @@
 #include "GameClient/HeaderTemplate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Shell.h"
+#include "GameClient/GadgetPushButton.h"
 #include "GameClient/ShellHooks.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
@@ -432,6 +433,92 @@ static void initLabelVersion()
 }
 
 //-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 The third item of the network menu, "\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG" (rooms over the internet), under
+// Online and LAN. The layout file has no such button: it is made at run time with the look of the LAN button where Back was, Back
+// and the frame of the menu move down by one row. It follows the LAN button when the menu group flashes in and out.
+//-------------------------------------------------------------------------------------------------
+static GameWindow *buttonRooms = nullptr;
+extern void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode);
+
+static void createRoomsButton()
+{
+	const NameKeyType roomsID = TheNameKeyGenerator->nameToKey("MainMenu.wnd:ButtonRoomsNMTEG");
+	buttonRooms = TheWindowManager->winGetWindowFromId(parentMainMenu, roomsID);
+	if (buttonRooms != nullptr || buttonNetwork == nullptr || buttonOnline == nullptr)
+		return;	// made already (the main menu keeps its windows when it comes back)
+	GameWindow *buttonBack = TheWindowManager->winGetWindowFromId(parentMainMenu, buttonMultiBackID);
+
+	Int x = 0, y = 0, width = 0, height = 0, onlineX = 0, onlineY = 0;
+	buttonNetwork->winGetPosition(&x, &y);
+	buttonNetwork->winGetSize(&width, &height);
+	buttonOnline->winGetPosition(&onlineX, &onlineY);
+	const Int step = y - onlineY;
+	if (step <= 0)
+		return;
+	const WinInstanceData *look = buttonNetwork->winGetInstanceData();
+
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+	memcpy(instData.m_enabledDrawData, look->m_enabledDrawData, sizeof(instData.m_enabledDrawData));
+	memcpy(instData.m_disabledDrawData, look->m_disabledDrawData, sizeof(instData.m_disabledDrawData));
+	memcpy(instData.m_hiliteDrawData, look->m_hiliteDrawData, sizeof(instData.m_hiliteDrawData));
+	instData.m_enabledText = look->m_enabledText;
+	instData.m_disabledText = look->m_disabledText;
+	instData.m_hiliteText = look->m_hiliteText;
+	instData.m_font = look->m_font;
+	// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
+	instData.m_owner = look->m_owner;
+
+	buttonRooms = TheWindowManager->gogoGadgetPushButton(buttonNetwork->winGetParent(),
+		buttonNetwork->winGetStatus() | WIN_STATUS_ENABLED, x, y + step, width, height, &instData, look->m_font, FALSE);
+	if (buttonRooms == nullptr)
+		return;
+	buttonRooms->winSetWindowId(roomsID);
+	GadgetButtonSetText(buttonRooms, UnicodeString(L"\x041A\x041E\x041C\x041D\x0410\x0422\x042B NMTEG"));
+
+	// Back one row lower, the frame and its inner window one row taller
+	if (buttonBack != nullptr)
+	{
+		Int backX = 0, backY = 0;
+		buttonBack->winGetPosition(&backX, &backY);
+		buttonBack->winSetPosition(backX, backY + step);
+	}
+	GameWindow *frames[2] = { dropDownWindows[DROPDOWN_MULTIPLAYER],
+		TheWindowManager->winGetWindowFromId(parentMainMenu, TheNameKeyGenerator->nameToKey("MainMenu.wnd:EarthMap1")) };
+	for (Int i = 0; i < 2; ++i)
+	{
+		if (frames[i] == nullptr)
+			continue;
+		Int frameWidth = 0, frameHeight = 0;
+		frames[i]->winGetSize(&frameWidth, &frameHeight);
+		frames[i]->winSetSize(frameWidth, frameHeight + step);
+	}
+	Int screenX = 0, screenY = 0;
+	buttonRooms->winGetScreenPosition(&screenX, &screenY);
+	MatchLog::event("ui: rooms button at %d,%d size %d,%d", screenX, screenY, width, height);
+}
+
+/// The button shows, hides and is enabled with the LAN button (the flash of the menu group handles only the windows it knows).
+static void updateRoomsButton()
+{
+	if (buttonRooms == nullptr || buttonNetwork == nullptr)
+		return;
+	const Bool hidden = buttonNetwork->winIsHidden();
+	if (buttonRooms->winIsHidden() != hidden)
+		buttonRooms->winHide(hidden);
+	const Bool enabled = BitIsSet(buttonNetwork->winGetStatus(), WIN_STATUS_ENABLED);
+	if (BitIsSet(buttonRooms->winGetStatus(), WIN_STATUS_ENABLED) != enabled)
+		buttonRooms->winEnable(enabled);
+}
+
+static void openRoomsScreen(const AsciiString &returnCode)
+{
+	NetworkDirectConnectSetRoomsMode(TRUE, returnCode);
+	TheShell->push("Menus/NetworkDirectConnect.wnd");
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Initialize the main menu */
 //-------------------------------------------------------------------------------------------------
 void MainMenuInit( WindowLayout *layout, void *userData )
@@ -529,6 +616,7 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	dropDownWindows[DROPDOWN_DIFFICULTY] = TheWindowManager->winGetWindowFromId( parentMainMenu, TheNameKeyGenerator->nameToKey( "MainMenu.wnd:MapBorder4" ) );
 	for(i = 1; i < DROPDOWN_COUNT; ++i)
 		dropDownWindows[i]->winHide(TRUE);
+	createRoomsButton();
 
 	initialHide();
 
@@ -792,6 +880,14 @@ static Bool s_returnAsked = FALSE;
 
 static void returnAskYes()
 {
+	// a match of a room: the rooms screen enters the room again and then starts the return
+	AsciiString roomCode;
+	if (MatchReturn::getRoomCode(&roomCode))
+	{
+		buttonPushed = TRUE;
+		openRoomsScreen(roomCode);
+		return;
+	}
 	UnicodeString why;
 	Bool canRetry = FALSE;
 	if (MatchReturn::start(&why, &canRetry))
@@ -846,6 +942,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	{
 		return;
 	}
+	updateRoomsButton();
 	// TheSuperHackers @feature The reason why the lost player flow ended the last match, once.
 	{
 		const UnicodeString matchEndReason = DisconnectManager::takeMatchEndReason();
@@ -1504,6 +1601,17 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				TheShell->push( "Menus/LanLobbyMenu.wnd" );
 
 				TheScriptEngine->signalUIInteract(TheShellHookNames[SHELL_SCRIPT_HOOK_MAIN_MENU_NETWORK_SELECTED]);
+			}
+			else if( buttonRooms != nullptr && control == buttonRooms )
+			{
+				if(dontAllowTransitions)
+					break;
+				dontAllowTransitions = TRUE;
+				buttonPushed = TRUE;
+				dropDownWindows[DROPDOWN_MULTIPLAYER]->winHide(FALSE);
+				TheTransitionHandler->reverse("MainMenuMultiPlayerMenuTransitionToNext");
+				MatchLog::event("ui: rooms button pressed");
+				openRoomsScreen(AsciiString::TheEmptyString);
 			}
 			else if( controlID == optionsID )
 			{

@@ -34,6 +34,7 @@
 #include "Common/GameEngine.h"
 //#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/udp.h"
+#include "GameNetwork/RoomLink.h"
 
 
 //-------------------------------------------------------------------------
@@ -117,12 +118,17 @@ AsciiString GetWSAErrorString( Int error )
 UDP::UDP()
 {
   fd=0;
+  m_room=FALSE;
 }
 
 UDP::~UDP()
 {
 	if (fd)
+	{
+		if (m_room)
+			RoomLink::socketClosed(fd);
 		closesocket(fd);
+	}
 }
 
 Int UDP::Bind(const char *Host,UnsignedShort port)
@@ -146,6 +152,16 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
 {
   int retval;
   int status;
+
+  // A room address: the socket is bound to loopback only, the helper of the rooms carries the packets.
+  const UnsignedInt askedIP=IP;
+  const UnsignedShort askedPort=Port;
+  m_room=RoomLink::wantsRoomSocket(IP);
+  if (m_room)
+  {
+    IP=INADDR_LOOPBACK;
+    Port=0;
+  }
 
   IP=htonl(IP);
   Port=htons(Port);
@@ -188,6 +204,13 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
   retval=SetBlocking(FALSE);
   if (retval==-1)
     fprintf(stderr,"Couldn't set nonblocking mode!\n");
+
+  if (m_room)
+  {
+    RoomLink::socketOpened(fd, myPort);
+    myIP=askedIP;
+    myPort=askedPort;
+  }
 
   return(OK);
 }
@@ -236,6 +259,13 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
 
   // This happens frequently
   if ((IP==0)||(port==0)) return(ADDRNOTAVAIL);
+
+  if (m_room)
+  {
+    // the port is the same for everybody in the room, as on a LAN
+    ClearStatus();
+    return RoomLink::send(msg, len, IP);
+  }
 
 #ifdef _UNIX
   errno=0;
@@ -288,6 +318,21 @@ static int receiveSkippingErrors(Int fd, char *msg, int len, sockaddr_in *from)
 Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
 {
   Int retval;
+
+  if (m_room)
+  {
+    // the sender is player n of the room: address 10.77.0.n, our own port (the same for everybody, as on a LAN)
+    Int number=0;
+    retval=RoomLink::receive(fd, msg, len, &number);
+    if (retval>0 && from!=nullptr)
+    {
+      memset(from, 0, sizeof(*from));
+      from->sin_family=AF_INET;
+      from->sin_addr.s_addr=htonl(RoomLink::addressOf(number));
+      from->sin_port=htons(myPort);
+    }
+    return(retval);
+  }
 
   if (from!=nullptr)
   {

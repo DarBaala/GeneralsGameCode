@@ -31,6 +31,7 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/LANGameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameNetwork/RoomLink.h"
 
 #include <shlobj.h>
 
@@ -39,7 +40,8 @@ namespace MatchReturn
 namespace
 {
 	const UnsignedInt FILE_MAGIC = 0x54524D4E;					// "NMRT"
-	const UnsignedShort FILE_VERSION = 1;
+	const UnsignedShort FILE_VERSION = 2;			// 2: the code of the room
+	const Int ROOM_CODE_LENGTH = 16;
 	const Int OPTIONS_MAX = 2048;
 	const Int NAME_LENGTH = 16;
 	const UnsignedInt REFRESH_TIME = 30 * 1000;
@@ -64,6 +66,7 @@ namespace
 		UnsignedByte token[TOKEN_SIZE];
 		Int64 writtenUtc;							// FILETIME
 		WideChar names[MAX_SLOTS][NAME_LENGTH];
+		char roomCode[ROOM_CODE_LENGTH];			// a match of a room (NMTEG rooms): the room is entered again first; else empty
 	};
 #pragma pack(pop)
 
@@ -97,6 +100,7 @@ namespace
 		L"\x0414\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x043D\x0435 \x043C\x043E\x0433\x0443\x0442 \x0432\x0437\x044F\x0442\x044C \x044D\x0442\x043E\x0442 \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440 \x043E\x0431\x0440\x0430\x0442\x043D\x043E. / The other players cannot take this computer back.",
 		L"\x0412\x0430\x0448 \x043C\x0430\x0442\x0447 \x0435\x0449\x0451 \x0438\x0434\x0451\x0442. \x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F? / Your match is still running. Go back?",
 		L"\x0421\x0435\x0442\x0435\x0432\x043E\x0433\x043E \x0430\x0434\x0440\x0435\x0441\x0430 \x043C\x0430\x0442\x0447\x0430 \x043F\x043E\x043A\x0430 \x043D\x0435\x0442 \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435: Radmin VPN \x0438\x043B\x0438 Hamachi \x0435\x0449\x0451 \x043D\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0451\x043D. \x041F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x0435 \x0435\x0433\x043E \x0438 \x043F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0441\x043D\x043E\x0432\x0430. / The network address of the match is not on this computer yet: Radmin VPN or Hamachi is not connected. Connect it and try again.",
+		L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x043A\x043E\x043C\x043D\x0430\x0442\x0443 \x043C\x0430\x0442\x0447\x0430. \x041F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0435\x0449\x0451 \x0440\x0430\x0437. / Could not enter the room of the match again. Try again.",
 	};
 
 	Int64 nowUtc()
@@ -164,6 +168,7 @@ namespace
 			return LOAD_DAMAGED;
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 			header.names[i][NAME_LENGTH - 1] = 0;
+		header.roomCode[ROOM_CODE_LENGTH - 1] = 0;
 		data[sizeof(FileHeader) + optionsLength] = 0;
 		out->options = options;
 		return LOAD_OK;
@@ -236,6 +241,8 @@ void update(const GameInfo *game, Int localSlot, const UnsignedByte *token)
 	header.seed = game->getSeed();
 	header.localIP = own->getIP();
 	header.localSlot = (UnsignedByte)localSlot;
+	if (RoomLink::isRoomAddress(header.localIP) && RoomLink::isInRoom())
+		strncpy(header.roomCode, RoomLink::getCode().str(), ROOM_CODE_LENGTH - 1);
 	memcpy(header.token, token, TOKEN_SIZE);
 	header.writtenUtc = nowUtc();
 	for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -295,9 +302,24 @@ static Bool startFromFile(UnicodeString *why, Bool *canRetry)
 	const FileHeader &header = loaded.header;
 	const MapMetaData *md = nullptr;
 
+	// A match of a room: the copy must be in that room again, with the same number (the helper gives it back to the same
+	// identity). The rooms screen enters the room first, see getRoomCode.
+	if (header.roomCode[0] != 0)
+	{
+		if (!RoomLink::isInRoom() || RoomLink::getCode() != header.roomCode
+				|| RoomLink::addressOf(RoomLink::getMyNumber()) != header.localIP)
+		{
+			MatchLog::event("return: the room of the match is not entered (number %d)", RoomLink::getMyNumber());
+			if (why)
+				*why = getText(TEXT_NO_ROOM);
+			if (canRetry)
+				*canRetry = TRUE;
+			return FALSE;
+		}
+	}
 	// The address of the match must be on this computer (loopback for test copies). Radmin or Hamachi may still be
 	// connecting after a restart: say so and let the player try again, the file stays.
-	if ((header.localIP >> 24) != 127)
+	else if ((header.localIP >> 24) != 127)
 	{
 		const UnsignedInt found = AdapterChoice::chooseForThisComputer(header.localIP);
 		if (found != 0 && found != header.localIP)
@@ -388,7 +410,7 @@ Bool start(UnicodeString *why, Bool *canRetry)
 	if (startFromFile(&reason, canRetry))
 		return TRUE;
 	static const char *const s_names[TEXT_COUNT] = { "button", "no file", "too old", "other build", "no map", "other address",
-		"damaged", "not found", "refused", "question", "address not there yet" };
+		"damaged", "not found", "refused", "question", "address not there yet", "room not entered" };
 	Int id = -1;
 	for (Int i = 0; i < TEXT_COUNT; ++i)
 		if (reason.compare(getText((TextId)i)) == 0)
@@ -397,6 +419,17 @@ Bool start(UnicodeString *why, Bool *canRetry)
 	if (why)
 		*why = reason;
 	return FALSE;
+}
+
+Bool getRoomCode(AsciiString *code)
+{
+	Loaded loaded;
+	Bool forgetIt = FALSE;
+	if (!check(&loaded, nullptr, &forgetIt) || loaded.header.roomCode[0] == 0)
+		return FALSE;
+	if (code)
+		*code = loaded.header.roomCode;
+	return TRUE;
 }
 
 Bool isStarting()

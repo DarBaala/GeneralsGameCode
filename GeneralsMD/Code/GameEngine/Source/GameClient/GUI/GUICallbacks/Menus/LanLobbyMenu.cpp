@@ -372,7 +372,8 @@ static void playerTooltip(GameWindow *window,
 static void createReturnButton()
 {
 	buttonReturn = nullptr;
-	if (buttonDirectConnect == nullptr || !MatchReturn::isOffered(nullptr))
+	// a match of a room goes back through the rooms screen, which enters the room first
+	if (buttonDirectConnect == nullptr || !MatchReturn::isOffered(nullptr) || MatchReturn::getRoomCode(nullptr))
 		return;
 
 	Int x = 0, y = 0, width = 0, height = 0;

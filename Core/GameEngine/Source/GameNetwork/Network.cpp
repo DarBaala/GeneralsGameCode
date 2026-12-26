@@ -906,6 +906,10 @@ void Network::updateReturn()
 		UnicodeString reason;
 		reason.format(L" %d", (Int)reply.result);
 		text.concat(reason);
+		// TheSuperHackers @tweak DarBaala 26/12/2026 "Still in" is the normal first answer while the others still wait for the
+		// lost connection (about 20 s); the request is repeated by itself, so no alarming text for it.
+		if (reply.result == ConnectionManager::RETURN_RESULT_STILL_IN)
+			text = L"\x0414\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x0435\x0449\x0451 \x0436\x0434\x0443\x0442 \x0441\x0442\x0430\x0440\x043E\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435, \x043F\x043E\x0432\x0442\x043E\x0440 \x0447\x0435\x0440\x0435\x0437 \x043D\x0435\x0441\x043A\x043E\x043B\x044C\x043A\x043E \x0441\x0435\x043A\x0443\x043D\x0434... / The others still wait for the old connection, trying again in a few seconds...";
 		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showStatusText(text);
 		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
 		break;

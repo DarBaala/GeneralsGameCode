@@ -1059,7 +1059,7 @@ void FrameShots::beginGame()
 
 void FrameShots::onLogicUpdated()
 {
-	if (!s_enabled)
+	if (!s_enabled && s_lanTestSlot < 0)
 		return;
 
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -1276,7 +1276,9 @@ void FrameShots::onClientUpdated()
 		serviceClickRequest();
 	}
 #endif
-	if (!s_enabled)
+	if (s_lanTestSlot >= 0)
+		UpdateCommandLineRoomTest();
+	if (!s_enabled && s_lanTestSlot < 0)
 		return;
 
 	if (s_gameStarted)
@@ -1438,9 +1440,9 @@ void FrameShots::failStartup(const char *message, Int exitCode)
 {
 	DEBUG_LOG(("Startup failure: %s", message));
 	s_failureExitCode = (exitCode != 0) ? exitCode : 1;
-	if (!s_enabled)
+	if (!s_enabled && s_lanTestSlot < 0)
 	{
-		// A person is probably watching. With -shotFrames nobody may be there, so no dialog then.
+		// A person is probably watching. With -shotFrames or -lanTest nobody may be there, so no dialog then: the copy ends by itself.
 		MessageBoxA(nullptr, message, "Command & Conquer", MB_OK | MB_ICONERROR);
 	}
 	if (TheGameEngine != nullptr)

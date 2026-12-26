@@ -64,6 +64,9 @@ class UDP
   UnsignedInt       myIP;
   UnsignedShort       myPort;
   struct       sockaddr_in  addr;
+  // TheSuperHackers @feature DarBaala 26/12/2026 A socket of a room (see RoomLink): bound to loopback, myIP and myPort are the
+  // address the game asked for, and the packets go through the helper program of the rooms.
+  Bool         m_room;
 
  public:
   // These defines specify a system independent way to
