@@ -233,6 +233,8 @@ private:
 	UnsignedInt getMatchFrame() const;					///< The logic frame of the match, also while a save is being loaded.
 	UnsignedInt m_resyncFrame;									///< The frame of the match during a resync, else 0.
 	UnsignedInt m_farAheadDrops[MAX_SLOTS];	///< Synchronized commands of this player dropped for being too far ahead.
+	UnsignedShort m_lastIdOf[MAX_SLOTS];		///< The command id last received from this player (for the ids of resent frame infos).
+	UnsignedShort m_resendIdStep;
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	UnsignedInt m_busyNoteTime[MAX_SLOTS];		///< When the last busy note of this player came in, 0 = none.
 	void updateNetworkThread(Bool isInGame);		///< tells the network thread that this thread runs, takes its arrival times

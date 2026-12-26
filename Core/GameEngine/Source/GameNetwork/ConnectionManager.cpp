@@ -291,6 +291,8 @@ ConnectionManager::ConnectionManager()
 	m_localUser = newInstance(User);
 	m_resyncFrame = 0;
 	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
+	memset(m_lastIdOf, 0, sizeof(m_lastIdOf));
+	m_resendIdStep = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 		m_busyNoteTime[i] = 0;
@@ -363,6 +365,8 @@ void ConnectionManager::init()
 	m_frameMetrics.init();
 	m_resyncFrame = 0;
 	memset(m_farAheadDrops, 0, sizeof(m_farAheadDrops));
+	memset(m_lastIdOf, 0, sizeof(m_lastIdOf));
+	m_resendIdStep = 0;
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -604,6 +608,9 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 	// Early validation checks
 	if (msg->getPlayerID() >= MAX_SLOTS) {
 		return TRUE;
+	}
+	if ((msg->getPlayerID() != m_localSlot) && DoesCommandRequireACommandID(cmdType)) {
+		m_lastIdOf[msg->getPlayerID()] = msg->getID();
 	}
 
 	if ((m_connections[msg->getPlayerID()] == nullptr) && (msg->getPlayerID() != m_localSlot)) {
@@ -2953,6 +2960,9 @@ void ConnectionManager::notifyOthersOfNewFrame(UnsignedInt frame) {
 
 void ConnectionManager::sendFrameDataToPlayer(UnsignedInt playerID, UnsignedInt startingFrame) {
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending frame data to player %d starting with frame %d", playerID, startingFrame));
+	if (startingFrame < getMatchFrame()) {
+		MatchLog::event("the commands of frames %u to %u are sent again to slot %u", startingFrame, getMatchFrame() - 1, playerID);
+	}
 	for (UnsignedInt frame = startingFrame; frame < getMatchFrame(); ++frame) {
 		sendSingleFrameToPlayer(playerID, frame);
 	}
@@ -2985,8 +2995,16 @@ void ConnectionManager::sendSingleFrameToPlayer(UnsignedInt playerID, UnsignedIn
 			NetFrameCommandMsg *msg = newInstance(NetFrameCommandMsg);
 			msg->setExecutionFrame(frame);
 			msg->setCommandCount(frameCommandCount);
+			// TheSuperHackers @bugfix The frame info goes out in the name of player i. With an id from the local counter (every copy
+			// counts from 0 at about the same speed) it nearly always had the id of a recent real command of player i: the queue
+			// to the receiver and the relay check took one of the two for a copy of the other and dropped it, and the frame waited
+			// for the next disconnect screen. The id is now far ahead of the ids player i uses now (16384 more commands of i away).
 			if (DoesCommandRequireACommandID(msg->getNetCommandType())) {
-				msg->setID(GenerateNextCommandID());
+				if (i == (Int)m_localSlot) {
+					msg->setID(GenerateNextCommandID());	// the own counter is the id space of the local player
+				} else {
+					msg->setID((UnsignedShort)(m_lastIdOf[i] + 0x4000 + (m_resendIdStep++ & 0x0FFF)));
+				}
 			}
 			msg->setPlayerID(i);
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending frame info from player %d to player %d for frame %d with command count %d and ID %d and relay %d", i, playerID, msg->getExecutionFrame(), msg->getCommandCount(), msg->getID(), relay));
