@@ -656,6 +656,36 @@ void IMEManager::detach()
 
 }
 
+/// Sends the first line of the clipboard text to a text field, letter by letter, so the rules and the length of the field apply.
+static void pasteClipboard( GameWindow *window )
+{
+	constexpr const size_t MaxLength = 256;
+	WideChar text[ MaxLength + 1 ];
+	size_t length = 0;
+
+	if ( !IsClipboardFormatAvailable( CF_UNICODETEXT ) || !OpenClipboard( nullptr ) )
+		return;
+
+	HANDLE memory = GetClipboardData( CF_UNICODETEXT );
+	const WideChar *source = memory ? static_cast<const WideChar *>( GlobalLock( memory ) ) : nullptr;
+	if ( source != nullptr )
+	{
+		const size_t available = GlobalSize( memory ) / sizeof( WideChar );
+		size_t i = 0;
+		while ( i < available && source[i] != 0 && source[i] <= 32 )
+			++i;
+		for ( ; i < available && source[i] >= 32 && length < MaxLength; ++i )
+			text[ length++ ] = source[i];
+		GlobalUnlock( memory );
+	}
+	CloseClipboard();
+
+	while ( length > 0 && text[ length - 1 ] == L' ' )
+		--length;
+	for ( size_t i = 0; i < length; ++i )
+		TheWindowManager->winSendInputMsg( window, GWM_IME_CHAR, text[i], 0 );
+}
+
 //============================================================================
 // IMEManager::serviceIMEMessage
 //============================================================================
@@ -695,6 +725,13 @@ Bool IMEManager::serviceIMEMessage(	void *windowsHandle, UnsignedInt message,	In
 				#ifdef DEBUG_IME
 				DEBUG_LOG(("IMM: WM_CHAR - '%hc'0x%04x", wchar, wchar ));
 				#endif
+
+				// TheSuperHackers @feature DarBaala 26/12/2026 Ctrl+V pastes the first line of the clipboard text.
+				if ( m_window && wchar == 0x16 )
+				{
+					pasteClipboard( m_window );
+					return TRUE;
+				}
 
 				if ( m_window && (wchar >= 32 || wchar == VK_RETURN) )
 				{

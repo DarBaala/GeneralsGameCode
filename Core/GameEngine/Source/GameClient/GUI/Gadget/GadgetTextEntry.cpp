@@ -70,6 +70,22 @@ static GameWindow *curWindow = nullptr;  /**< so we can keep track of the input
 // PRIVATE PROTOTYPES /////////////////////////////////////////////////////////
 
 // PRIVATE FUNCTIONS //////////////////////////////////////////////////////////
+// TheSuperHackers @bugfix DarBaala 26/12/2026 Fields for Latin text only dropped every letter silently while the Russian
+// keyboard layout was on. Such a letter now counts as the Latin one on the same key.
+static WideChar latinOfRussianKey( WideChar ch )
+{
+	static const char lower[] = "f,dult;pbqrkvyjghcnea[wxio]sm'.z";	// U+0430 to U+044F
+	static_assert( sizeof( lower ) == 32 + 1, "one key for each letter" );
+
+	if ( ch >= 0x0430 && ch <= 0x044F )
+		return lower[ ch - 0x0430 ];
+	if ( ch >= 0x0410 && ch <= 0x042F )
+	{
+		const char key = lower[ ch - 0x0410 ];
+		return ( key >= 'a' && key <= 'z' ) ? key - 'a' + 'A' : key;
+	}
+	return ch;
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
@@ -123,6 +139,7 @@ WindowMsgHandledType GadgetTextEntryInput( GameWindow *window, UnsignedInt msg,
 				}
 				if ( e->aSCIIOnly )
 				{
+					ch = latinOfRussianKey( ch );
 					if ( TheWindowManager->winIsAscii( ch ) == 0 )
 					{
 						return MSG_HANDLED;
