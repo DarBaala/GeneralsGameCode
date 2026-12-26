@@ -18,9 +18,14 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | `--test-transport` | test only: data between helpers goes over 127.0.0.1 instead of EOS P2P; no network port is opened. |
 | `--relay` | test only: EOS P2P always through Epic's relay. |
 | `--max <n>` | test only: room size 2..8 (default 8). |
+| `--allow-env-args` | read extra switches from `NMTEGROOMS_ARGS` (see below). The game gives it only in its test mode. |
+| `--test-miss-join` | test only: this helper ignores the join notice of one member until that member leaves (planted fault). |
+| `--test-drop-first-try` | test only: the first link try of one pair gets no keepalives (planted fault). |
+| `--test-search` | test only: command `testsearch <code>` answers `testsearch bucket <count> <result>` and `testsearch id <count> <result>`. |
 
-Extra switches can also come from the environment variable `NMTEGROOMS_ARGS` (added after the command
-line; quotes for paths with spaces), so tests need no change in the game.
+With `--allow-env-args` on the command line, extra switches also come from the environment variable
+`NMTEGROOMS_ARGS` (added after the command line; quotes for paths with spaces), so tests need no change in
+the game. Without that switch the variable is ignored, so a stray variable cannot change a player's helper.
 
 ## Using it from the game before P2P is allowed (test transport)
 
@@ -74,14 +79,21 @@ it stays silent for 4 s, as the old link would block the new one for about 35 s.
 
 - Code: 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0 O 1 I L), it is the lobby id; a new
   code is tried when it exists already.
+- Rooms are not advertised (join via presence, join by id allowed): a search does not list them, only who
+  has the code can join (`EOS_Lobby_JoinLobbyById`). Version and lock are checked right after the join;
+  a wrong version or a locked room for someone not in the table means leaving with `error version` /
+  `error locked`. A code made a moment ago may answer NotFound: tried 3 times, 1.5 s apart.
 - Bucket `nm`. Lobby attributes: `ver` (a hash of the version text of `hello`; no name of the game goes to Epic), `lock` (`1` while a match runs), `n1`..`n8`
-  (number table, user id or `-`). Only the owner writes them; the owner gives a newcomer the lowest free
+  (number table, user id or `-`), `pm` (numbers the owner sees in the room). Only the owner writes them; the owner gives a newcomer the lowest free
   number (an empty one first, then the one of a player who is not in the room).
 - The table outlives a player's absence and an owner change, so a returning player (same identity on the
   PC) gets the same number. While locked only players in the table may enter; the owner removes others.
-- Host migration is on. If this helper loses the room it tries to get back every 5 s (search by code,
-  join, or make the room again with the cached table); after 5 minutes it says `closed lost` but keeps the
-  data path until `leave`.
+- Host migration is on. If this helper loses the room it tries to get back every 5 s (join by code, or
+  make the room again with the cached table); after 5 minutes it says `closed lost` and forgets the room,
+  so the next `create` / `join` starts clean.
+- Epic's local copy of a lobby can miss a join. Repairs: other helpers add the players in the owner's `pm`
+  list; keepalives carry whom the sender hears both ways (used for the mesh line); a joiner that gets no
+  number in 8 s (the owner missed it) leaves and joins once more.
 - The sign-in (device id) is renewed on `AuthExpiration`.
 
 ## Test
