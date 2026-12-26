@@ -28,6 +28,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/PathProbe.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfTimer.h"
@@ -2251,6 +2252,7 @@ void Pathfinder::processPathfindQueue()
 	m_logicalExtent = bounds;
 
 	m_cumulativeCellsAllocated = 0;	// Number of pathfind cells examined.
+	PathProbe::markQueue();
 	Int pathsFound = 0;
 	while (m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME &&
 		m_queuePRTail!=m_queuePRHead) {
@@ -2438,6 +2440,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 																				 Bool isHuman, Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
 																				 const Object *obj, Int attackDistance)
 {
+		++PathProbe::s_expanded;
 		Bool canPathThroughUnits = false;
 		if (obj && obj->getAIUpdateInterface()) {
 			canPathThroughUnits = obj->getAIUpdateInterface()->canPathThroughUnits();
@@ -2677,7 +2680,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+Path *Pathfinder::findPathImpl( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 													 const Coord3D *rawTo)
 {
 	if (!clientSafeQuickDoesPathExist(locomotorSet, from, rawTo)) {
@@ -3288,7 +3291,7 @@ struct GroundCellsStruct
  * Find a short, valid path between given locations.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findGroundPath( const Coord3D *from,
+Path *Pathfinder::findGroundPathImpl( const Coord3D *from,
 													 const Coord3D *rawTo, Int pathDiameter, Bool crusher)
 {
 	//CRCDEBUG_LOG(("Pathfinder::findGroundPath()"));
@@ -3689,6 +3692,7 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
 																				 zoneStorageType *examinedZones, Int &numExZones,
 																				 Bool crusher, Int &cellCount)
 {
+	++PathProbe::s_hcells;
 	if (scanCell.x<m_extent.lo.x || scanCell.x>m_extent.hi.x ||
 		scanCell.y<m_extent.lo.y || scanCell.y>m_extent.hi.y) {
 		return;
@@ -4649,7 +4653,7 @@ void Pathfinder::tightenPath(Object *obj, const LocomotorSet& locomotorSet, Coor
 
 
 /* Returns the cost, which is in the same units as coord3d distance. */
-Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+Int Pathfinder::checkPathCostImpl(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 		const Coord3D *rawTo)
 {
 	//CRCDEBUG_LOG(("Pathfinder::checkPathCost()"));
@@ -4908,7 +4912,7 @@ Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, con
  * Find a short, valid path between the FROM location and a location NEAR the to location.
  * Uses A* algorithm.
  */
-Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+Path *Pathfinder::findClosestPathImpl( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 																	Coord3D *rawTo, Bool blocked, Real pathCostMultiplier, Bool moveAllies)
 {
 	//CRCDEBUG_LOG(("Pathfinder::findClosestPath()"));
@@ -6558,7 +6562,7 @@ if (g_UT_startTiming) return false;
  * Moves an allied unit out of the path of another unit.
  * Uses A* algorithm.
  */
-Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
+Path *Pathfinder::getMoveAwayFromPathImpl(Object* obj, Object *otherObj,
 											Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2)
 {
 	if (!m_isMapReady)
@@ -6748,7 +6752,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 
 /** Patch to the exiting path from the current position, either because we became blocked,
   or because we had to move off the path to avoid other units. */
-Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet,
+Path *Pathfinder::patchPathImpl( const Object *obj, const LocomotorSet& locomotorSet,
 		Path *originalPath, Bool blocked )
 {
 	//CRCDEBUG_LOG(("Pathfinder::patchPath()"));
@@ -6978,7 +6982,7 @@ Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet
 
 
 /** Find a short, valid path to a location that obj can attack victim from.  */
-Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+Path *Pathfinder::findAttackPathImpl( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
 {
 	if (!m_isMapReady)
@@ -7338,7 +7342,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 }
 
 /** Find a short, valid path to a location that is safe from the repulsors.  */
-Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
+Path *Pathfinder::findSafePathImpl( const Object *obj, const LocomotorSet& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius)
 {
 	//CRCDEBUG_LOG(("Pathfinder::findSafePath()"));
@@ -7589,4 +7593,324 @@ void Pathfinder::xfer( Xfer *xfer )
 void Pathfinder::loadPostProcess()
 {
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// -pathProbe (analysis build only, see PathProbe.h): the public search names time their bodies.
+//-------------------------------------------------------------------------------------------------
+Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
+{
+	PathProbe::Scope probe(PathProbe::K_FIND, obj, &locomotorSet, from, to);
+	Path *p = findPathImpl(obj, locomotorSet, from, to);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies )
+{
+	const Coord3D want = *to;
+	PathProbe::Scope probe(PathProbe::K_CLOSEST, obj, &locomotorSet, from, &want);
+	Path *p = findClosestPathImpl(obj, locomotorSet, from, to, blocked, pathCostMultiplier, moveAllies);
+	probe.result(!p ? PathProbe::Scope::FAIL : ((to->x != want.x || to->y != want.y) ? PathProbe::Scope::PARTIAL : PathProbe::Scope::OK));
+	return p;
+}
+
+Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	const Object *victim, const Coord3D* victimPos, const Weapon *weapon )
+{
+	PathProbe::Scope probe(PathProbe::K_ATTACK, obj, &locomotorSet, from, victimPos);
+	Path *p = findAttackPathImpl(obj, locomotorSet, from, victim, victimPos, weapon);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Path *Pathfinder::findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
+	const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius )
+{
+	PathProbe::Scope probe(PathProbe::K_SAFE, obj, nullptr, from, repulsorPos1);
+	Path *p = findSafePathImpl(obj, locomotorSet, from, repulsorPos1, repulsorPos2, repulsorRadius);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Path *Pathfinder::patchPath( const Object *obj, const LocomotorSet& locomotorSet, Path *originalPath, Bool blocked )
+{
+	const Coord3D *to = (originalPath && originalPath->getLastNode()) ? originalPath->getLastNode()->getPosition() : nullptr;
+	PathProbe::Scope probe(PathProbe::K_PATCH, obj, &locomotorSet, obj ? obj->getPosition() : nullptr, to);
+	Path *p = patchPathImpl(obj, locomotorSet, originalPath, blocked);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Path *Pathfinder::findGroundPath( const Coord3D *from, const Coord3D *to, Int pathRadius, Bool crusher)
+{
+	PathProbe::Scope probe(PathProbe::K_GROUND, nullptr, nullptr, from, to);
+	Path *p = findGroundPathImpl(from, to, pathRadius, crusher);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Path *Pathfinder::getMoveAwayFromPath(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2)
+{
+	PathProbe::Scope probe(PathProbe::K_MOVEAWAY, obj, nullptr, obj ? obj->getPosition() : nullptr, otherObj ? otherObj->getPosition() : nullptr);
+	Path *p = getMoveAwayFromPathImpl(obj, otherObj, pathToAvoid, otherObj2, pathToAvoid2);
+	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return p;
+}
+
+Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
+{
+	PathProbe::Scope probe(PathProbe::K_PATHCOST, obj, &locomotorSet, from, to);
+	Int c = checkPathCostImpl(obj, locomotorSet, from, to);
+	probe.result(c >= 0 && c < 0x7fff0000 ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	return c;
+}
+
+#include <unordered_map>
+#include <string>
+#include <map>
+#include <stdio.h>
+
+namespace PathProbe
+{
+	static bool readSwitch()
+	{
+		for (int i = 1; i < __argc; ++i)
+			if (stricmp(__argv[i], "-pathProbe") == 0)
+				return true;
+		return false;
+	}
+	bool s_on = readSwitch();
+	unsigned s_expanded = 0;
+	unsigned s_hcells = 0;
+
+	struct Rec
+	{
+		unsigned frame, obj, exp, hcells, stateId, reqFrame;
+		float ms;
+		short tfx, tfy, ttx, tty;	// cells
+		unsigned char kind, outcome, player, human, why, req, inQueue, goalType;
+		int tmpl;
+		unsigned stack[6], reqStack[6];
+	};
+	struct Req { unsigned frame; unsigned char kind; unsigned stack[6]; };
+	struct FrameRec { unsigned frame; float total, path, sec[S_COUNT]; unsigned n, exp; };
+
+	static std::vector<Rec> s_recs;
+	static std::vector<FrameRec> s_frames;
+	static std::unordered_map<unsigned, Req> s_reqs;
+	static std::map<const void *, int> s_tmplIds;
+	static std::vector<std::string> s_tmplNames;
+	static int s_depth = 0;
+	static bool s_inQueue = false;
+	static FrameRec s_cur;
+	static __int64 s_frameStart = 0;
+	static __int64 s_last = 0;
+	static FILE *s_out = nullptr, *s_outF = nullptr;
+	static double s_msPerTick = 0;
+	static size_t s_base = 0;
+
+	__int64 ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
+	static double ms(__int64 d)
+	{
+		if (s_msPerTick == 0) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); s_msPerTick = 1000.0 / (double)f.QuadPart; }
+		return d * s_msPerTick;
+	}
+	static void capture(unsigned *out, int skip)
+	{
+		if (!s_base) s_base = (size_t)GetModuleHandle(nullptr);
+		void *fr[6] = {};
+		USHORT n = RtlCaptureStackBackTrace(skip + 1, 6, fr, nullptr);
+		for (int i = 0; i < 6; ++i)
+			out[i] = i < n ? (unsigned)((size_t)fr[i] - s_base) : 0;
+	}
+
+	static void openFiles()
+	{
+		if (s_out) return;
+		std::string dir = TheGlobalData->getPath_UserData().str();
+		s_out = fopen((dir + "pathprobe.csv").c_str(), "w");
+		s_outF = fopen((dir + "pathframes.csv").c_str(), "w");
+		if (s_out)
+			fprintf(s_out, "frame,kind,obj,tmpl,player,human,state,inqueue,fx,fy,tx,ty,cells,hcells,ms,outcome,why,goaltype,req,reqframe,stack,reqstack\n");
+		if (s_outF)
+			fprintf(s_outF, "frame,total,path,n,cells,script,terrain,crc,commands,objects,pathqueue,players,build,partition,destroy,rest\n");
+	}
+	static const char *kindName(int k)
+	{
+		static const char *n[] = { "find", "closest", "attack", "safe", "patch", "moveaway", "ground", "pathcost" };
+		return k < K_COUNT ? n[k] : "?";
+	}
+	static void flush()
+	{
+		openFiles();
+		if (s_out)
+		{
+			for (size_t i = 0; i < s_recs.size(); ++i)
+			{
+				const Rec &r = s_recs[i];
+				fprintf(s_out, "%u,%s,%u,%s,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%.4f,%u,%u,%u,%u,%u,%x|%x|%x|%x|%x|%x,%x|%x|%x|%x|%x|%x\n",
+					r.frame, kindName(r.kind), r.obj, r.tmpl >= 0 ? s_tmplNames[r.tmpl].c_str() : "-", r.player, r.human, r.stateId, r.inQueue,
+					r.tfx, r.tfy, r.ttx, r.tty, r.exp, r.hcells, r.ms, r.outcome, r.why, r.goalType, r.req, r.reqFrame,
+					r.stack[0], r.stack[1], r.stack[2], r.stack[3], r.stack[4], r.stack[5],
+					r.reqStack[0], r.reqStack[1], r.reqStack[2], r.reqStack[3], r.reqStack[4], r.reqStack[5]);
+			}
+			fflush(s_out);
+		}
+		if (s_outF)
+		{
+			for (size_t i = 0; i < s_frames.size(); ++i)
+			{
+				const FrameRec &f = s_frames[i];
+				fprintf(s_outF, "%u,%.3f,%.3f,%u,%u", f.frame, f.total, f.path, f.n, f.exp);
+				for (int s = 0; s < S_COUNT; ++s)
+					fprintf(s_outF, ",%.3f", f.sec[s]);
+				fprintf(s_outF, "\n");
+			}
+			fflush(s_outF);
+		}
+		s_recs.clear();
+		s_frames.clear();
+	}
+
+	void frameBegin()
+	{
+		if (!s_on) return;
+		memset(&s_cur, 0, sizeof(s_cur));
+		s_cur.frame = TheGameLogic->getFrame();
+		s_frameStart = ticks();
+		s_last = s_frameStart;
+	}
+
+	void section(Section s)
+	{
+		if (!s_on || s_frameStart == 0) return;
+		__int64 now = ticks();
+		s_cur.sec[s] += (float)ms(now - s_last);
+		s_last = now;
+		if (s == S_PATHQUEUE) s_inQueue = false;
+	}
+	void frameEnd()
+	{
+		if (!s_on || s_frameStart == 0) return;
+		s_cur.total = (float)ms(ticks() - s_frameStart);
+		s_frames.push_back(s_cur);
+		s_frameStart = 0;
+		if (s_recs.size() > 200000 || s_frames.size() > 20000)
+			flush();
+	}
+	void noteRequest(const Object *obj, Request r)
+	{
+		if (!s_on || !obj) return;
+		Req &q = s_reqs[obj->getID()];
+		q.frame = TheGameLogic->getFrame();
+		q.kind = (unsigned char)r;
+		capture(q.stack, 1);
+	}
+	void shutdown()
+	{
+		if (!s_on) return;
+		flush();
+		if (s_out) fclose(s_out);
+		if (s_outF) fclose(s_outF);
+		s_out = s_outF = nullptr;
+	}
+	void markQueue() { s_inQueue = true; }
+
+	Scope::Scope(Kind k, const Object *obj, const LocomotorSet *loco, const Coord3D *from, const Coord3D *to)
+		: m_active(s_on && s_depth == 0), m_kind(k), m_outcome(0), m_obj(obj), m_loco(loco), m_exp0(0), m_h0(0), m_t0(0)
+	{
+		++s_depth;
+		if (!m_active) return;
+		m_from[0] = from ? from->x : -1; m_from[1] = from ? from->y : -1; m_from[2] = from ? from->z : 0;
+		m_to[0] = to ? to->x : -1; m_to[1] = to ? to->y : -1; m_to[2] = to ? to->z : 0;
+		capture(m_stack, 1);
+		m_exp0 = s_expanded; m_h0 = s_hcells;
+		m_t0 = ticks();
+	}
+
+	Scope::~Scope()
+	{
+		--s_depth;
+		if (!m_active) return;
+		__int64 t1 = ticks();
+		Rec r;
+		memset(&r, 0, sizeof(r));
+		r.ms = (float)ms(t1 - m_t0);
+		r.frame = TheGameLogic->getFrame();
+		r.kind = (unsigned char)m_kind;
+		r.outcome = (unsigned char)m_outcome;
+		r.exp = s_expanded - m_exp0;
+		r.hcells = s_hcells - m_h0;
+		r.inQueue = s_inQueue ? 1 : 0;
+		r.tfx = (short)(m_from[0] / PATHFIND_CELL_SIZE_F); r.tfy = (short)(m_from[1] / PATHFIND_CELL_SIZE_F);
+		r.ttx = (short)(m_to[0] / PATHFIND_CELL_SIZE_F); r.tty = (short)(m_to[1] / PATHFIND_CELL_SIZE_F);
+		memcpy(r.stack, m_stack, sizeof(r.stack));
+		r.tmpl = -1;
+		r.player = 255;
+		r.req = 255;
+		if (m_obj)
+		{
+			r.obj = m_obj->getID();
+			const void *t = m_obj->getTemplate();
+			std::map<const void *, int>::iterator it = s_tmplIds.find(t);
+			if (it == s_tmplIds.end())
+			{
+				it = s_tmplIds.insert(std::make_pair(t, (int)s_tmplNames.size())).first;
+				s_tmplNames.push_back(m_obj->getTemplate()->getName().str());
+			}
+			r.tmpl = it->second;
+			const Player *pl = m_obj->getControllingPlayer();
+			if (pl)
+			{
+				r.player = (unsigned char)pl->getPlayerIndex();
+				r.human = pl->getPlayerType() == PLAYER_HUMAN ? 1 : 0;
+			}
+			const AIUpdateInterface *ai = m_obj->getAIUpdateInterface();
+			if (ai) r.stateId = ai->getCurrentStateID();
+			std::unordered_map<unsigned, Req>::iterator q = s_reqs.find(r.obj);
+			if (q != s_reqs.end())
+			{
+				r.req = q->second.kind;
+				r.reqFrame = q->second.frame;
+				memcpy(r.reqStack, q->second.stack, sizeof(r.reqStack));
+			}
+		}
+		// why a search did not reach the goal: read only checks of the zone tables and the goal cell
+		// why: 0 reached, 1 goal cell cliff/water/impassable, 2 other terrain area (island, cliff, water),
+		//      3 same terrain area but walled off by structures, 4 same area (units, unit size, search limits), 5 not classified
+		if (m_outcome != OK)
+		{
+			r.why = 5;
+			Pathfinder *pf = TheAI->pathfinder();
+			if (m_loco && m_to[0] >= 0 && m_from[0] >= 0 && pf)
+			{
+				Coord3D f, t;
+				f.x = m_from[0]; f.y = m_from[1]; f.z = m_from[2];
+				t.x = m_to[0]; t.y = m_to[1]; t.z = m_to[2];
+				PathfindLayerEnum tl = TheTerrainLogic->getLayerForDestination(&t);
+				PathfindCell *gc = pf->getClippedCell(tl, &t);
+				if (gc)
+				{
+					r.goalType = (unsigned char)gc->getType();
+					const Bool terrain = pf->clientSafeQuickDoesPathExistForUI(*m_loco, &f, &t);
+					const Bool full = pf->clientSafeQuickDoesPathExist(*m_loco, &f, &t);
+					const int ty = gc->getType();
+					if (ty == PathfindCell::CELL_CLIFF || ty == PathfindCell::CELL_WATER || ty == PathfindCell::CELL_IMPASSABLE || ty == PathfindCell::CELL_BRIDGE_IMPASSABLE)
+						r.why = 1;
+					else if (!terrain)
+						r.why = 2;
+					else if (!full)
+						r.why = 3;
+					else
+						r.why = 4;
+				}
+			}
+		}
+		s_recs.push_back(r);
+		s_cur.path += r.ms;
+		s_cur.n += 1;
+		s_cur.exp += r.exp;
+	}
 }

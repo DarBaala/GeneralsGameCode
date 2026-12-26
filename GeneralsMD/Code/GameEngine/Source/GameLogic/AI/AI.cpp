@@ -37,6 +37,7 @@
 #include "Common/XferCRC.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/PathProbe.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -357,6 +358,7 @@ void AI::update()
 {
 	// Do pathfinding.
 	m_pathfinder->processPathfindQueue();
+	PathProbe::section(PathProbe::S_PATHQUEUE);	// -pathProbe
 
 	// run player updates
 	{

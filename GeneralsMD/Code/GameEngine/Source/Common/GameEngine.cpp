@@ -100,6 +100,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/GameWindowManager.h"
 #include "Common/FrameProfile.h"
+#include "GameLogic/PathProbe.h"
 #include "Common/FileCacheWarmer.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Drawable.h"
@@ -265,6 +266,7 @@ GameEngine::~GameEngine()
 
 	// -perfLog: the end line (peak memory, replay checksums) while the display still exists
 	FrameProfile::shutdown();
+	PathProbe::shutdown();
 
 	//extern std::vector<std::string>	preloadTextureNamesGlobalHack;
 	//preloadTextureNamesGlobalHack.clear();

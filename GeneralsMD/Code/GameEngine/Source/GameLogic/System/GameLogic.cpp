@@ -56,6 +56,7 @@
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
 #include "Common/StateTrace.h"
+#include "GameLogic/PathProbe.h"
 #include "Common/StatsCollector.h"
 #include "Common/ThingFactory.h"
 #include "Common/Team.h"
@@ -3820,10 +3821,14 @@ void GameLogic::update()
 
 	PROFILER_PLOT("LogicFrame", static_cast<int64_t>(now));
 
+	// -pathProbe: time of the parts of this update (PathProbe.h)
+	struct ProbeFrame { ProbeFrame() { PathProbe::frameBegin(); } ~ProbeFrame() { PathProbe::frameEnd(); } } probeFrame;
+
 	// update (execute) scripts
 	{
 		TheScriptEngine->UPDATE();
 	}
+	PathProbe::section(PathProbe::S_SCRIPT);
 
 	// TheSuperHackers @info Updates the frozen time status because it may have changed after the script engine update.
 	TheFramePacer->setTimeFrozen(TheGameEngine->isTimeFrozen());
@@ -3836,6 +3841,7 @@ void GameLogic::update()
 	{
 		TheTerrainLogic->UPDATE();
 	}
+	PathProbe::section(PathProbe::S_TERRAIN);
 
 	// force CRC calculation, so we can keep a cache of the last N CRCs.  We do this right where the recorder
 	// would be getting the CRC anyway, so replays can get the CRCs from the exact instant in time as the original.
@@ -3883,10 +3889,12 @@ void GameLogic::update()
 		TheRecorder->UPDATE();
 	}
 
+	PathProbe::section(PathProbe::S_CRC);
 	// process client commands
 	{
 		processCommandList( TheCommandList );
 	}
+	PathProbe::section(PathProbe::S_COMMANDS);
 
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	{
@@ -3979,21 +3987,25 @@ void GameLogic::update()
 	}
 
 	validateSleepyUpdate();
+	PathProbe::section(PathProbe::S_OBJECTS);
 
 	// update the Artificial Intelligence system
 	{
 		TheAI->UPDATE();
 	}
+	PathProbe::section(PathProbe::S_PLAYERS);
 
 	// production updates
 	{
 		TheBuildAssistant->UPDATE();
 	}
+	PathProbe::section(PathProbe::S_BUILD);
 
 	// update partition info
 	{
 		ThePartitionManager->UPDATE();
 	}
+	PathProbe::section(PathProbe::S_PARTITION);
 
 	//
 	// End of frame clean-up
@@ -4001,6 +4013,7 @@ void GameLogic::update()
 
 	// destroy all pending objects
 	processDestroyList();
+	PathProbe::section(PathProbe::S_DESTROY);
 
 	// reset the command list, destroying all messages
 	TheCommandList->reset();
@@ -4023,6 +4036,8 @@ void GameLogic::update()
 
 
 
+
+	PathProbe::section(PathProbe::S_REST);
 
 	// increment world time
 	if (!m_startNewGame)

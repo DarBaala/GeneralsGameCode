@@ -43,6 +43,7 @@
 #include "Pathfinder/PathfindZoneManager.h"
 #include "Pathfinder/PathNode.h"
 #include "Pathfinder/ZoneBlock.h"
+#include "GameLogic/PathProbe.h"
 
 class Bridge;
 class Object;
@@ -131,6 +132,20 @@ private:
   or because we had to move off the path to avoid other units. */
 	virtual Path *patchPath( const Object *obj, const LocomotorSet& locomotorSet,
 		Path *originalPath, Bool blocked ) override;
+
+	// -pathProbe: the bodies of the searches above and below; the public names time them (PathProbe.h)
+	Path *findPathImpl( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to);
+	Path *findClosestPathImpl( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+		Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies );
+	Path *findAttackPathImpl( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+		const Object *victim, const Coord3D* victimPos, const Weapon *weapon );
+	Path *findSafePathImpl( const Object *obj, const LocomotorSet& locomotorSet,
+		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius );
+	Path *patchPathImpl( const Object *obj, const LocomotorSet& locomotorSet, Path *originalPath, Bool blocked );
+	Path *findGroundPathImpl( const Coord3D *from, const Coord3D *to, Int pathRadius, Bool crusher);
+	Path *getMoveAwayFromPathImpl(Object *obj, Object *otherObj, Path *pathToAvoid, Object *otherObj2, Path *pathToAvoid2);
+	Int checkPathCostImpl(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to);
+	friend class PathProbe::Scope;
 
 public:
 	Pathfinder();
