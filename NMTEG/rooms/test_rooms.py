@@ -552,6 +552,47 @@ def test_p2p(out, relay):
             h.stop()
 
 
+def test_idfile(out):
+    """--identity-file: 4 helpers start in the same second, each with its own identity; a killed one returns."""
+    tt = ["--test-transport"]
+    ids = [os.path.join(out, "id%d.txt" % k) for k in range(4)]
+    for f in ids:
+        if os.path.exists(f):
+            os.remove(f)
+    hs = [Helper("idf%d" % k, tt + ["--identity-file", ids[k]], out) for k in range(4)]
+    try:
+        for h in hs:
+            h.hello()
+        hs[0].send("create")
+        m = hs[0].expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
+        if not check("idfile: create", m):
+            return
+        code = m.group(1); CODES.append(code)
+        for h in hs[1:]:
+            h.send("join " + code)
+        nums = []
+        for h in hs[1:]:
+            m = h.expect(r"room %s (\d) 1$" % code, 40)
+            nums.append(int(m.group(1)) if m else 0)
+        check("idfile: 4 copies started together get numbers 2, 3, 4", sorted(nums) == [2, 3, 4], str(nums))
+        check("idfile: 4 identity files", all(os.path.exists(f) for f in ids))
+        k = nums.index(3) + 1 if 3 in nums else 2
+        hs[0].send("lock")
+        time.sleep(2)
+        hs[k].kill(); hs[k].ended(5); hs[k].stop()
+        hs[k] = Helper("idf%dr" % k, tt + ["--identity-file", ids[k]], out)
+        hs[k].hello()
+        hs[k].send("join " + code)
+        check("idfile: killed copy returns with its number while locked", hs[k].expect(r"room %s 3 1$" % code, 40))
+        echo(hs[k], hs[0], 3, 1, 200, "idfile: data after return")
+    finally:
+        for h in hs:
+            h.stop()
+        for f in ids:  # they hold sign-in material
+            if os.path.exists(f):
+                os.remove(f)
+
+
 def logs_clean(out):
     bad = re.compile(r"[0-9a-f]{32}|\b\d+\.\d+\.\d+\.\d+\b", re.I)
     for f in os.listdir(out):
@@ -568,7 +609,7 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, owner (6 min), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ARGS = ap.parse_args()
     os.makedirs(ARGS.out, exist_ok=True)
@@ -578,6 +619,8 @@ if __name__ == "__main__":
         test_offline(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
+    if ARGS.only == "idfile":
+        test_idfile(ARGS.out)
     if ARGS.only == "p2p":
         test_p2p(ARGS.out, False)
         test_p2p(ARGS.out, True)

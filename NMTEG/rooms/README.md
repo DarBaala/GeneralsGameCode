@@ -13,7 +13,8 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | --- | --- |
 | `--config <path>` | product settings (`key=value`: ProductId, SandboxId, DeploymentId, ClientId, ClientSecret). Default: `NMTEGRooms.ini` next to the exe. Never logged, never in git. |
 | `--log <path>` | log file. Without it nothing is written. No addresses, user ids or room codes in it. |
-| `--identity new` | test only: a new device identity (the stored one is replaced). |
+| `--identity new` | test only: a new device identity (the stored one is replaced; Epic also forgets the old device account). |
+| `--identity-file <path>` | test only: one identity per copy. A missing file makes a new identity and saves it there, an existing one is used. Sign-ins of all helpers are serialized, so copies may start together; a copy that restarts with the same file gets the same number. The file holds sign-in material: keep it in the run folder, delete it afterwards, never commit it. |
 | `--test-transport` | test only: data between helpers goes over 127.0.0.1 instead of EOS P2P; no network port is opened. |
 | `--relay` | test only: EOS P2P always through Epic's relay. |
 | `--max <n>` | test only: room size 2..8 (default 8). |
@@ -29,10 +30,10 @@ lock and owner still go through Epic. Only copies on the same PC can play then.
 
 1. Build or take `C:\zh64\exe\rooms\NMTEGRooms.exe` (keep this path, the firewall window comes once per path).
 2. Before starting each game copy set, for example:
-   `NMTEGROOMS_ARGS=--test-transport --config C:\zh64\secrets\epic.txt --log C:\zh64\runs\<run>\rooms1.log`
-   and for every copy after the first one add `--identity new` (one identity per copy; the last one made
-   stays stored on the PC, so only that copy can come back with the same number after a restart).
-3. Start the copies one after another, a few seconds apart, so that two do not make an identity at once.
+   `NMTEGROOMS_ARGS=--test-transport --config C:\zh64\secrets\epic.txt --log C:\zh64\runs\<run>\rooms1.log --identity-file C:\zh64\runs\<run>\id1.txt`
+   with its own identity file per copy (k = 1..4). A restarted copy uses the same file again.
+   For real P2P leave out `--test-transport`; `--relay` forces Epic's relay for that copy.
+3. Do not mix `--identity new` with `--identity-file` in one run.
 4. The game must read the helper's stdout all the time: a full pipe stops the helper.
 
 ## Control lines (UTF-8, `\n`; unknown lines are ignored)
@@ -50,7 +51,10 @@ Loopback UDP between `127.0.0.1:gamePort` and `127.0.0.1:helperPort`. Each datag
 number plus the game packet unchanged (at most 1100 bytes). Game → helper: number of the receiver, 255 = all
 others. Helper → game: number of the sender. Datagrams from any other address or port are dropped. Over EOS:
 unreliable unordered, delayed delivery allowed, socket name `NMTEG`, channel 0 data, channel 1 keepalive.
-Per sender at most 2000 packets and 2 MB per second reach the game.
+Per sender at most 2000 packets and 2 MB per second reach the game. Towards a player reached through Epic's
+relay the helper paces at 600 KB/s (burst 64 KB, queue up to 2 MB): the relay drops most of a burst sent
+back to back. A player whose helper was restarted (new member attribute `s`) gets its P2P link renewed if
+it stays silent for 4 s, as the old link would block the new one for about 35 s.
 
 ## Room
 

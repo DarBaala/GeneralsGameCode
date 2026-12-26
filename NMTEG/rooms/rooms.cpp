@@ -9,6 +9,7 @@
 #include <mstcpip.h>
 #include <windows.h>
 #include <mmsystem.h>
+#include <wincred.h>
 #ifndef SIO_UDP_CONNRESET
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
 #endif
@@ -29,6 +30,7 @@
 #include "eos_p2p.h"
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "advapi32.lib")
 using namespace std;
 
 // ---------------------------------------------------------------- basics
@@ -42,7 +44,7 @@ static const char* SOCKET_NAME = "NMTEG";
 static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "closed lost"
 
 // options
-static string o_config, o_log;
+static string o_config, o_log, o_identityFile;
 static bool o_identityNew = false, o_testTransport = false, o_relay = false;
 static int o_max = 8;
 
@@ -207,7 +209,11 @@ static bool g_lost = false; static double g_lostSince = 0, g_nextRejoin = 0; sta
 static double g_nextCheck = 0;
 
 struct Peer { bool joined = false; int conn = 0; /*0 none 1 direct 2 relay 3 interrupted*/ double lastPing = 0; bool accepted = false;
-	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; double sesChangedAt = 0; int lastKind = 1; };
+	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; double sesChangedAt = 0; int lastKind = 1;
+	double outTokens = 0, outFill = 0; deque<vector<uint8_t>> outQ; size_t outQBytes = 0; unsigned outDropped = 0; };
+static const double RELAY_RATE = 600000.0;  // bytes per second towards a relayed player: Epic's relay drops bursts above ~700 KB/s
+static const double RELAY_BURST = 64000.0;
+static const size_t RELAY_QUEUE = 2u << 20;
 static Peer g_peer[9];
 static string g_peerSession[9];   // member attribute "s" of each number: random per helper process
 static string g_session;
@@ -261,6 +267,37 @@ static void setConn(int n, int c)
 	say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
 }
 
+// game data to player n: direct links get it at once; relayed links are paced, with a queue
+static void sendData(int n, const uint8_t* data, uint32_t len)
+{
+	Peer& p = g_peer[n];
+	if (o_testTransport || p.conn != 2) { transportSend(g_tab[n], 0, data, len); return; }
+	double t = now();
+	p.outTokens = min(RELAY_BURST, p.outTokens + (t - p.outFill) * RELAY_RATE); p.outFill = t;
+	if (p.outQ.empty() && p.outTokens >= len) { p.outTokens -= len; transportSend(g_tab[n], 0, data, len); return; }
+	if (p.outQBytes + len > RELAY_QUEUE) { p.outDropped++; return; }
+	p.outQ.emplace_back(data, data + len); p.outQBytes += len;
+}
+static void flushPaced()
+{
+	double t = now();
+	for (int n = 1; n <= 8; n++) {
+		Peer& p = g_peer[n];
+		if (p.outQ.empty()) continue;
+		if (p.conn != 2 || g_tab[n].empty()) { // link changed: send the rest at once (or drop it)
+			for (auto& v : p.outQ) if (!g_tab[n].empty()) transportSend(g_tab[n], 0, v.data(), (uint32_t)v.size());
+			p.outQ.clear(); p.outQBytes = 0; continue;
+		}
+		p.outTokens = min(RELAY_BURST, p.outTokens + (t - p.outFill) * RELAY_RATE); p.outFill = t;
+		while (!p.outQ.empty() && p.outTokens >= p.outQ.front().size()) {
+			auto& v = p.outQ.front();
+			p.outTokens -= v.size(); p.outQBytes -= v.size();
+			transportSend(g_tab[n], 0, v.data(), (uint32_t)v.size());
+			p.outQ.pop_front();
+		}
+	}
+}
+
 // data from another player -> game, with a per-sender limit against floods
 static unsigned g_dropFlood = 0, g_dropBad = 0;
 static void fromPeer(const string& from, uint8_t channel, const uint8_t* data, uint32_t len)
@@ -304,8 +341,8 @@ static void pumpGame()
 		if (!g_gamePort || a.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || ntohs(a.sin_port) != g_gamePort) { g_dropBad++; continue; }
 		if (n < 2 || n > MAX_PACKET + 1 || g_myNum == 0) { g_dropBad++; continue; }
 		int to = b[0];
-		if (to == 255) { for (int k = 1; k <= 8; k++) if (isTarget(k)) transportSend(g_tab[k], 0, b + 1, n - 1); }
-		else if (isTarget(to)) transportSend(g_tab[to], 0, b + 1, n - 1);
+		if (to == 255) { for (int k = 1; k <= 8; k++) if (isTarget(k)) sendData(k, b + 1, n - 1); }
+		else if (isTarget(to)) sendData(to, b + 1, n - 1);
 		else g_dropBad++;
 	}
 }
@@ -790,9 +827,12 @@ static void tickRejoin()
 
 // ---------------------------------------------------------------- sign-in (device id, renewed before expiry)
 static void EOS_CALL onLogin(const EOS_Connect_LoginCallbackInfo* d);
+static bool g_idSave = false;
+static void unlockIdentity();
+static void saveIdentityFile();
 static void loginFailed(EOS_EResult r)
 {
-	g_loginBusy = false; g_nextRelogin = now() + 15;
+	g_loginBusy = false; g_nextRelogin = now() + 15; g_idSave = false; unlockIdentity();
 	LOG("sign-in failed: %s", rs(r));
 	if (g_op != Op::None) { fail(isNetworkError(r) ? "network" : "login", rs(r)); resetRoom(); }
 }
@@ -805,7 +845,10 @@ static void doLogin()
 }
 static void EOS_CALL onDevice(const EOS_Connect_CreateDeviceIdCallbackInfo* d)
 {
-	if (d->ResultCode == EOS_EResult::EOS_Success || d->ResultCode == EOS_EResult::EOS_DuplicateNotAllowed) doLogin();
+	if (d->ResultCode == EOS_EResult::EOS_Success || d->ResultCode == EOS_EResult::EOS_DuplicateNotAllowed) {
+		if (g_idSave) { g_idSave = false; saveIdentityFile(); }
+		doLogin();
+	}
 	else loginFailed(d->ResultCode);
 }
 static void createDevice()
@@ -814,12 +857,84 @@ static void createDevice()
 	EOS_Connect_CreateDeviceId(C, &o, nullptr, onDevice);
 }
 static void EOS_CALL onDeleteDevice(const EOS_Connect_DeleteDeviceIdCallbackInfo* d) { LOG("new identity: %s", rs(d->ResultCode)); g_identityDone = true; createDevice(); }
+// --identity-file (test only): Epic keeps one device identity per product in the Windows credential store.
+// To give every copy on one PC its own identity, the helper puts the copy's saved entry into the store
+// right before it signs in, under a lock shared by all helpers; a missing file means a new identity,
+// which is saved after it was made. Nothing of it is logged.
+static HANDLE g_idMutex = nullptr; static bool g_idLocked = false, g_loginLockWait = false;
+static bool isOurCred(const char* target)
+{
+	if (!target || strncmp(target, "eos-sdk:", 8) != 0) return false;
+	const char* keys[] = { "ProductId", "ClientId", "DeploymentId" };
+	for (const char* k : keys) { const string& v = g_cfg[k]; if (!v.empty() && strstr(target, v.c_str())) return true; }
+	return false;
+}
+static bool lockIdentity()
+{
+	if (g_idLocked) return true;
+	if (!g_idMutex) g_idMutex = CreateMutexW(nullptr, FALSE, L"Local\\NMTEGRoomsIdentity");
+	if (!g_idMutex) return true;
+	DWORD w = WaitForSingleObject(g_idMutex, 0);
+	if (w == WAIT_OBJECT_0 || w == WAIT_ABANDONED) { g_idLocked = true; return true; }
+	return false;
+}
+static void unlockIdentity() { if (g_idLocked) { ReleaseMutex(g_idMutex); g_idLocked = false; } }
+static bool loadIdentityFile() // true: the saved identity is in the store now
+{
+	FILE* f = nullptr; if (fopen_s(&f, o_identityFile.c_str(), "rb") || !f) return false;
+	char line[3][8192] = {}; int n = 0;
+	while (n < 3 && fgets(line[n], sizeof line[n], f)) { size_t l = strlen(line[n]); while (l && (line[n][l - 1] == '\n' || line[n][l - 1] == '\r')) line[n][--l] = 0; n++; }
+	fclose(f);
+	bool ok = false;
+	if (n == 3 && isOurCred(line[0])) {
+		vector<BYTE> blob; const char* h = line[2];
+		for (size_t i = 0; h[i] && h[i + 1]; i += 2) { char t[3] = { h[i], h[i + 1], 0 }; blob.push_back((BYTE)strtoul(t, nullptr, 16)); }
+		CREDENTIALA c = {}; c.Type = CRED_TYPE_GENERIC; c.TargetName = line[0]; c.UserName = line[1][0] ? line[1] : nullptr;
+		c.CredentialBlobSize = (DWORD)blob.size(); c.CredentialBlob = blob.data(); c.Persist = CRED_PERSIST_LOCAL_MACHINE;
+		ok = CredWriteA(&c, 0) != FALSE;
+		SecureZeroMemory(blob.data(), blob.size());
+	}
+	SecureZeroMemory(line, sizeof line);
+	LOG("identity file: %s", ok ? "used" : "unusable, making a new identity");
+	return ok;
+}
+static void saveIdentityFile()
+{
+	DWORD count = 0; PCREDENTIALA* list = nullptr; bool ok = false;
+	if (CredEnumerateA("eos-sdk:*", 0, &count, &list)) {
+		for (DWORD i = 0; i < count && !ok; i++) {
+			if (!isOurCred(list[i]->TargetName)) continue;
+			FILE* f = nullptr;
+			if (fopen_s(&f, o_identityFile.c_str(), "wb") || !f) break;
+			fprintf(f, "%s\n%s\n", list[i]->TargetName, list[i]->UserName ? list[i]->UserName : "");
+			for (DWORD k = 0; k < list[i]->CredentialBlobSize; k++) fprintf(f, "%02x", list[i]->CredentialBlob[k]);
+			fprintf(f, "\n"); fclose(f); ok = true;
+		}
+		CredFree(list);
+	}
+	LOG("identity file: %s", ok ? "saved" : "could not be saved");
+}
 static void startLogin()
 {
 	if (g_loginBusy || !C) return;
+	if (!o_identityFile.empty()) {
+		if (!lockIdentity()) { g_loginLockWait = true; return; } // another helper signs in now: try again soon
+		g_loginLockWait = false;
+	}
 	g_loginBusy = true; g_loginStart = now();
 	LOG("signing in");
-	if (o_identityNew && !g_identityDone) {
+	if (!o_identityFile.empty()) {
+		if (loadIdentityFile()) { createDevice(); return; }
+		// new identity: drop only the local entry. EOS_Connect_DeleteDeviceId would also remove the device
+		// account at Epic, and with it the identity another copy saved in its file.
+		DWORD count = 0; PCREDENTIALA* list = nullptr;
+		if (CredEnumerateA("eos-sdk:*", 0, &count, &list)) {
+			for (DWORD i = 0; i < count; i++) if (isOurCred(list[i]->TargetName)) CredDeleteA(list[i]->TargetName, CRED_TYPE_GENERIC, 0);
+			CredFree(list);
+		}
+		g_idSave = true; createDevice(); return;
+	}
+	if ((o_identityNew || g_idSave) && !g_identityDone) {
 		EOS_Connect_DeleteDeviceIdOptions o = {}; o.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
 		EOS_Connect_DeleteDeviceId(C, &o, nullptr, onDeleteDevice);
 	} else createDevice();
@@ -849,7 +964,7 @@ static void EOS_CALL onLoginStatus(const EOS_Connect_LoginStatusChangedCallbackI
 static void beginOp();
 static void afterLogin(EOS_ProductUserId u)
 {
-	g_loginBusy = false; g_renewDue = false;
+	g_loginBusy = false; g_renewDue = false; unlockIdentity();
 	string s = idStr(u);
 	if (g_me && s != g_meStr) LOG("renewed sign-in gave another identity (another helper made a new one on this PC)");
 	if (!g_me) { g_me = u; g_meStr = s; }
@@ -958,7 +1073,8 @@ static void timers()
 	double t = now();
 	if (g_op != Op::None && t - g_opStart > 15) { fail("network", "no answer from the sign-in server"); resetRoom(); }
 	if (!g_loginBusy && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_renewDue || (!g_loggedIn && (g_st != St::Idle || g_lost)))) startLogin();
-	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
+	if (g_loginLockWait && !g_loginBusy) startLogin();
+	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; unlockIdentity(); LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
 	if (g_st == St::Searching && g_nextSearch && t >= g_nextSearch && !g_search) startSearch();
 	if ((g_st == St::Creating || g_st == St::Searching || g_st == St::Joining) && t - g_opStart > 30) { fail("network", "no answer from the server"); startLeave(false); }
 	if (g_st == St::WaitNumber && t > g_waitNumberUntil) { fail("network", "the room owner gives no number"); startLeave(false); }
@@ -987,6 +1103,7 @@ static void timers()
 	if (t > g_nextStat) {
 		g_nextStat = t + 60;
 		if (g_dropBad || g_dropFlood) { LOG("dropped datagrams: %u bad, %u over the limit", g_dropBad, g_dropFlood); g_dropBad = g_dropFlood = 0; }
+		for (int n = 1; n <= 8; n++) if (g_peer[n].outDropped) { LOG("relay queue to %d full: %u packets dropped", n, g_peer[n].outDropped); g_peer[n].outDropped = 0; }
 	}
 }
 
@@ -1037,6 +1154,7 @@ int main(int argc, char** argv)
 		if (a == "--config" && more) o_config = args[++i];
 		else if (a == "--log" && more) o_log = args[++i];
 		else if (a == "--identity" && more) o_identityNew = args[++i] == "new";
+		else if (a == "--identity-file" && more) o_identityFile = args[++i];
 		else if (a == "--test-transport") o_testTransport = true;
 		else if (a == "--relay") o_relay = true;
 		else if (a == "--max" && more) o_max = max(2, min(8, atoi(args[++i].c_str())));
@@ -1100,6 +1218,7 @@ int main(int argc, char** argv)
 		}
 		pumpGame();
 		if (P) EOS_Platform_Tick(P);
+		flushPaced();
 		pumpTransport();
 		if (g_lobbyDirty) refresh();
 		timers();
