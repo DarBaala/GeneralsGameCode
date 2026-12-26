@@ -364,7 +364,10 @@ static void roomsStartLan()
 		UnicodeString localIPString;
 		localIPString.format(L"%d.%d.%d.%d", PRINTF_IP_AS_4_INTS(RoomLink::addressOf(me)));
 		TheLAN->RequestGameCreate(localIPString, TRUE);
+		MatchLog::event("rooms: the LAN game of the room is created (number %d)", me);
 	}
+	else
+		MatchLog::event("rooms: the LAN of the room is ready, the game of number %d is asked for (number %d)", owner, me);
 }
 
 static void roomsUpdate()
@@ -442,6 +445,7 @@ static void roomsUpdate()
 			line.format(copied ? L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x0441\x043A\x043E\x043F\x0438\x0440\x043E\x0432\x0430\x043D, \x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)" : L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)",
 				code.str());
 			GadgetListBoxAddEntryText(listboxChatWindowLanGame, line, chatSystemColor, -1, -1);
+			MatchLog::event("rooms: the code is shown in the game options, clipboard %d", (Int)copied);
 		}
 		return;
 	}
