@@ -393,8 +393,29 @@ static void createReturnButton()
 	// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
 	instData.m_owner = look->m_owner;
 
-	buttonReturn = TheWindowManager->gogoGadgetPushButton(buttonDirectConnect->winGetParent(),
-		buttonDirectConnect->winGetStatus() | WIN_STATUS_ENABLED, x, y + height + 6, width, height, &instData, look->m_font, FALSE);
+	// The window system hit-tests a child only inside its parent. Below Direct Connect the button may lie outside the frame of
+	// Direct Connect, where it is drawn but never clicked: then it goes into the next parent that holds it, at the same place.
+	GameWindow *parent = buttonDirectConnect->winGetParent();
+	Int buttonX = x;
+	Int buttonY = y + height + 6;
+	Int levels = 0;
+	while (parent != nullptr && parent->winGetParent() != nullptr)
+	{
+		Int parentWidth = 0, parentHeight = 0;
+		parent->winGetSize(&parentWidth, &parentHeight);
+		if (buttonX >= 0 && buttonY >= 0 && buttonX + width <= parentWidth && buttonY + height <= parentHeight)
+			break;
+		Int parentX = 0, parentY = 0;
+		parent->winGetPosition(&parentX, &parentY);
+		buttonX += parentX;
+		buttonY += parentY;
+		parent = parent->winGetParent();
+		++levels;
+	}
+	buttonReturn = TheWindowManager->gogoGadgetPushButton(parent,
+		buttonDirectConnect->winGetStatus() | WIN_STATUS_ENABLED, buttonX, buttonY, width, height, &instData, look->m_font, FALSE);
+	if (levels > 0)
+		MatchLog::event("ui: return button placed %d window level(s) above Direct Connect, it lies outside its frame", levels);
 	if (buttonReturn != nullptr)
 	{
 		GadgetButtonSetText(buttonReturn, UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)));
@@ -890,6 +911,7 @@ WindowMsgHandledType LanLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 				}
 				else if (buttonReturn != nullptr && control == buttonReturn)
 				{
+					MatchLog::event("ui: return button pressed");
 					UnicodeString why;
 					if (!MatchReturn::start(&why))
 					{
