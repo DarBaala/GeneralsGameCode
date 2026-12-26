@@ -721,6 +721,15 @@ Bool IMEManager::serviceIMEMessage(	void *windowsHandle, UnsignedInt message,	In
 			case WM_CHAR:
 			{
 					WideChar wchar = (WideChar) (wParam & 0xffff);
+				// TheSuperHackers @bugfix DarBaala 26/12/2026 The game window is no Unicode window, so letters outside of ASCII come in the
+				// code page of Windows. Russian letters were taken for Latin ones with accents.
+				if ( wchar >= 0x80 && wchar <= 0xFF && !IsWindowUnicode( static_cast<HWND>( windowsHandle ) ) && !IsDBCSLeadByte( (BYTE)wchar ) )
+				{
+					const char letter = (char)wchar;
+					WideChar converted = 0;
+					if ( MultiByteToWideChar( CP_ACP, 0, &letter, 1, &converted, 1 ) == 1 )
+						wchar = converted;
+				}
 
 				#ifdef DEBUG_IME
 				DEBUG_LOG(("IMM: WM_CHAR - '%hc'0x%04x", wchar, wchar ));
@@ -735,7 +744,7 @@ Bool IMEManager::serviceIMEMessage(	void *windowsHandle, UnsignedInt message,	In
 
 				if ( m_window && (wchar >= 32 || wchar == VK_RETURN) )
 				{
-					TheWindowManager->winSendInputMsg( m_window, GWM_IME_CHAR, (wParam & 0xffff), lParam );
+					TheWindowManager->winSendInputMsg( m_window, GWM_IME_CHAR, wchar, lParam );
 					m_result = 0;
 					return TRUE;
 				}

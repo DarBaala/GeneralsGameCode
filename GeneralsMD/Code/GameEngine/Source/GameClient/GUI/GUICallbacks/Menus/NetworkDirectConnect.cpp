@@ -531,6 +531,7 @@ static void roomsInit(WindowLayout *layout)
 		}
 	}
 	GadgetComboBoxReset(comboboxRemoteIP);
+	GadgetComboBoxSetAsciiOnly(comboboxRemoteIP, TRUE);	// a code has Latin letters: keys of a Russian layout count as the Latin ones
 	extern AsciiString TheTestRoomCodeField;
 	if (s_roomsReturnCode.isNotEmpty() || TheTestRoomCodeField.isNotEmpty())
 	{
