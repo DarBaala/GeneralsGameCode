@@ -1,0 +1,92 @@
+# NMTEGRooms
+
+Small helper for the "Комнаты NMTEG" item of the multiplayer menu. It holds the closed Epic Online Services
+library, so the game itself never links it. The game starts it hidden (`CREATE_NO_WINDOW`) with redirected
+stdin and stdout; the helper ends when stdin closes, so it never outlives a crashed game.
+
+Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_SDK`). 64-bit, static runtime.
+`EOSSDK-Win64-Shipping.dll` is copied next to the exe.
+
+## Command line
+
+| switch | meaning |
+| --- | --- |
+| `--config <path>` | product settings (`key=value`: ProductId, SandboxId, DeploymentId, ClientId, ClientSecret). Default: `NMTEGRooms.ini` next to the exe. Never logged, never in git. |
+| `--log <path>` | log file. Without it nothing is written. No addresses, user ids or room codes in it. |
+| `--identity new` | test only: a new device identity (the stored one is replaced; Epic also forgets the old device account). |
+| `--identity-file <path>` | test only: one identity per copy. A missing file makes a new identity and saves it there, an existing one is used. Sign-ins of all helpers are serialized, so copies may start together; a copy that restarts with the same file gets the same number. The file holds sign-in material: keep it in the run folder, delete it afterwards, never commit it. |
+| `--test-transport` | test only: data between helpers goes over 127.0.0.1 instead of EOS P2P; no network port is opened. |
+| `--relay` | test only: EOS P2P always through Epic's relay. |
+| `--max <n>` | test only: room size 2..8 (default 8). |
+
+Extra switches can also come from the environment variable `NMTEGROOMS_ARGS` (added after the command
+line; quotes for paths with spaces), so tests need no change in the game.
+
+## Using it from the game before P2P is allowed (test transport)
+
+The real EOS P2P part opens a UDP port and Windows shows a firewall window for a new exe, so until the user
+allowed it, game tests use the test transport: data between helpers goes over 127.0.0.1, rooms, numbers,
+lock and owner still go through Epic. Only copies on the same PC can play then.
+
+1. Build or take `C:\zh64\exe\rooms\NMTEGRooms.exe` (keep this path, the firewall window comes once per path).
+2. Before starting each game copy set, for example:
+   `NMTEGROOMS_ARGS=--test-transport --config C:\zh64\secrets\epic.txt --log C:\zh64\runs\<run>\rooms1.log --identity-file C:\zh64\runs\<run>\id1.txt`
+   with its own identity file per copy (k = 1..4). A restarted copy uses the same file again.
+   For real P2P leave out `--test-transport`; `--relay` forces Epic's relay for that copy.
+3. Do not mix `--identity new` with `--identity-file` in one run.
+4. The game must read the helper's stdout all the time: a full pipe stops the helper.
+
+## Control lines (UTF-8, `\n`; unknown lines are ignored)
+
+Game → helper: `hello 1 <gamePort> <versionText>`, `create`, `join <CODE>`, `lock`, `unlock`, `leave`,
+`myport <gamePort>`, `quit`.
+
+Helper → game: `ready <helperPort>`, `room <CODE> <myNumber> <ownerNumber>`,
+`peer <n> joined|connected direct|connected relay|interrupted|left`, `owner <n>`, `closed left|lost|kicked`,
+`error <login|notfound|full|version|locked|network|internal> <text>`,
+`mesh ok` / `mesh wait A-B C-D ...`.
+
+`mesh`: sent by every helper in a room on every change and at least every 5 s. Each `A-B` (A lower than B)
+is a pair of players in the room that is not linked both ways; a pair counts as linked only when keepalives
+were heard in both directions. One player alone: `mesh ok`. The game uses the owner's line: the match may
+start only after `mesh ok`.
+
+## Data
+
+Loopback UDP between `127.0.0.1:gamePort` and `127.0.0.1:helperPort`. Each datagram is one byte player
+number plus the game packet unchanged (at most 1100 bytes). Game → helper: number of the receiver, 255 = all
+others. Helper → game: number of the sender. Datagrams from any other address or port are dropped. Over EOS:
+unreliable unordered, delayed delivery allowed, socket name `NMTEG`, channel 0 data, channel 1 keepalive
+(every 0.5 s: `p`, own number, 2 bytes mask of the numbers it hears).
+
+Links: only the lower number of a pair opens a link (`EOS_P2P_AcceptConnection` also asks the other side);
+the higher one accepts when the request comes, and sends never open a link by themselves
+(`bDisableAutoAcceptConnection`). When both sides opened at once their signals crossed and EOS waited
+45 s before it tried again. An attempt without keepalives both ways within 10 s is closed and made again
+after 2 s. Each helper writes whom it hears both ways as member attribute `m`, so every helper can tell
+which pairs are missing.
+Per sender at most 2000 packets and 2 MB per second reach the game. Towards a player reached through Epic's
+relay the helper paces at 600 KB/s (burst 64 KB, queue up to 2 MB): the relay drops most of a burst sent
+back to back. A player whose helper was restarted (new member attribute `s`) gets its P2P link renewed if
+it stays silent for 4 s, as the old link would block the new one for about 35 s.
+
+## Room
+
+- Code: 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0 O 1 I L), it is the lobby id; a new
+  code is tried when it exists already.
+- Bucket `nm`. Lobby attributes: `ver` (a hash of the version text of `hello`; no name of the game goes to Epic), `lock` (`1` while a match runs), `n1`..`n8`
+  (number table, user id or `-`). Only the owner writes them; the owner gives a newcomer the lowest free
+  number (an empty one first, then the one of a player who is not in the room).
+- The table outlives a player's absence and an owner change, so a returning player (same identity on the
+  PC) gets the same number. While locked only players in the table may enter; the owner removes others.
+- Host migration is on. If this helper loses the room it tries to get back every 5 s (search by code,
+  join, or make the room again with the cached table); after 5 minutes it says `closed lost` but keeps the
+  data path until `leave`.
+- The sign-in (device id) is renewed on `AuthExpiration`.
+
+## Test
+
+`python test_rooms.py --exe <exe> --config <config> --out <folder>` (standard library, no window). It plays
+four games on one PC with the test transport: create, wrong code, version, full, lock, killed helper and
+return with the same number, killed game, owner change, datagrams incl. 1100 bytes and 255, garbage on
+both channels, a flood, and a start without internet.
