@@ -556,6 +556,9 @@ void ConnectionManager::doRelay() {
 				if ((m_lastPacketTime[m_currentSenderSlot] == 0) || ((Int)(arrival - m_lastPacketTime[m_currentSenderSlot]) > 0)) {
 					m_lastPacketTime[m_currentSenderSlot] = arrival;
 				}
+				if (m_connections[m_currentSenderSlot] != nullptr) {
+					m_connections[m_currentSenderSlot]->noteHeard((time_t)arrival);
+				}
 			}
 
 			// Iterate through the commands in this packet and send them to the proper connections.
