@@ -920,7 +920,8 @@ static void askReturnOnce()
 	if (MatchReturn::isStarting() || !MatchReturn::isOffered(nullptr))
 		return;
 	MatchLog::event("ui: the main menu asks about the running match");
-	GameWindow *box = MessageBoxYesNo(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)),
+	// a short title of its own: the text of the button takes two lines here and was cut
+	GameWindow *box = MessageBoxYesNo(UnicodeString(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447"),
 		UnicodeString(MatchReturn::getText(MatchReturn::TEXT_QUESTION)), returnAskYes, nullptr);
 	GameWindow *yes = box ? TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:ButtonYes")) : nullptr;
 	if (yes != nullptr)

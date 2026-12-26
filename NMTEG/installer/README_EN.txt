@@ -41,7 +41,7 @@ later: in the game, Options, check box "Camera on WASD".
 
 NMTEG rooms: play over the internet without Radmin or Hamachi. In the network
 menu choose the NMTEG rooms: one player creates a room and sends the code of 6
-characters to the friends, the others type it in. If Windows asks about network
+characters to the friends, the others type or paste it. If Windows asks about network
 access of NMTEGRooms.exe, allow it. No account is needed. The rooms work through
 Epic Online Services: Epic receives a random number of your computer, the room
 code and your internet address; the player name is not sent there. Friends in a
