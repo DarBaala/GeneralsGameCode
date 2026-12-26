@@ -498,6 +498,14 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		return;
 	}
 	m_waitingForPath = TRUE;
+	if (PathProbe::s_fix & 2) {
+		// -pathFix 2 prototype: the same goal was missed n times in a row: wait 1, 2, 4, 8 s before asking again
+		const Int n = PathProbe::failStreak(getObject(), destination);
+		if (n >= 2) {
+			setQueueForPathTime(LOGICFRAMES_PER_SECOND << min(3, n - 2));
+			return;
+		}
+	}
 	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",

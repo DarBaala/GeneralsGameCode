@@ -22,6 +22,7 @@
 #include "GameLogic/Pathfinder/PathfindLayer.h"
 #include "GameLogic/Pathfinder/PathfindZoneManager.h"
 #include "GameLogic/Pathfinder/ZoneBlock.h"
+#include "GameLogic/PathProbe.h"
 #include "GameLogic/TerrainLogic.h"
 
 PathfindZoneManager::PathfindZoneManager() : m_maxZone(0),
@@ -131,6 +132,7 @@ void PathfindZoneManager::reset()  ///< Called when the map is reset.
 
 void PathfindZoneManager::markZonesDirty()  ///< Called when the zones need to be recalculated.
 {
+	++PathProbe::s_epoch;	// -pathFix 1
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 	m_nextFrameToCalculateZones = TheGameLogic->getFrame();
 #else

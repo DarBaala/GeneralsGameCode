@@ -2693,10 +2693,14 @@ Path *Pathfinder::findPathImpl( Object *obj, const LocomotorSet& locomotorSet, c
 
 	m_zoneManager.clearPassableFlags();
 	Path *hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+	PathProbe::s_lastHier = hPat ? 1 : 0;
 	if (hPat) {
 		deleteInstance(hPat);
 	}	else {
 		m_zoneManager.setAllPassable();
+		if (PathProbe::s_fix & 4) {
+			return nullptr;	// -pathFix 4 prototype
+		}
 	}
 
 	Path *pat = internalFindPath(obj, locomotorSet, from, rawTo);
@@ -7601,8 +7605,19 @@ void Pathfinder::loadPostProcess()
 Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
 {
 	PathProbe::Scope probe(PathProbe::K_FIND, obj, &locomotorSet, from, to);
+	PathProbe::s_lastHier = 2;
+	if (PathProbe::s_fix & 1) {
+		if (PathProbe::memoFailed(obj, from, to)) {
+			probe.result(PathProbe::Scope::FAIL);
+			probe.memoHit();
+			return nullptr;
+		}
+	}
+	const unsigned e0 = PathProbe::s_expanded;
 	Path *p = findPathImpl(obj, locomotorSet, from, to);
 	probe.result(p ? PathProbe::Scope::OK : PathProbe::Scope::FAIL);
+	if (PathProbe::s_fix & 1)
+		PathProbe::memoStore(obj, from, to, p != nullptr, PathProbe::s_expanded - e0);
 	return p;
 }
 
@@ -7612,7 +7627,9 @@ Path *Pathfinder::findClosestPath( Object *obj, const LocomotorSet& locomotorSet
 	const Coord3D want = *to;
 	PathProbe::Scope probe(PathProbe::K_CLOSEST, obj, &locomotorSet, from, &want);
 	Path *p = findClosestPathImpl(obj, locomotorSet, from, to, blocked, pathCostMultiplier, moveAllies);
-	probe.result(!p ? PathProbe::Scope::FAIL : ((to->x != want.x || to->y != want.y) ? PathProbe::Scope::PARTIAL : PathProbe::Scope::OK));
+	const Bool reached = p && to->x == want.x && to->y == want.y;
+	probe.result(!p ? PathProbe::Scope::FAIL : (reached ? PathProbe::Scope::OK : PathProbe::Scope::PARTIAL));
+	PathProbe::noteGoalResult(obj, &want, reached);
 	return p;
 }
 
@@ -7682,6 +7699,16 @@ namespace PathProbe
 		return false;
 	}
 	bool s_on = readSwitch();
+	static unsigned readFix()
+	{
+		for (int i = 1; i + 1 < __argc; ++i)
+			if (stricmp(__argv[i], "-pathFix") == 0)
+				return (unsigned)atoi(__argv[i + 1]);
+		return 0;
+	}
+	unsigned s_fix = readFix();
+	unsigned s_epoch = 0;
+	int s_lastHier = 2;
 	unsigned s_expanded = 0;
 	unsigned s_hcells = 0;
 
@@ -7690,7 +7717,7 @@ namespace PathProbe
 		unsigned frame, obj, exp, hcells, stateId, reqFrame;
 		float ms;
 		short tfx, tfy, ttx, tty;	// cells
-		unsigned char kind, outcome, player, human, why, req, inQueue, goalType;
+		unsigned char kind, outcome, player, human, why, req, inQueue, goalType, hier, outside;
 		int tmpl;
 		unsigned stack[6], reqStack[6];
 	};
@@ -7733,7 +7760,7 @@ namespace PathProbe
 		s_out = fopen((dir + "pathprobe.csv").c_str(), "w");
 		s_outF = fopen((dir + "pathframes.csv").c_str(), "w");
 		if (s_out)
-			fprintf(s_out, "frame,kind,obj,tmpl,player,human,state,inqueue,fx,fy,tx,ty,cells,hcells,ms,outcome,why,goaltype,req,reqframe,stack,reqstack\n");
+			fprintf(s_out, "frame,kind,obj,tmpl,player,human,state,inqueue,fx,fy,tx,ty,cells,hcells,ms,outcome,why,goaltype,req,reqframe,stack,reqstack,hier,outside\n");
 		if (s_outF)
 			fprintf(s_outF, "frame,total,path,n,cells,script,terrain,crc,commands,objects,pathqueue,players,build,partition,destroy,rest\n");
 	}
@@ -7750,11 +7777,11 @@ namespace PathProbe
 			for (size_t i = 0; i < s_recs.size(); ++i)
 			{
 				const Rec &r = s_recs[i];
-				fprintf(s_out, "%u,%s,%u,%s,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%.4f,%u,%u,%u,%u,%u,%x|%x|%x|%x|%x|%x,%x|%x|%x|%x|%x|%x\n",
+				fprintf(s_out, "%u,%s,%u,%s,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%.4f,%u,%u,%u,%u,%u,%x|%x|%x|%x|%x|%x,%x|%x|%x|%x|%x|%x,%u,%u\n",
 					r.frame, kindName(r.kind), r.obj, r.tmpl >= 0 ? s_tmplNames[r.tmpl].c_str() : "-", r.player, r.human, r.stateId, r.inQueue,
 					r.tfx, r.tfy, r.ttx, r.tty, r.exp, r.hcells, r.ms, r.outcome, r.why, r.goalType, r.req, r.reqFrame,
 					r.stack[0], r.stack[1], r.stack[2], r.stack[3], r.stack[4], r.stack[5],
-					r.reqStack[0], r.reqStack[1], r.reqStack[2], r.reqStack[3], r.reqStack[4], r.reqStack[5]);
+					r.reqStack[0], r.reqStack[1], r.reqStack[2], r.reqStack[3], r.reqStack[4], r.reqStack[5], r.hier, r.outside);
 			}
 			fflush(s_out);
 		}
@@ -7818,8 +7845,59 @@ namespace PathProbe
 	}
 	void markQueue() { s_inQueue = true; }
 
+	// -pathFix prototypes
+	struct MemoKey { unsigned obj; short fx, fy, tx, ty; bool operator<(const MemoKey &o) const { return memcmp(this, &o, sizeof(*this)) < 0; } };
+	struct MemoVal { unsigned frame, epoch; };
+	static std::map<MemoKey, MemoVal> s_memo;
+	static MemoKey memoKey(const Object *obj, const Coord3D *from, const Coord3D *to)
+	{
+		MemoKey k; memset(&k, 0, sizeof(k));
+		k.obj = obj ? obj->getID() : 0;
+		k.fx = (short)(from->x / PATHFIND_CELL_SIZE_F); k.fy = (short)(from->y / PATHFIND_CELL_SIZE_F);
+		k.tx = (short)(to->x / PATHFIND_CELL_SIZE_F); k.ty = (short)(to->y / PATHFIND_CELL_SIZE_F);
+		return k;
+	}
+	bool memoFailed(const Object *obj, const Coord3D *from, const Coord3D *to)
+	{
+		if (!obj) return false;
+		std::map<MemoKey, MemoVal>::iterator it = s_memo.find(memoKey(obj, from, to));
+		if (it == s_memo.end()) return false;
+		if (it->second.epoch != s_epoch || TheGameLogic->getFrame() - it->second.frame > 300) { s_memo.erase(it); return false; }
+		return true;
+	}
+	void memoStore(const Object *obj, const Coord3D *from, const Coord3D *to, bool found, unsigned cells)
+	{
+		if (!obj) return;
+		MemoKey k = memoKey(obj, from, to);
+		if (found) { s_memo.erase(k); return; }
+		if (cells < 500) return;	// cheap failures are not worth it
+		MemoVal v; v.frame = TheGameLogic->getFrame(); v.epoch = s_epoch;
+		s_memo[k] = v;
+		if (s_memo.size() > 20000) s_memo.clear();
+	}
+	struct Streak { short tx, ty; unsigned n, frame; };
+	static std::unordered_map<unsigned, Streak> s_streak;
+	void noteGoalResult(const Object *obj, const Coord3D *goal, bool reached)
+	{
+		if (!obj) return;
+		Streak &s = s_streak[obj->getID()];
+		const short tx = (short)(goal->x / PATHFIND_CELL_SIZE_F), ty = (short)(goal->y / PATHFIND_CELL_SIZE_F);
+		if (reached) { s.n = 0; return; }
+		if (s.n && abs(s.tx - tx) <= 1 && abs(s.ty - ty) <= 1 && TheGameLogic->getFrame() - s.frame < 600) s.n++;
+		else s.n = 1;
+		s.tx = tx; s.ty = ty; s.frame = TheGameLogic->getFrame();
+	}
+	int failStreak(const Object *obj, const Coord3D *goal)
+	{
+		std::unordered_map<unsigned, Streak>::iterator it = s_streak.find(obj->getID());
+		if (it == s_streak.end() || it->second.n == 0) return 0;
+		const short tx = (short)(goal->x / PATHFIND_CELL_SIZE_F), ty = (short)(goal->y / PATHFIND_CELL_SIZE_F);
+		if (abs(it->second.tx - tx) > 1 || abs(it->second.ty - ty) > 1 || TheGameLogic->getFrame() - it->second.frame >= 600) return 0;
+		return (int)it->second.n;
+	}
+
 	Scope::Scope(Kind k, const Object *obj, const LocomotorSet *loco, const Coord3D *from, const Coord3D *to)
-		: m_active(s_on && s_depth == 0), m_kind(k), m_outcome(0), m_obj(obj), m_loco(loco), m_exp0(0), m_h0(0), m_t0(0)
+		: m_active(s_on && s_depth == 0), m_memo(false), m_kind(k), m_outcome(0), m_obj(obj), m_loco(loco), m_exp0(0), m_h0(0), m_t0(0)
 	{
 		++s_depth;
 		if (!m_active) return;
@@ -7844,6 +7922,7 @@ namespace PathProbe
 		r.exp = s_expanded - m_exp0;
 		r.hcells = s_hcells - m_h0;
 		r.inQueue = s_inQueue ? 1 : 0;
+		r.hier = m_kind == K_FIND ? (unsigned char)s_lastHier : 2;
 		r.tfx = (short)(m_from[0] / PATHFIND_CELL_SIZE_F); r.tfy = (short)(m_from[1] / PATHFIND_CELL_SIZE_F);
 		r.ttx = (short)(m_to[0] / PATHFIND_CELL_SIZE_F); r.tty = (short)(m_to[1] / PATHFIND_CELL_SIZE_F);
 		memcpy(r.stack, m_stack, sizeof(r.stack));
@@ -7880,7 +7959,9 @@ namespace PathProbe
 		// why a search did not reach the goal: read only checks of the zone tables and the goal cell
 		// why: 0 reached, 1 goal cell cliff/water/impassable, 2 other terrain area (island, cliff, water),
 		//      3 same terrain area but walled off by structures, 4 same area (units, unit size, search limits), 5 not classified
-		if (m_outcome != OK)
+		if (m_memo)
+			r.why = 6;	// -pathFix 1: answered from the memory of failures
+		else if (m_outcome != OK)
 		{
 			r.why = 5;
 			Pathfinder *pf = TheAI->pathfinder();
@@ -7893,6 +7974,9 @@ namespace PathProbe
 				PathfindCell *gc = pf->getClippedCell(tl, &t);
 				if (gc)
 				{
+					const IRegion2D &ext = pf->m_logicalExtent;
+					r.outside = (unsigned char)((r.ttx < ext.lo.x || r.ttx > ext.hi.x || r.tty < ext.lo.y || r.tty > ext.hi.y ? 1 : 0)
+						| (r.tfx < ext.lo.x || r.tfx > ext.hi.x || r.tfy < ext.lo.y || r.tfy > ext.hi.y ? 2 : 0));
 					r.goalType = (unsigned char)gc->getType();
 					const Bool terrain = pf->clientSafeQuickDoesPathExistForUI(*m_loco, &f, &t);
 					const Bool full = pf->clientSafeQuickDoesPathExist(*m_loco, &f, &t);
