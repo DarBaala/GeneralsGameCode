@@ -60,7 +60,7 @@ start only after `mesh ok`.
 ## Data
 
 Loopback UDP between `127.0.0.1:gamePort` and `127.0.0.1:helperPort`. Each datagram is one byte player
-number plus the game packet unchanged (at most 1100 bytes). Game → helper: number of the receiver, 255 = all
+number plus the game packet unchanged (at most 1101 bytes; the game puts the low byte of the port in front, lobby or match). Game → helper: number of the receiver, 255 = all
 others. Helper → game: number of the sender. Datagrams from any other address or port are dropped. Over EOS:
 unreliable unordered, delayed delivery allowed, socket name `NMTEG`, channel 0 data, channel 1 keepalive
 (every 0.5 s: `p`, own number, 2 bytes mask of the numbers it hears).
@@ -73,8 +73,8 @@ after 2 s. Each helper writes whom it hears both ways as member attribute `m`, s
 which pairs are missing.
 Per sender at most 2000 packets and 2 MB per second reach the game. Towards a player reached through Epic's
 relay the helper paces at 600 KB/s (burst 64 KB, queue up to 2 MB): the relay drops most of a burst sent
-back to back. A player whose helper was restarted (new member attribute `s`) gets its P2P link renewed if
-it stays silent for 4 s, as the old link would block the new one for about 35 s.
+back to back. A player whose helper was restarted (new member attribute `s`) gets its P2P link renewed,
+at once when the link is older than 5 s, else if it stays silent for 4 s: the old link would block the new one for about 35 s.
 
 ## Room
 

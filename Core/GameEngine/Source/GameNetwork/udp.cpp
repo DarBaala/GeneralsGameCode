@@ -262,9 +262,9 @@ Int UDP::Write(const unsigned char *msg,UnsignedInt len,UnsignedInt IP,UnsignedS
 
   if (m_room)
   {
-    // the port is the same for everybody in the room, as on a LAN
+    // the port is the same for everybody in the room, as on a LAN; it travels along, so that a match never takes a lobby message
     ClearStatus();
-    return RoomLink::send(msg, len, IP);
+    return RoomLink::send(msg, len, IP, port);
   }
 
 #ifdef _UNIX
@@ -323,7 +323,7 @@ Int UDP::Read(unsigned char *msg,UnsignedInt len,sockaddr_in *from)
   {
     // the sender is player n of the room: address 10.77.0.n, our own port (the same for everybody, as on a LAN)
     Int number=0;
-    retval=RoomLink::receive(fd, msg, len, &number);
+    retval=RoomLink::receive(fd, msg, len, myPort, &number);
     if (retval>0 && from!=nullptr)
     {
       memset(from, 0, sizeof(*from));

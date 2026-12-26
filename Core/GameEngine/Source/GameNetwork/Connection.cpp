@@ -232,6 +232,7 @@ Connection::Connection() {
 	m_repeatLevel = REPEAT_LEVEL_MAX;
 	m_spacingLevel = 0;
 	m_levelTime = 0;
+	m_levelSkip = FALSE;
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
 	memset(&m_stats, 0, sizeof(m_stats));
@@ -286,6 +287,7 @@ void Connection::init() {
 	m_repeatLevel = REPEAT_LEVEL_MAX;
 	m_spacingLevel = 0;
 	m_levelTime = 0;
+	m_levelSkip = FALSE;
 	m_levelFirstSends = 0;
 	m_levelRetries = 0;
 	memset(&m_stats, 0, sizeof(m_stats));
@@ -701,6 +703,12 @@ void Connection::noteHeard(time_t arrival) {
 			++count;
 		}
 	}
+	// TheSuperHackers @bugfix DarBaala 26/12/2026 The retries of a break are no sign of a full line. They switched the repeats off and
+	// spaced the packets out, just when the match had to catch up. The window that holds them does not count.
+	m_repeatLevel = REPEAT_LEVEL_MAX;
+	m_spacingLevel = 0;
+	m_levelTime = 0;
+	m_levelSkip = TRUE;
 	if (count > 0) {
 		DEBUG_LOG(("Connection::noteHeard - heard again after %d ms, %d commands due at once", (Int)(arrival - last), count));
 	}
@@ -732,6 +740,13 @@ void Connection::updateRepeatLevel(time_t now) {
 		return;
 	}
 	if ((now - m_levelTime) < LEVEL_WINDOW_TIME) {
+		return;
+	}
+	if (m_levelSkip) {
+		m_levelSkip = FALSE;
+		m_levelTime = now;
+		m_levelFirstSends = 0;
+		m_levelRetries = 0;
 		return;
 	}
 	const Real retryShare = (m_levelFirstSends > 0) ? (Real)m_levelRetries / (Real)m_levelFirstSends : 0.0f;

@@ -1096,7 +1096,11 @@ void socketClosed(Int fd)
 	announcePort();
 }
 
-Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip)
+// TheSuperHackers @bugfix DarBaala 26/12/2026 The helper brings every packet of a player to the newest socket, whatever it is for.
+// The lobby messages of a game that was started again so came into the running match: they looked like life signs of the old copy,
+// which was then not removed for 5 s more. Each packet now carries the low byte of its port (lobby 8086, match 8088), and a
+// socket takes only what is for its own port, as on a LAN.
+Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip, UnsignedShort port)
 {
 	Int number = 0;
 	if (ip == 0xFFFFFFFF || ip == (ROOM_NET | 0xFF))
@@ -1107,11 +1111,12 @@ Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip)
 		return -1;
 	if (number == s_myNumber)
 		return (Int)len;	// the LAN code ignores its own packets anyway
-	unsigned char data[1 + 2048];
-	if (len > sizeof(data) - 1)
+	unsigned char data[2 + 2048];
+	if (len > sizeof(data) - 2)
 		return -1;
 	data[0] = (unsigned char)number;
-	memcpy(data + 1, msg, len);
+	data[1] = (unsigned char)(port & 0xFF);
+	memcpy(data + 2, msg, len);
 
 	Hold hold(s_socketLock);
 	const UnsignedShort helperPort = s_helperPort;
@@ -1122,13 +1127,13 @@ Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip)
 	to.sin_family = AF_INET;
 	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	to.sin_port = htons(helperPort);
-	const int sent = sendto(s_sockets[s_socketCount - 1], (const char *)data, (int)len + 1, 0, (const sockaddr *)&to, sizeof(to));
-	return (sent == (int)len + 1) ? (Int)len : -1;
+	const int sent = sendto(s_sockets[s_socketCount - 1], (const char *)data, (int)len + 2, 0, (const sockaddr *)&to, sizeof(to));
+	return (sent == (int)len + 2) ? (Int)len : -1;
 }
 
-Int receive(Int fd, unsigned char *msg, UnsignedInt len, Int *senderNumber)
+Int receive(Int fd, unsigned char *msg, UnsignedInt len, UnsignedShort port, Int *senderNumber)
 {
-	unsigned char data[1 + 2048];
+	unsigned char data[2 + 2048];
 	// Limits the time spent here, as UDP::Read does for the errors of earlier sends.
 	for (Int i = 0; i < 1024; ++i)
 	{
@@ -1145,11 +1150,13 @@ Int receive(Int fd, unsigned char *msg, UnsignedInt len, Int *senderNumber)
 		const UnsignedShort helperPort = s_helperPort;
 		if (helperPort == 0 || from.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || from.sin_port != htons(helperPort))
 			continue;	// only the helper talks to a room socket
-		if (got < 2 || data[0] < 1 || data[0] > MAX_NUMBER || (UnsignedInt)(got - 1) > len)
+		if (got < 3 || data[0] < 1 || data[0] > MAX_NUMBER || (UnsignedInt)(got - 2) > len)
 			continue;
-		memcpy(msg, data + 1, got - 1);
+		if (data[1] != (unsigned char)(port & 0xFF))
+			continue;	// for the other socket of the game (lobby or match)
+		memcpy(msg, data + 2, got - 2);
 		*senderNumber = data[0];
-		return got - 1;
+		return got - 2;
 	}
 	return 0;
 }

@@ -253,6 +253,14 @@ protected:
 
 	Bool m_frameDataReady;																		///< Is the frame data for the next frame ready to be executed by TheGameLogic?
 	Bool m_isStalling;
+	// TheSuperHackers @info DarBaala 26/12/2026 Short waits: the next frame was due, but commands of others were missing. The match
+	// log gets their number once a minute; a wait of over 5 s has its own line.
+	void countWaits(Bool ready);
+	Bool m_isWaiting;
+	Int m_waitCount;
+	Int m_waitTotal;		///< ms
+	Int m_waitLongest;	///< ms
+	UnsignedInt m_waitReportTime;
 
 	// CRC info
 	Bool m_checkCRCsThisFrame;
@@ -288,6 +296,7 @@ protected:
 	UnsignedInt m_returnSlotAbsentSince;				///< m_absentSince of the returning slot before the return, for a return that is void
 	Int m_returnPendingSlot;						///< packet router: the return command is out, not yet executed; -1 = none
 	UnsignedInt m_returnPendingTime;
+	UnsignedByte m_returnLastAnswer;		///< lost computer: the last answer of the present try, 0 if none
 	Bool m_returnAsking;								///< lost computer: Reconnect was pressed, requests go out
 	UnsignedInt m_returnAskStart;
 	UnsignedInt m_returnLastAsk;
@@ -446,6 +455,11 @@ void Network::init()
 	m_conMgr = NEW ConnectionManager;
 	m_conMgr->init();
 
+	m_isWaiting = FALSE;
+	m_waitCount = 0;
+	m_waitTotal = 0;
+	m_waitLongest = 0;
+	m_waitReportTime = 0;
 	m_lastFrame = 0;
 	m_runAhead = min(max(30, MIN_RUNAHEAD), MAX_FRAMES_AHEAD/2); ///< @todo: don't hard-code the run-ahead.
 	m_frameRate = 30;
@@ -479,6 +493,7 @@ void Network::init()
 	m_returnSlotAbsentSince = 0;
 	m_returnPendingSlot = -1;
 	m_returnPendingTime = 0;
+	m_returnLastAnswer = 0;
 	m_returnAsking = FALSE;
 	m_returnAskStart = 0;
 	m_returnLastAsk = 0;
@@ -848,6 +863,7 @@ void Network::startReturn()
 		return;
 	}
 	m_returnAsking = TRUE;
+	m_returnLastAnswer = 0;
 	m_returnAskStart = timeGetTime();
 	m_returnLastAsk = 0;
 	m_returnAskLimit = RETURN_ASK_TIME;
@@ -885,6 +901,15 @@ void Network::updateReturn()
 		if (reply.result == ConnectionManager::RETURN_RESULT_UNDER_WAY)
 		{
 			m_returnAskLimit = (now - m_returnAskStart) + RETURN_UNDER_WAY_TIME;
+			continue;
+		}
+		// TheSuperHackers @tweak DarBaala 26/12/2026 "Still in" is the normal first answer to a game started again: its old copy is
+		// removed within a second. It goes on asking once a second instead of a pause of RETURN_START_RETRY_GAP.
+		if (reply.result == ConnectionManager::RETURN_RESULT_STILL_IN && m_startAsReturner)
+		{
+			if (m_returnLastAnswer != reply.result)
+				MatchLog::event("Reconnect: slot %d still has the old copy in the match, asking on", from);
+			m_returnLastAnswer = reply.result;
 			continue;
 		}
 		// refused
@@ -2178,6 +2203,43 @@ void Network::processFrameSynchronizedNetCommand(NetCommandRef *msg) {
 	}
 }
 
+void Network::countWaits(Bool ready)
+{
+	if (m_localStatus != NETLOCALSTATUS_INGAME || m_nextFrameTime == 0)
+	{
+		m_isWaiting = FALSE;
+		return;
+	}
+	if (!ready)
+	{
+		m_isWaiting = TRUE;
+		return;
+	}
+	if (m_isWaiting)
+	{
+		m_isWaiting = FALSE;
+		__int64 curTime, frequency;
+		QueryPerformanceCounter((LARGE_INTEGER *)&curTime);
+		QueryPerformanceFrequency((LARGE_INTEGER *)&frequency);
+		const Int waited = (Int)((curTime - m_nextFrameTime) * 1000 / frequency);
+		if (waited >= 10)	// less is not seen, and the main loop comes round only every few ms
+		{
+			++m_waitCount;
+			m_waitTotal += waited;
+			m_waitLongest = std::max(m_waitLongest, waited);
+		}
+	}
+	const UnsignedInt now = timeGetTime();
+	if (m_waitReportTime == 0)
+		m_waitReportTime = now;
+	if (now - m_waitReportTime >= 60 * 1000)
+	{
+		MatchLog::event("waits for the others in the last minute: %d, together %d ms, longest %d ms; run-ahead %d", m_waitCount, m_waitTotal, m_waitLongest, m_runAhead);
+		m_waitReportTime = now;
+		m_waitCount = m_waitTotal = m_waitLongest = 0;
+	}
+}
+
 void Network::processRunAheadCommand(NetRunAheadCommandMsg *msg) {
 	// TheSuperHackers @security DarBaala 25/12/2026 The same limits as where the packet router makes the values. A run-ahead beyond
 	// the frame ring puts commands on the ring slots of other frames, a frame rate of 0 stops the logic.
@@ -2312,6 +2374,7 @@ void Network::update()
 	if (AllCommandsReady(TheGameLogic->getFrame())) {
 		// If all the commands are ready for the next frame...
 		m_conMgr->handleAllCommandsReady();
+		countWaits(TRUE);
 //		DEBUG_LOG(("Network::update - frame %d is ready", TheGameLogic->getFrame()));
 		if (timeForNewFrame()) {
 			// This needs to come after any other pre-frame execution checks as this changes the timing variables.
@@ -2323,6 +2386,8 @@ void Network::update()
 		__int64 curTime;
 		QueryPerformanceCounter((LARGE_INTEGER *)&curTime);
 		m_isStalling = curTime >= m_nextFrameTime;
+		if (m_isStalling)
+			countWaits(FALSE);
 
 		if (FrameShots::getLanTestSlot() >= 0 && m_localStatus == NETLOCALSTATUS_INGAME && TheGameLogic->getFrame() > 0) {
 			static UnsignedInt stallFrame = 0;

@@ -117,8 +117,8 @@ namespace RoomLink
 	void socketOpened(Int fd, UnsignedShort loopbackPort);
 	void socketClosed(Int fd);
 	/// Sends a packet of the game to ip (10.77.0.n, 10.77.0.255 or 255.255.255.255). Returns len, or -1.
-	Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip);
+	Int send(const unsigned char *msg, UnsignedInt len, UnsignedInt ip, UnsignedShort port);
 	/// Reads one datagram of fd that came from the helper. Returns the length of the packet (0 when there is none, -1 on an
 	/// error) and the number of the sender.
-	Int receive(Int fd, unsigned char *msg, UnsignedInt len, Int *senderNumber);
+	Int receive(Int fd, unsigned char *msg, UnsignedInt len, UnsignedShort port, Int *senderNumber);
 }

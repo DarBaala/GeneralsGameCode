@@ -147,5 +147,6 @@ protected:
 	time_t m_levelTime;
 	UnsignedInt m_levelFirstSends;
 	UnsignedInt m_levelRetries;
+	Bool m_levelSkip;			///< the present window holds the retries of a break and does not count
 	Stats m_stats;
 };

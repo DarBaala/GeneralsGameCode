@@ -1124,7 +1124,10 @@ void ConnectionManager::processAckStage1(NetCommandMsg *msg) {
 	}
 
 	if (ref != nullptr) {
-		if (ref->getCommand()->getNetCommandType() == NETCOMMANDTYPE_FRAMEINFO) {
+		// TheSuperHackers @bugfix DarBaala 26/12/2026 Only the own frame infos tell the latency. The packet router also gets the
+		// acknowledgements of the frame infos it relayed for others; those came to it later than its own frame, so the lag of the
+		// others counted twice, and with 3 or 4 players the run-ahead (the delay of every order) was too high for all.
+		if ((ref->getCommand()->getNetCommandType() == NETCOMMANDTYPE_FRAMEINFO) && (ref->getCommand()->getPlayerID() == m_localSlot)) {
 			m_frameMetrics.processLatencyResponse(((NetFrameCommandMsg *)(ref->getCommand()))->getExecutionFrame());
 		}
 

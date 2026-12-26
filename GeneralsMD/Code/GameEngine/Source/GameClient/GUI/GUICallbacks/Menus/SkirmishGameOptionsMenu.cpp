@@ -561,7 +561,8 @@ void UpdateCommandLineRoomTest()
 	{
 		// the room may not exist yet: try again a second later
 		s_roomTestNextRequest = now + 1000;
-		if (FrameShots::getLanTestSlot() == 0)
+		extern Bool TheTestRejoin;	// copy 0 started again goes back into its room
+		if (FrameShots::getLanTestSlot() == 0 && !(TheTestRejoin && codeFile))
 			RoomLink::create();
 		else if (codeFile)
 		{

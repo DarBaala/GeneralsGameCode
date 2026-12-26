@@ -898,7 +898,15 @@ void Transport::threadSend()
 		OutEntry &entry = m_outQueue[m_outHead];
 		const Int bytes = entry.msg.length + sizeof(TransportMessageHeader);
 		if (socketWrite((unsigned char *)&entry.msg, bytes, entry.msg.addr, entry.msg.port) <= 0)
-			break;	// the socket is full: again on the next round
+		{
+			if (m_netSim == nullptr && m_udpsock->GetStatus() == UDP::WOULDBLOCK)
+				break;	// the socket is full: again on the next round
+			// TheSuperHackers @bugfix DarBaala 26/12/2026 Any other error (no route to one player) stays: the packet counts as lost. It
+			// blocked the packets to all others before.
+			m_outHead = (m_outHead + 1) % OUT_QUEUE_SIZE;
+			--m_outCount;
+			continue;
+		}
 		m_outgoingPackets[m_statisticsSlot]++;
 		m_outgoingBytes[m_statisticsSlot] += bytes;
 		if (entry.resendable)

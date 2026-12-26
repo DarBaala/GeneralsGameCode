@@ -39,7 +39,7 @@ static double now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return doubl
 
 static const char ALPHABET[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0 O 1 I L
 static const int CODE_LEN = 6;
-static const int MAX_PACKET = 1100;      // game packet, without the number byte
+static const int MAX_PACKET = 1101;      // game packet with its port byte, without the number byte
 static const char* SOCKET_NAME = "NMTEG";
 static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "closed lost"
 
@@ -124,6 +124,7 @@ static DWORD WINAPI readerThread(void*)
 // ---------------------------------------------------------------- loopback data sockets
 static SOCKET g_ls = INVALID_SOCKET;  // game <-> helper
 static SOCKET g_ts = INVALID_SOCKET;  // test transport between helpers (only --test-transport)
+static unsigned g_rounds = 0; // of the main loop
 static WSAEVENT g_lev = WSA_INVALID_EVENT, g_tev = WSA_INVALID_EVENT;
 static int g_gamePort = 0, g_helperPort = 0, g_testPort = 0;
 static sockaddr_in g_gameAddr;
@@ -439,7 +440,7 @@ static void resetPeerLink(int n)
 	if (o_testTransport || !N || !g_me || g_tab[n].empty() || n == g_myNum) return;
 	closePeer(n);
 	if (g_peer[n].conn == 1 || g_peer[n].conn == 2) setConn(n, 3);
-	g_peer[n].retryAt = now() + 1;
+	g_peer[n].retryAt = now() + 0.5;
 	LOG("p2p link to %d renewed", n);
 }
 static void EOS_CALL onP2PRequest(const EOS_P2P_OnIncomingConnectionRequestInfo* d)
@@ -451,6 +452,7 @@ static void EOS_CALL onP2PRequest(const EOS_P2P_OnIncomingConnectionRequestInfo*
 static void EOS_CALL onP2PEstablished(const EOS_P2P_OnPeerConnectionEstablishedInfo* d)
 {
 	int n = numOf(idStr(d->RemoteUserId));
+	if (n) g_peer[n].attemptAt = now(); // a fresh link: not the one of a dead helper
 	setConn(n, d->NetworkType == EOS_ENetworkConnectionType::EOS_NCT_RelayedConnection ? 2 : 1);
 	LOG("p2p peer %d established (%s, %s)", n, d->ConnectionType == EOS_EConnectionEstablishedType::EOS_CET_Reconnection ? "reconnection" : "new",
 		d->NetworkType == EOS_ENetworkConnectionType::EOS_NCT_RelayedConnection ? "relay" : "direct");
@@ -691,8 +693,11 @@ static void refresh()
 		if (n == numOf(g_meStr) || g_tab[n].empty()) { g_peerSession[n].clear(); continue; }
 		auto it = ses.find(g_tab[n]); if (it == ses.end() || it->second.empty()) continue;
 		if (!g_peerSession[n].empty() && g_peerSession[n] != it->second && !o_testTransport) {
-			g_peer[n].sesChangedAt = now(); // reset the link if it stays silent (an old link can block a new one)
 			LOG("number %d runs a new helper", n);
+			// A link opened long ago belongs to the dead helper and only blocks the new one: away with it at once. A young one may be
+			// the new link already: it is reset only if it stays silent.
+			if (g_peer[n].accepted && now() - g_peer[n].attemptAt > 5) resetPeerLink(n);
+			else g_peer[n].sesChangedAt = now();
 		}
 		g_peerSession[n] = it->second;
 	}
@@ -1206,6 +1211,11 @@ static void timers()
 		}
 	}
 	if (t > g_nextStat) {
+		static double statAt = 0; static double statCpu = 0; static unsigned statRounds = 0;
+		FILETIME a, b, k, u; GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u);
+		double cpu = ((((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime)) / 1e7;
+		if (statAt) LOG("loop: %.0f rounds per second, %.1f %% of one core", (g_rounds - statRounds) / (t - statAt), 100 * (cpu - statCpu) / (t - statAt));
+		statAt = t; statCpu = cpu; statRounds = g_rounds;
 		g_nextStat = t + 60;
 		if (g_dropBad || g_dropFlood) { LOG("dropped datagrams: %u bad, %u over the limit", g_dropBad, g_dropFlood); g_dropBad = g_dropFlood = 0; }
 		for (int n = 1; n <= 8; n++) if (g_peer[n].outDropped) { LOG("relay queue to %d full: %u packets dropped", n, g_peer[n].outDropped); g_peer[n].outDropped = 0; }
@@ -1236,6 +1246,11 @@ int main(int argc, char** argv)
 {
 	QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_t0);
 	timeBeginPeriod(1);
+	{ // Windows 11 takes the 1 ms timer away from a program without a visible window: keep it, the loop below waits 1 ms per round
+		PROCESS_POWER_THROTTLING_STATE ps = {}; ps.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+		ps.ControlMask = 0x4 /* PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION */; ps.StateMask = 0;
+		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &ps, sizeof ps);
+	}
 	{ unsigned a = 0, b = 0; rand_s(&a); rand_s(&b); char t[20]; snprintf(t, sizeof t, "%08x%08x", a, b); g_session = t; }
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 	// switches: the command line, then NMTEGROOMS_ARGS if --allow-env-args is given (tests switch things on through the game)
@@ -1325,6 +1340,8 @@ int main(int argc, char** argv)
 			if (eof) { LOG("stdin closed"); g_running = false; }
 			break;
 		}
+		g_rounds++;
+		WSAResetEvent(g_lev); if (o_testTransport) WSAResetEvent(g_tev); // before reading: these events stay set by themselves, and the loop then never slept
 		pumpGame();
 		if (P) EOS_Platform_Tick(P);
 		flushPaced();

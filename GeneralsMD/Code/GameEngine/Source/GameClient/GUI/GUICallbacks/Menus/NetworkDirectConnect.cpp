@@ -506,9 +506,9 @@ static void roomsInit(WindowLayout *layout)
 	GadgetStaticTextSetText(win, UnicodeString(L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B:"));
 	GadgetButtonSetText(buttonHost, UnicodeString(L"\x0421\x043E\x0437\x0434\x0430\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442\x0443"));
 	GadgetButtonSetText(buttonJoin, UnicodeString(L"\x0412\x043E\x0439\x0442\x0438"));
-	// the state line was made for one IP address; the room states take two lines, so it grows by a third and the code label
-	// and field below it move down by half its height, which leaves a clear gap (a freshly loaded layout has the sizes of
-	// the file again)
+	// the state line was made for one IP address; the room states take two lines, so it grows by a third, or to two lines of its
+	// font where that is more (on a wide screen the font grows faster than the height), and the code label and field below it
+	// move down by half its height or as much as it grew (a freshly loaded layout has the sizes of the file again)
 	if (staticLocalIP != nullptr)
 	{
 		static Int s_fileHeight = 0;
@@ -518,7 +518,12 @@ static void roomsInit(WindowLayout *layout)
 			s_fileHeight = h;
 		if (h == s_fileHeight)
 		{
-			staticLocalIP->winSetSize(w, h + h / 3);
+			const GameFont *font = staticLocalIP->winGetFont();
+			const Int twoLines = font != nullptr ? 2 * font->height + 6 : 0;
+			const Int grown = max(h + h / 3, twoLines);
+			const Int down = max(h / 2, grown - h);
+			staticLocalIP->winSetSize(w, grown);
+			MatchLog::event("ui: rooms state line %d high, grown to %d, below it %d down", h, grown, down);
 			GameWindow *below[] = { win, comboboxRemoteIP };
 			for (GameWindow *move : below)
 			{
@@ -526,7 +531,7 @@ static void roomsInit(WindowLayout *layout)
 				if (move == nullptr)
 					continue;
 				move->winGetPosition(&x, &y);
-				move->winSetPosition(x, y + h / 2);
+				move->winSetPosition(x, y + down);
 			}
 		}
 	}
