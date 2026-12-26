@@ -24,6 +24,7 @@
 #include "GameNetwork/udp.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
+#include "GameNetwork/NetworkInterface.h"
 
 namespace RoomLink
 {
@@ -72,6 +73,7 @@ namespace
 	PeerState s_peers[MAX_NUMBER + 1];
 	AsciiString s_pendingRequest;		///< create / join asked before ready
 	Bool s_wsaStarted = FALSE;
+	Bool s_locked = FALSE;						///< the helper was told that a match runs
 
 	HANDLE s_process = nullptr;
 	HANDLE s_job = nullptr;
@@ -307,6 +309,7 @@ namespace
 
 	void resetRoom()
 	{
+		s_locked = FALSE;
 		s_code.clear();
 		s_myNumber = 0;
 		s_ownerNumber = 0;
@@ -678,6 +681,15 @@ void update()
 		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435\x043E\x0436\x0438\x0434\x0430\x043D\x043D\x043E \x0437\x0430\x0432\x0435\x0440\x0448\x0438\x043B\x0430\x0441\x044C.");
 		return;
 	}
+	// while a match runs nobody new may enter the room; a player of the match may come back
+	const Bool matchRuns = TheNetwork != nullptr;
+	if (s_state == STATE_IN_ROOM && matchRuns != s_locked)
+	{
+		s_locked = matchRuns;
+		sendLine(matchRuns ? "lock" : "unlock");
+		MatchLog::event("rooms: %s", matchRuns ? "lock" : "unlock");
+	}
+
 	const UnsignedInt waited = timeGetTime() - s_stateTime;
 	if (s_state == STATE_STARTING && waited > READY_TIMEOUT)
 		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442.");
@@ -745,8 +757,11 @@ void leave()
 
 void setLocked(Bool locked)
 {
-	if (s_state == STATE_IN_ROOM)
+	if (s_state == STATE_IN_ROOM && locked != s_locked)
+	{
+		s_locked = locked;
 		sendLine(locked ? "lock" : "unlock");
+	}
 }
 
 State getState()

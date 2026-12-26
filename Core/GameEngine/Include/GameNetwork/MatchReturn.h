@@ -45,6 +45,7 @@ namespace MatchReturn
 		TEXT_REFUSED,				///< refused for good
 		TEXT_QUESTION,			///< the question of the main menu
 		TEXT_NO_ADDRESS,		///< the address of the match is not on this computer yet (VPN not connected): try again later
+		TEXT_NO_ROOM,				///< a match of a room: the room must be entered again first
 		TEXT_COUNT
 	};
 	/// The texts of the return, Russian and English, from our own table.
@@ -60,6 +61,10 @@ namespace MatchReturn
 	/// Starts the match from the file, without a lobby; the copy then asks the others to take it back. FALSE with a text.
 	/// *canRetry (may be null) is TRUE when the reason may go away by itself (the VPN is not connected yet).
 	Bool start(UnicodeString *why, Bool *canRetry = nullptr);
+
+	/// A match of a room (NMTEG rooms): TRUE and the code of the room when the file allows a return. The room must be entered again
+	/// before start.
+	Bool getRoomCode(AsciiString *code);
 
 	/// The copy that was started from the file, until it is back in the match or has given up.
 	Bool isStarting();
