@@ -907,7 +907,7 @@ static double g_nextPing = 0, g_nextStat = 0;
 static void timers()
 {
 	double t = now();
-	if (g_op != Op::None && t - g_opStart > 25) { fail("network", "no answer from the server"); resetRoom(); }
+	if (g_op != Op::None && t - g_opStart > 15) { fail("network", "no answer from the sign-in server"); resetRoom(); }
 	if (!g_loginBusy && !g_loggedIn && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_st != St::Idle || g_lost)) startLogin();
 	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
 	if (g_st == St::Searching && g_nextSearch && t >= g_nextSearch && !g_search) startSearch();
