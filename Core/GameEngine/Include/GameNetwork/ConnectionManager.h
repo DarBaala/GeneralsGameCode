@@ -310,6 +310,8 @@ protected:
 	UnsignedInt m_returnReadyFrame[MAX_SLOTS];		///< the frame of the return each computer said it is ready for
 	Int m_catchUpSlot;								///< the frames of the others go to this returning player too, -1 = none
 	UnsignedInt m_catchUpFrom;
+	UnsignedShort m_lastIdOf[MAX_SLOTS];		///< The command id last received from this player (for the ids of resent frame infos).
+	UnsignedShort m_resendIdStep;
 	UnsignedInt m_lastPacketTime[MAX_SLOTS];		///< When a packet of this player came in.
 	UnsignedInt m_busyNoteTime[MAX_SLOTS];		///< When the last busy note of this player came in, 0 = none.
 	void updateNetworkThread(Bool isInGame);		///< tells the network thread that this thread runs, takes its arrival times
@@ -325,6 +327,7 @@ protected:
 	RelaySeen m_relaySeen[MAX_SLOTS][MAX_SLOTS][RELAY_SEEN_SIZE];
 	UnsignedInt m_relaysSkipped;
 	Bool isRepeatedRelay(NetCommandRef *cmd);
+	void addToLocalFrameData(NetCommandRef *msg);	///< the local part of sendRemoteCommand, for a repeated copy
 	void printNetStats(Bool atEnd);
 	time_t m_lastNetStatsTime;
 	time_t m_runAheadLowSince;		///< since when the computed run-ahead is lower than the present one

@@ -26,6 +26,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameNetwork/FrameData.h"
+#include "Common/MatchLog.h"
 #include "GameNetwork/networkutil.h"
 
 /**
@@ -123,6 +124,7 @@ FrameDataReturnType FrameData::allCommandsReady(Bool debugSpewage) {
 		}
 		DEBUG_LOG(("FrameData::allCommandsReady - End of command list."));
 		DEBUG_LOG(("FrameData::allCommandsReady - about to clear the command list"));
+		MatchLog::event("frame %u: %d commands of a player, %d expected: cleared for a resend", m_frame, (Int)m_commandCount, (Int)m_frameCommandCount);
 		reset();
 		DEBUG_LOG(("FrameData::allCommandsReady - command list cleared. command list length = %d, command count = %d, frame command count = %d", m_commandList->length(), m_commandCount, m_frameCommandCount));
 		return FRAMEDATA_RESEND;

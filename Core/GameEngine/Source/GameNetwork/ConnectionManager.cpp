@@ -306,6 +306,8 @@ ConnectionManager::ConnectionManager()
 	memset(m_returnReadyFrame, 0, sizeof(m_returnReadyFrame));
 	m_catchUpSlot = -1;
 	m_catchUpFrom = 0;
+	memset(m_lastIdOf, 0, sizeof(m_lastIdOf));
+	m_resendIdStep = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i) {
 		m_lastPacketTime[i] = 0;
 		m_busyNoteTime[i] = 0;
@@ -392,6 +394,8 @@ void ConnectionManager::init()
 	memset(m_returnReadyFrame, 0, sizeof(m_returnReadyFrame));
 	m_catchUpSlot = -1;
 	m_catchUpFrom = 0;
+	memset(m_lastIdOf, 0, sizeof(m_lastIdOf));
+	m_resendIdStep = 0;
 
 	TheDisconnectMenu = NEW DisconnectMenu;
 	TheDisconnectMenu->init();
@@ -571,7 +575,12 @@ void ConnectionManager::doRelay() {
 				}
 				if (!processNetCommand(cmd)) {
 #if !RETAIL_COMPATIBLE_NETWORKING
-					if (!isRepeatedRelay(cmd))
+					// TheSuperHackers @bugfix A repeated copy is not relayed again, but it still goes into the frame data here: after a
+					// frame was cleared (frame resend, end of a disconnect screen) its commands come again with the same id and relay,
+					// and skipping them left the frame without its commands until the next disconnect screen 20 s later.
+					if (isRepeatedRelay(cmd))
+						addToLocalFrameData(cmd);
+					else
 #endif
 					sendRemoteCommand(cmd);
 				}
@@ -628,6 +637,9 @@ Bool ConnectionManager::processNetCommand(NetCommandRef *ref) {
 	// Early validation checks
 	if (msg->getPlayerID() >= MAX_SLOTS) {
 		return TRUE;
+	}
+	if ((msg->getPlayerID() != m_localSlot) && DoesCommandRequireACommandID(cmdType)) {
+		m_lastIdOf[msg->getPlayerID()] = msg->getID();
 	}
 
 	if ((m_connections[msg->getPlayerID()] == nullptr) && (msg->getPlayerID() != m_localSlot)) {
@@ -755,6 +767,7 @@ void ConnectionManager::processFrameResendRequest(NetFrameResendRequestCommandMs
 		return;
 	}
 
+	MatchLog::event("slot %u asks for the commands from frame %u again (this computer is at %u)", playerID, msg->getFrameToResend(), getMatchFrame());
 	sendFrameDataToPlayer(playerID, msg->getFrameToResend());
 }
 
@@ -1392,6 +1405,17 @@ Bool ConnectionManager::isRepeatedRelay(NetCommandRef *cmd) {
 	seen.relay = cmd->getRelay();
 	seen.valid = 1;
 	return FALSE;
+}
+
+void ConnectionManager::addToLocalFrameData(NetCommandRef *msg) {
+	if (msg->getCommand() == nullptr) {
+		return;
+	}
+	const UnsignedInt playerID = msg->getCommand()->getPlayerID();
+	FrameDataManager *frameDataMgr = playerID < MAX_SLOTS ? m_frameData[playerID] : nullptr;
+	if ((msg->getRelay() & (1 << m_localSlot)) && (frameDataMgr != nullptr) && IsCommandSynchronized(msg->getCommand()->getNetCommandType())) {
+		frameDataMgr->addNetCommandMsg(msg->getCommand());	// a command already there is not added twice
+	}
 }
 
 void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
@@ -3055,8 +3079,9 @@ void ConnectionManager::startReturnCatchUp(Int slot, UnsignedInt fromFrame, Unsi
 			NetFrameCommandMsg *msg = newInstance(NetFrameCommandMsg);
 			msg->setExecutionFrame(frame);
 			msg->setCommandCount((UnsignedShort)count);
+			// in the name of player i: an id far from the ids i uses now, see sendSingleFrameToPlayer
 			if (DoesCommandRequireACommandID(msg->getNetCommandType()))
-				msg->setID(GenerateNextCommandID());
+				msg->setID((i == m_localSlot) ? GenerateNextCommandID() : (UnsignedShort)(m_lastIdOf[i] + 0x4000 + (m_resendIdStep++ & 0x0FFF)));
 			msg->setPlayerID(i);
 			sendLocalCommandDirect(msg, relay);
 			msg->detach();
@@ -3396,6 +3421,9 @@ void ConnectionManager::notifyOthersOfNewFrame(UnsignedInt frame) {
 
 void ConnectionManager::sendFrameDataToPlayer(UnsignedInt playerID, UnsignedInt startingFrame) {
 	DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending frame data to player %d starting with frame %d", playerID, startingFrame));
+	if (startingFrame < getMatchFrame()) {
+		MatchLog::event("the commands of frames %u to %u are sent again to slot %u", startingFrame, getMatchFrame() - 1, playerID);
+	}
 	for (UnsignedInt frame = startingFrame; frame < getMatchFrame(); ++frame) {
 		sendSingleFrameToPlayer(playerID, frame);
 	}
@@ -3428,8 +3456,16 @@ void ConnectionManager::sendSingleFrameToPlayer(UnsignedInt playerID, UnsignedIn
 			NetFrameCommandMsg *msg = newInstance(NetFrameCommandMsg);
 			msg->setExecutionFrame(frame);
 			msg->setCommandCount(frameCommandCount);
+			// TheSuperHackers @bugfix The frame info goes out in the name of player i. With an id from the local counter (every copy
+			// counts from 0 at about the same speed) it nearly always had the id of a recent real command of player i: the queue
+			// to the receiver and the relay check took one of the two for a copy of the other and dropped it, and the frame waited
+			// for the next disconnect screen. The id is now far ahead of the ids player i uses now (16384 more commands of i away).
 			if (DoesCommandRequireACommandID(msg->getNetCommandType())) {
-				msg->setID(GenerateNextCommandID());
+				if (i == (Int)m_localSlot) {
+					msg->setID(GenerateNextCommandID());	// the own counter is the id space of the local player
+				} else {
+					msg->setID((UnsignedShort)(m_lastIdOf[i] + 0x4000 + (m_resendIdStep++ & 0x0FFF)));
+				}
 			}
 			msg->setPlayerID(i);
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::sendFrameDataToPlayer - sending frame info from player %d to player %d for frame %d with command count %d and ID %d and relay %d", i, playerID, msg->getExecutionFrame(), msg->getCommandCount(), msg->getID(), relay));
@@ -3464,6 +3500,7 @@ void ConnectionManager::requestFrameDataResend(Int playerID, UnsignedInt frame) 
 	}
 
 	if (playerID < MAX_SLOTS) {
+		MatchLog::event("frame %u: the commands are asked again from slot %d", frame, playerID);
 		sendLocalCommandDirect(msg, 1 << playerID);
 	}
 
