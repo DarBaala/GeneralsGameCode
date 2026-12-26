@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 
 enum { MaxQuitFlushTime = 30000 }; // wait this many milliseconds at most to retry things before quitting
+enum { SILENCE_RESEND_TIME = 2000 }; // a peer silent for so long had a break of the line
 
 // TheSuperHackers @feature Repeats of unacknowledged commands. A lost packet stopped everybody until the retry time had passed
 // (0.5 to 2 s), while the run-ahead covers only 0.2 to 0.3 s. Now each command also rides along in the next packets that are sent
@@ -224,6 +225,7 @@ Connection::Connection() {
 	m_numRetries = 0;
 	m_retryMetricsTime = 0;
 	m_srtt = -1.0f;
+	m_lastHeard = 0;
 	m_rttVar = 0.0f;
 	m_minRtt = -1.0f;
 	m_minRttTime = 0;
@@ -277,6 +279,7 @@ void Connection::init() {
 	m_quitTime = 0;
 
 	m_srtt = -1.0f;
+	m_lastHeard = 0;
 	m_rttVar = 0.0f;
 	m_minRtt = -1.0f;
 	m_minRttTime = 0;
@@ -678,6 +681,29 @@ time_t Connection::getRetryTime(time_t retryTime, const NetCommandRef *ref) cons
 	const Int retries = (Int)ref->getSendCount() - 1 - (m_bulkTransfer ? 0 : m_repeatLevel);
 	const time_t wait = retryTime << clamp<Int>(0, retries, 3);
 	return m_bulkTransfer ? std::min<time_t>(wait, 2 * BULK_RETRY_MAX) : wait;
+}
+
+// TheSuperHackers @bugfix After a break of the line the commands sent during the break waited for their retry time, doubled per
+// retry (up to 8 times 2 s), on each connection; on a connection with little traffic the match stood up to 20 s longer. The first
+// packet of the peer after a silence makes them due at once. Not for file chunks: those have their own pacing.
+void Connection::noteHeard(time_t arrival) {
+	const time_t last = m_lastHeard;
+	if ((last == 0) || ((Int)(arrival - last) > 0)) {
+		m_lastHeard = arrival;
+	}
+	if ((last == 0) || ((Int)(arrival - last) < (Int)SILENCE_RESEND_TIME) || m_bulkTransfer || (m_netCommandList == nullptr)) {
+		return;
+	}
+	Int count = 0;
+	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = ref->getNext()) {
+		if (ref->getSendCount() > 0) {
+			ref->setTimeLastSent(-1);
+			++count;
+		}
+	}
+	if (count > 0) {
+		DEBUG_LOG(("Connection::noteHeard - heard again after %d ms, %d commands due at once", (Int)(arrival - last), count));
+	}
 }
 
 void Connection::updateRoundTrip(Real sample) {

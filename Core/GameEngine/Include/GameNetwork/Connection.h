@@ -63,6 +63,8 @@ public:
 	User *getUser();
 	void setFrameGrouping(time_t frameGrouping);
 	void printQueue();
+	/// A packet of this peer arrived. After a silence (a break of the line) all waiting commands are due at once.
+	void noteHeard(time_t arrival);
 	void setBulkTransfer(Bool bulkTransfer);	///< Sends at once, with a limited number of unacknowledged chunks. For large files while the match is paused.
 
 	void sendNetCommandMsg(NetCommandMsg *msg, UnsignedByte relay);
@@ -132,6 +134,7 @@ protected:
 	Int countBulkChunks(Bool *hasUnsent) const;
 
 	time_t m_lastChunkAckTime;
+	time_t m_lastHeard;				///< the arrival of the last packet of the peer, 0 = none yet
 	Int m_bulkShare;				///< new file chunks this connection may send in the present send pass
 	time_t m_bulkBusySince;			///< since when this connection has file chunks in flight, 0 = none
 
