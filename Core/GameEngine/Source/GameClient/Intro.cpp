@@ -28,6 +28,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Image.h"
+#include "GameClient/Shell.h"
 
 
 Intro::DisplayEntity::~DisplayEntity()
@@ -253,7 +254,10 @@ void Intro::doSizzleMovie()
 
 void Intro::doPostIntro()
 {
-	TheWritableGlobalData->m_breakTheMovie = TRUE;
+	// TheSuperHackers @bugfix The flag stops all rendering until the first shell screen clears it in its init. A start that
+	// opens a shell screen before the intro ends (-skirmish with -lanTest) would never clear it again and the picture froze.
+	if (TheShell == nullptr || TheShell->getScreenCount() == 0)
+		TheWritableGlobalData->m_breakTheMovie = TRUE;
 }
 
 void Intro::doAsyncWait(UnsignedInt milliseconds)

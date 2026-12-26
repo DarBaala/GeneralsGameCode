@@ -13,6 +13,46 @@ u = ctypes.windll.user32
 u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 
 
+def capture(h, png):
+    """The client area of window h through PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT): the desktop compositor's copy,
+    which also holds a Direct3D 12 window and does not depend on the game's own back-buffer picture. Written as RGB PNG."""
+    import zlib, struct
+    g = ctypes.windll.gdi32
+    r = w.RECT(); u.GetClientRect(h, ctypes.byref(r)); cw, ch = r.right, r.bottom
+    if cw <= 0 or ch <= 0:
+        return False
+    hdc = u.GetDC(h); mdc = g.CreateCompatibleDC(hdc)
+
+    class BIH(ctypes.Structure):
+        _fields_ = [('biSize', w.DWORD), ('biWidth', w.LONG), ('biHeight', w.LONG), ('biPlanes', w.WORD), ('biBitCount', w.WORD),
+                    ('biCompression', w.DWORD), ('biSizeImage', w.DWORD), ('biXPelsPerMeter', w.LONG), ('biYPelsPerMeter', w.LONG),
+                    ('biClrUsed', w.DWORD), ('biClrImportant', w.DWORD)]
+    bi = BIH(ctypes.sizeof(BIH), cw, -ch, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = ctypes.c_void_p()
+    g.CreateDIBSection.restype = w.HBITMAP
+    g.CreateDIBSection.argtypes = [w.HDC, ctypes.c_void_p, w.UINT, ctypes.POINTER(ctypes.c_void_p), w.HANDLE, w.DWORD]
+    g.SelectObject.argtypes = [w.HDC, w.HGDIOBJ]; g.DeleteObject.argtypes = [w.HGDIOBJ]
+    u.PrintWindow.argtypes = [w.HWND, w.HDC, w.UINT]
+    bmp = g.CreateDIBSection(mdc, ctypes.byref(bi), 0, ctypes.byref(bits), None, 0)
+    old = g.SelectObject(mdc, bmp)
+    ok = u.PrintWindow(h, mdc, 3)
+    raw = ctypes.string_at(bits, cw * ch * 4) if ok else b''
+    g.SelectObject(mdc, old); g.DeleteObject(bmp); g.DeleteDC(mdc); u.ReleaseDC(h, hdc)
+    if not ok:
+        return False
+    rows = bytearray()
+    for y in range(ch):
+        row = raw[y * cw * 4:(y + 1) * cw * 4]
+        rgb = bytearray(cw * 3); rgb[0::3] = row[2::4]; rgb[1::3] = row[1::4]; rgb[2::3] = row[0::4]
+        rows += b'\0' + rgb
+
+    def chunk(t, data):
+        return struct.pack('>I', len(data)) + t + data + struct.pack('>I', zlib.crc32(t + data) & 0xFFFFFFFF)
+    open(png, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', cw, ch, 8, 2, 0, 0, 0))
+                          + chunk(b'IDAT', zlib.compress(bytes(rows), 6)) + chunk(b'IEND', b''))
+    return True
+
+
 def log_lines(d):
     fs = sorted(glob.glob(d + r'\Logs\run_*.txt'), key=os.path.getmtime)
     return open(fs[-1], encoding='utf-8', errors='replace').read().splitlines() if fs else []
@@ -51,6 +91,7 @@ def inner(out):
     p = subprocess.Popen(cmd, cwd=GAME, stdout=open(d + r'\out.txt', 'w'), stderr=subprocess.STDOUT)
     got = []
     wnd = []
+    state = {'iconic': 0}
     PROC = ctypes.WINFUNCTYPE(ctypes.c_bool, w.HWND, w.LPARAM)
 
     def cb(h, l):
@@ -63,6 +104,9 @@ def inner(out):
         # a window started from a background process does not get the focus; the game only draws and takes clicks while it
         # believes it is active, so tell it so (no real focus change, the user's input stays where it is)
         if wnd:
+            if u.IsIconic(wnd[0]):
+                # a minimized game does not draw at all: restore it without taking the focus (SW_SHOWNOACTIVATE)
+                state['iconic'] += 1; u.ShowWindow(wnd[0], 4)
             u.SendMessageW(wnd[0], 0x1C, 1, 0)
 
     def left():
@@ -78,10 +122,14 @@ def inner(out):
         while time.time() < end and not os.path.exists(png):
             time.sleep(0.2); wake()
         time.sleep(0.5)
-        ok = os.path.exists(png)
+        ok = capture(wnd[0], shots + '\\shot_' + name + '.png')
         if ok:
-            shutil.copy(png, shots); got.append(name)
-        print('%.0f s: picture %s ok=%d' % (time.time() - t0, name, ok), flush=True)
+            got.append(name)
+        if os.path.exists(png):
+            shutil.copy(png, shots + '\\game_' + name + '.png')
+        r = w.RECT(); u.GetWindowRect(wnd[0], ctypes.byref(r))
+        print('%.0f s: picture %s ok=%d, window %d,%d-%d,%d visible %d, restored from minimized %d times so far'
+              % (time.time() - t0, name, ok, r.left, r.top, r.right, r.bottom, u.IsWindowVisible(wnd[0]), state['iconic']), flush=True)
         return ok
 
     def click(x, y, what, wait=2):
