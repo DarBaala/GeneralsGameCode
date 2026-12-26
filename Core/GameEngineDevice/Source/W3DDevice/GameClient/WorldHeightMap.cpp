@@ -1095,26 +1095,13 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 			// name, because the original game reads the same .big files and would stretch the larger picture. It is looked
 			// up in a folder with the name of the map, because other maps mix the same ground with kinds that have none.
 			// Only the file name counts: a map from a save game lies in the save folder.
-			AsciiString nameHD = terrain != nullptr ? terrain->getTexture() : AsciiString::TheEmptyString;
-			AsciiString mapName = TheGlobalData != nullptr ? TheGlobalData->m_mapName : AsciiString::TheEmptyString;
-			if (ok && nameHD.endsWithNoCase(".tga") && mapName.endsWithNoCase(".map"))
+			if (ok && terrain != nullptr)
 			{
-				nameHD.truncateBy(4);
-				mapName.truncateBy(4);
-				const char *leaf = mapName.str();
-				for (const char *c = leaf; *c != 0; c++)
+				if (File *fileHD = openTextureHD(terrain->getTexture()))
 				{
-					if (*c == '\\' || *c == '/') leaf = c+1;
-				}
-				snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s/%s_HD.tga", TERRAIN_TGA_DIR_PATH, leaf, nameHD.str() );
-				if (TheFileSystem->doesFileExist(texturePath))
-				{
-					if (File *fileHD = TheFileSystem->openFile( texturePath, File::READ|File::BINARY))
-					{
-						GDIFileStream streamHD(fileHD);
-						WorldHeightMap::readTilesHD(&streamHD, tileData+texClass->firstTile, width);
-						fileHD->close();
-					}
+					GDIFileStream streamHD(fileHD);
+					WorldHeightMap::readTilesHD(&streamHD, tileData+texClass->firstTile, width);
+					fileHD->close();
 				}
 			}
 		}
@@ -1397,6 +1384,29 @@ typedef struct {
 
 
 /// Count how many tiles come in from a targa file.
+File *WorldHeightMap::openTextureHD(AsciiString name)
+{
+	AsciiString mapName = TheGlobalData != nullptr ? TheGlobalData->m_mapName : AsciiString::TheEmptyString;
+	if (!name.endsWithNoCase(".tga") || !mapName.endsWithNoCase(".map"))
+	{
+		return nullptr;
+	}
+	name.truncateBy(4);
+	mapName.truncateBy(4);
+	const char *leaf = mapName.str();
+	for (const char *c = leaf; *c != 0; c++)
+	{
+		if (*c == '\\' || *c == '/') leaf = c+1;
+	}
+	char texturePath[ _MAX_PATH ];
+	snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s/%s_HD.tga", TERRAIN_TGA_DIR_PATH, leaf, name.str() );
+	if (!TheFileSystem->doesFileExist(texturePath))
+	{
+		return nullptr;
+	}
+	return TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
+}
+
 Int WorldHeightMap::countTiles(InputStream *pStr, Bool *halfTile)
 {
 	TTargaHeader hdr;

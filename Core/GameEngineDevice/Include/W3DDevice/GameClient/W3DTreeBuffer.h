@@ -202,6 +202,7 @@ public:
 	/// Normally sortKey gets calculated when a tree becomes visible.
 	void doFullUpdate() {m_updateAllKeys = true;};
 	void setIsTerrain() {m_isTerrainPass = true;}; ///< Terrain calls this to tell trees to draw.
+	Bool hasTexturesHD() const {return m_hasTexturesHD;} ///< True if the map has larger pictures of its trees.
 	Bool isTerrainPass() const {return m_isTerrainPass;} ///< True until the trees are drawn.
 	Bool needToDraw() {return m_isTerrainPass;};
 
@@ -242,6 +243,7 @@ private:
 	Bool		m_initialized;		///< True if the subsystem initialized.
 	Bool		m_isTerrainPass;  ///< True if the terrain was drawn in this W3D scene render pass.
 	Bool		m_needToUpdateTexture; ///< True if we need to update the texture.
+	Bool		m_hasTexturesHD;	///< True if the current texture has a larger picture of a tree.
 	TTreeType m_treeTypes[MAX_TYPES];	///< Info about a kind of tree.
 	Int			m_numTreeTypes;						///< Number of entries in m_treeTypes.
 

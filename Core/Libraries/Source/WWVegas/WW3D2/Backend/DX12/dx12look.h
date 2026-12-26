@@ -174,7 +174,7 @@ float4 PSFinal(VSOut i) : SV_Target
 				sum += Scene.Load(int3(q, 0)).rgb * w;
 				tree += Tree(q) * w;
 			}
-		c = lerp(c, sum, saturate(tree * 4.0));
+		c = lerp(c, sum, saturate(tree * 4.0) * lerp(1.0, 0.3, smoothstep(0.8, 1.0, tree)));
 		open = lerp(open, 1.0, tree);
 	}
 	// The light works on the picture without the fog of war, and the fog comes back as it was at the end.
@@ -206,7 +206,7 @@ float4 PSFinal(VSOut i) : SV_Target
 	c = max(0.0, lerp(l.xxx, c, lerp(SATURATION, 1.10, thing) * (1.0 - 0.35 * smoothstep(0.5, 0.95, l))));
 	// Plants stand out from the sand, shadows take the color of the sky, light stays clean.
 	float plant = saturate((c.g - max(c.r * 0.94, c.b * 1.2)) * 9.0) * (1.0 - smoothstep(0.42, 0.65, l));
-	plant = lerp(plant, saturate((c.g / max(max(c.r, c.b), 0.02) - 0.9) * 1.5) * 0.35, tree);
+	plant = lerp(plant, saturate((c.g / max(max(c.r, c.b), 0.02) - 0.9) * 1.5) * 0.1, tree);
 	c *= lerp(1.0, float3(0.84, 1.20, 0.72), plant);
 	c *= lerp(1.0, lerp(float3(0.86, 0.98, 1.24), float3(1.00, 1.00, 1.05), smoothstep(0.08, 0.5, l)), SKY * (1.0 - strong) * lerp(1.0, 0.35, thing));
 	float3 glow = wide * wide * GLOW * (1.0 - thing);
