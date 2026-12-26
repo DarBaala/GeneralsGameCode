@@ -288,7 +288,7 @@ public:
 	Bool isFileAnnounced(const AsciiString &path) const;
 	void getPacketRouterFallback(UnsignedByte *fallback) const;
 	void removeFailedReturn(Int slot);				///< packet router: the returning player did not load, it is removed again
-	Bool expireGoneCopy(Int slot);					///< packet router: the old copy of the slot was closed, see DisconnectManager
+	Bool expireGoneCopy(Int slot);					///< the old copy of the slot was closed, see DisconnectManager
 	void enterLostStateNow();						///< a copy started from the return file is lost from the start
 	void setQuiet(Bool quiet);						///< only control messages go out, see Transport::setQuiet
 	void leaveMatch(const char *why, const UnicodeString &text);	///< this computer leaves the match, with the text for the player

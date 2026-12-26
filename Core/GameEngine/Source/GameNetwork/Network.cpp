@@ -280,7 +280,6 @@ protected:
 	Bool performReturnAsReturner();				///< the returning computer
 	Bool waitForOthersAtProgress(const AsciiString &path, Int progress, Int exceptSlot, UnsignedInt limitTime);
 	void decideAbsentPlayers(UnsignedInt frame);	///< THE decision about the units of absent players, every computer, same frame
-	Bool wouldMatchNeverEnd() const;
 	void destroyPlayerOfSlot(Int slot);
 	UnsignedInt m_absentSince[MAX_SLOTS];			///< frame since when the player is absent (removed, its units wait), 0 = not
 	UnsignedByte m_returnCount[MAX_SLOTS];		///< returns of this player in this match
@@ -914,6 +913,8 @@ void Network::updateReturn()
 		if (TheDisconnectMenu != nullptr) TheDisconnectMenu->showReconnect(TRUE);
 		break;
 	}
+	if (m_returnAsking && !m_startAsReturner && !m_conMgr->isLocalLost())
+		m_returnAsking = FALSE;	// the match goes on here
 	if (m_returnAsking)
 	{
 		if (now - m_returnAskStart > m_returnAskLimit)
@@ -959,13 +960,23 @@ void Network::updateReturn()
 
 void Network::handleReturnRequest(Int slot, const ConnectionManager::ReturnRequestPayload &request)
 {
-	if (slot < 0 || slot >= MAX_SLOTS || !isPacketRouter() || m_localStatus != NETLOCALSTATUS_INGAME)
+	// a copy started from the return file has no match of its own and takes nobody back
+	if (slot < 0 || slot >= MAX_SLOTS || m_localStatus != NETLOCALSTATUS_INGAME || m_startAsReturner)
 		return;
 	const GameSlot *gameSlot = TheGameInfo ? TheGameInfo->getConstSlot(slot) : nullptr;
 	WideChar name[ARRAY_SIZE(request.name)];
 	memset(name, 0, sizeof(name));
 	if (gameSlot != nullptr)
 		wcsncpy(name, gameSlot->getName().str(), ARRAY_SIZE(name) - 1);
+
+	if (!isPacketRouter())
+	{
+		// the packet router answers, unless it is the one that was started again: then it times out here and the next one takes over
+		if (request.restarted == 1 && m_conMgr->isPlayerConnected(slot) && m_conMgr->isMatchTokenOf(slot, request.token)
+				&& memcmp(name, request.name, sizeof(name)) == 0)
+			m_conMgr->expireGoneCopy(slot);
+		return;
+	}
 
 	UnsignedByte result = 0;
 	if (!m_conMgr->isMatchTokenOf(slot, request.token))
@@ -1378,9 +1389,8 @@ void Network::endReturnForGood(const char *why)
 
 /**
  * THE decision about the units of absent players: every computer calls it at the same frame, after the commands of that frame.
- * For now (a): the units stay and do nothing; after RETURN_ABSENT_TIME they go as before (to an ally, or destroyed). At once if
- * the match could otherwise not end: the players that are still there are all allies of each other and only absent players
- * are left against them. Only synchronized state is used: the logic of the players and the frames of the absences.
+ * For now (a): the units stay and do nothing; after RETURN_ABSENT_TIME they go as before (to an ally, or destroyed), also when
+ * only absent players are left against the others: the last enemy can come back too. Only the frames of the absences are used.
  */
 void Network::decideAbsentPlayers(UnsignedInt frame)
 {
@@ -1390,54 +1400,16 @@ void Network::decideAbsentPlayers(UnsignedInt frame)
 	if (!anyAbsent)
 		return;
 	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * LOGICFRAMES_PER_SECOND;
-	const Bool neverEnds = wouldMatchNeverEnd();
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		if (m_absentSince[i] == 0)
 			continue;
-		const Bool timeUp = frame >= m_absentSince[i] + absentFrames;
-		if (!timeUp && !neverEnds)
+		if (frame < m_absentSince[i] + absentFrames)
 			continue;
-		MatchLog::event("slot %d: %s, its units go as before (frame %u)", i, timeUp ? "absent too long" : "only absent players are left against the others", frame);
+		MatchLog::event("slot %d: absent too long, its units go as before (frame %u)", i, frame);
 		m_absentSince[i] = 0;
 		destroyPlayerOfSlot(i);
 	}
-}
-
-Bool Network::wouldMatchNeverEnd() const
-{
-	const Player *present[MAX_SLOTS];
-	Int presentCount = 0;
-	const Player *absent[MAX_SLOTS];
-	Int absentCount = 0;
-	for (Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		const GameSlot *gameSlot = TheGameInfo ? TheGameInfo->getConstSlot(i) : nullptr;
-		const Player *player = ThePlayerList->getPlayerFromSlotIndex(i);
-		if (gameSlot == nullptr || !gameSlot->isOccupied() || player == nullptr || !player->isPlayerActive())
-			continue;
-		if (m_absentSince[i] != 0)
-			absent[absentCount++] = player;
-		else
-			present[presentCount++] = player;
-	}
-	if (presentCount == 0 || absentCount == 0)
-		return FALSE;
-	for (Int a = 0; a < presentCount; ++a)
-	{
-		for (Int b = a + 1; b < presentCount; ++b)
-		{
-			if (present[a]->getRelationship(present[b]->getDefaultTeam()) != ALLIES
-					|| present[b]->getRelationship(present[a]->getDefaultTeam()) != ALLIES)
-				return FALSE;	// they can still fight each other
-		}
-	}
-	for (Int k = 0; k < absentCount; ++k)
-	{
-		if (present[0]->getRelationship(absent[k]->getDefaultTeam()) != ALLIES)
-			return TRUE;	// the only enemies left are absent
-	}
-	return FALSE;
 }
 
 void Network::leaveAfterResync()

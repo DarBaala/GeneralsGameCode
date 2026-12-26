@@ -155,6 +155,9 @@ DisconnectManager::DisconnectManager()
 		m_frameWaitStart[i] = 0;
 	}
 	m_hearsNoOne = FALSE;
+	for (i = 0; i < MAX_SLOTS; ++i) {
+		m_goneCopy[i] = FALSE;
+	}
 	m_noConnectionShown = FALSE;
 	m_limitWarningShown = FALSE;
 	m_leaving = FALSE;
@@ -251,6 +254,9 @@ void DisconnectManager::init() {
 	}
 	m_leftPlayerHold = FALSE;
 	m_hearsNoOne = FALSE;
+	for (i = 0; i < MAX_SLOTS; ++i) {
+		m_goneCopy[i] = FALSE;
+	}
 	m_noConnectionShown = FALSE;
 	m_limitWarningShown = FALSE;
 	m_leaving = FALSE;
@@ -1161,11 +1167,14 @@ Bool DisconnectManager::hearsNoOne(ConnectionManager *conMgr) {
 		if ((i == (Int)conMgr->getLocalPlayerID()) || (conMgr->isPlayerConnected(i) == FALSE)) {
 			continue;
 		}
-		++others;
 		const UnsignedInt last = conMgr->getLastPacketTime(i);
 		if ((last != 0) && ((time_t)(now - last) < SILENT_PLAYER_TIME)) {
 			return FALSE;
 		}
+		if (m_goneCopy[i] == TRUE) {
+			continue;
+		}
+		++others;
 		if (conMgr->isPlayerBusy(i) == TRUE) {
 			return FALSE;
 		}
@@ -1278,6 +1287,7 @@ void DisconnectManager::playerReturned(Int slot, ConnectionManager *conMgr) {
 		return;
 	}
 	m_destroySent[slot] = FALSE;
+	m_goneCopy[slot] = FALSE;
 	m_heldRemovalFrom[slot] = -1;
 	m_heldRemovalFrame[slot] = 0;
 	m_disconnectFrames[slot] = 0;
@@ -1323,7 +1333,8 @@ void DisconnectManager::removeFailedReturn(Int slot, ConnectionManager *conMgr) 
 
 // TheSuperHackers @feature DarBaala 26/12/2026 A request with the right token from a copy started again from its return file proves that
 // the old copy is gone, if no game packet of the slot came for RETURN_GONE_SILENCE (a second start next to a running copy changes
-// nothing). The slot then times out at once and is removed by the usual synchronized way of a timeout.
+// nothing). The slot then times out at once and is removed by the usual synchronized way of a timeout. It also proves that this
+// computer has a connection: with nobody else in the match it took itself for the lost one, and both sides waited for each other.
 Bool DisconnectManager::expireGoneCopy(Int slot, ConnectionManager *conMgr) {
 	enum { RETURN_GONE_SILENCE = 5000 };
 	if ((slot < 0) || (slot >= MAX_SLOTS) || (conMgr->isPlayerConnected(slot) == FALSE)) {
@@ -1338,6 +1349,7 @@ Bool DisconnectManager::expireGoneCopy(Int slot, ConnectionManager *conMgr) {
 	if (transSlot == -1) {
 		return FALSE;
 	}
+	m_goneCopy[slot] = TRUE;
 	const time_t expired = (time_t)now - (time_t)TheGlobalData->m_networkPlayerTimeoutTime - 1;
 	if (m_playerTimeouts[transSlot] > expired) {
 		m_playerTimeouts[transSlot] = expired;
@@ -1403,6 +1415,18 @@ void DisconnectManager::updateStallFlow(ConnectionManager *conMgr, time_t stalle
 	// TheSuperHackers @feature DarBaala 26/12/2026 The lost computer no longer leaves: it stays in the match, frozen, and can come
 	// back with Reconnect, or leave with Quit. Its own limit replaces the hard limit while it is lost.
 	if (m_lostSince != 0) {
+		Bool allGone = conMgr->getConnectedPlayerMask() != 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i) {
+			if ((i != (Int)conMgr->getLocalPlayerID()) && (conMgr->isPlayerConnected(i) == TRUE) && (m_goneCopy[i] == FALSE)) {
+				allGone = FALSE;
+			}
+		}
+		if (allGone == TRUE) {
+			leaveLostState("the games of all others were started again");
+			// the wait so far does not count for the hard limit, the disconnect screen stays for the removal
+			m_lastFrameTime = now - TheGlobalData->m_networkDisconnectTime - 1;
+			return;
+		}
 		updateLostState(now);
 		return;
 	}

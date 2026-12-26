@@ -72,7 +72,7 @@ public:
 	void enterLostStateNow() { if (!isLost()) enterLostState(); }	///< a copy started from the return file is lost from the start
 	void leaveMatch(const char *why, const UnicodeString &text) { requestLeave(why, text); }
 	void removeFailedReturn(Int slot, ConnectionManager *conMgr);	///< packet router: the returning player did not load
-	Bool expireGoneCopy(Int slot, ConnectionManager *conMgr);	///< packet router: the copy of the slot was closed, it times out now
+	Bool expireGoneCopy(Int slot, ConnectionManager *conMgr);	///< the copy of the slot was closed, it times out now
 
 	// For disconnect blame assignment
 	UnsignedInt getPingFrame();
@@ -152,6 +152,7 @@ protected:
 	UnsignedInt m_heldRemovalFrame[MAX_SLOTS];	///< The frame of that removal.
 	time_t m_frameWaitStart[MAX_SLOTS - 1];	///< Since when the commands of the translated slot for the current frame are missing, or 0.
 	Bool m_hearsNoOne;
+	Bool m_goneCopy[MAX_SLOTS];	///< The game of the slot was closed and started again, so its silence is no sign that this computer is lost.
 	Bool m_noConnectionShown;
 	Bool m_limitWarningShown;
 	Bool m_leaving;
