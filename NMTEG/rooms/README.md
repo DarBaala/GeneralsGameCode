@@ -43,14 +43,28 @@ Game → helper: `hello 1 <gamePort> <versionText>`, `create`, `join <CODE>`, `l
 
 Helper → game: `ready <helperPort>`, `room <CODE> <myNumber> <ownerNumber>`,
 `peer <n> joined|connected direct|connected relay|interrupted|left`, `owner <n>`, `closed left|lost|kicked`,
-`error <login|notfound|full|version|locked|network|internal> <text>`.
+`error <login|notfound|full|version|locked|network|internal> <text>`,
+`mesh ok` / `mesh wait A-B C-D ...`.
+
+`mesh`: sent by every helper in a room on every change and at least every 5 s. Each `A-B` (A lower than B)
+is a pair of players in the room that is not linked both ways; a pair counts as linked only when keepalives
+were heard in both directions. One player alone: `mesh ok`. The game uses the owner's line: the match may
+start only after `mesh ok`.
 
 ## Data
 
 Loopback UDP between `127.0.0.1:gamePort` and `127.0.0.1:helperPort`. Each datagram is one byte player
 number plus the game packet unchanged (at most 1100 bytes). Game → helper: number of the receiver, 255 = all
 others. Helper → game: number of the sender. Datagrams from any other address or port are dropped. Over EOS:
-unreliable unordered, delayed delivery allowed, socket name `NMTEG`, channel 0 data, channel 1 keepalive.
+unreliable unordered, delayed delivery allowed, socket name `NMTEG`, channel 0 data, channel 1 keepalive
+(every 0.5 s: `p`, own number, 2 bytes mask of the numbers it hears).
+
+Links: only the lower number of a pair opens a link (`EOS_P2P_AcceptConnection` also asks the other side);
+the higher one accepts when the request comes, and sends never open a link by themselves
+(`bDisableAutoAcceptConnection`). When both sides opened at once their signals crossed and EOS waited
+45 s before it tried again. An attempt without keepalives both ways within 10 s is closed and made again
+after 2 s. Each helper writes whom it hears both ways as member attribute `m`, so every helper can tell
+which pairs are missing.
 Per sender at most 2000 packets and 2 MB per second reach the game. Towards a player reached through Epic's
 relay the helper paces at 600 KB/s (burst 64 KB, queue up to 2 MB): the relay drops most of a burst sent
 back to back. A player whose helper was restarted (new member attribute `s`) gets its P2P link renewed if

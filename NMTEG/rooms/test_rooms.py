@@ -593,6 +593,89 @@ def test_idfile(out):
                 os.remove(f)
 
 
+def mesh_start(out, tag, relay_flags, ids, limit=20.0):
+    """One start of 4 helpers at once with real P2P. Returns (ok, detail)."""
+    import select
+    hs = []
+    try:
+        hs = [Helper("%s-%d" % (tag, k), ["--identity-file", ids[k]] + (["--relay"] if relay_flags[k] else []), out) for k in range(4)]
+        for h in hs:
+            if not h.hello():
+                return False, "no ready"
+        hs[0].send("create")
+        m = hs[0].expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
+        if not m:
+            return False, "no room"
+        code = m.group(1); CODES.append(code)
+        for h in hs[1:]:
+            h.send("join " + code)
+        num = {0: 1}
+        for k in (1, 2, 3):
+            m = hs[k].expect(r"room %s (\d) 1$" % code, 40)
+            if not m:
+                return False, "copy %d did not join" % k
+            num[k] = int(m.group(1))
+        t0 = time.time()
+        first = {}
+        mesh_ok = {}
+        nxt = 0
+        for h in hs:
+            h.udp.setblocking(False)
+        while time.time() - t0 < 40 and (len(first) < 12 or len(mesh_ok) < 4):
+            now_ = time.time()
+            if now_ >= nxt:
+                nxt = now_ + 0.1
+                for k, h in enumerate(hs):
+                    for j in range(4):
+                        if j != k:
+                            h.udp.sendto(bytes([num[j], num[k]]) + b"mesh", ("127.0.0.1", h.helper_port))
+            r, _, _ = select.select([h.udp for h in hs], [], [], 0.01)
+            for k, h in enumerate(hs):
+                if h.udp in r:
+                    while True:
+                        try:
+                            d, a = h.udp.recvfrom(4096)
+                        except OSError:
+                            break
+                        if len(d) >= 2 and d[1:2] == bytes([d[0]]):
+                            first.setdefault((d[0], num[k]), now_ - t0)
+                while True:
+                    try:
+                        line = h.lines.get_nowait()
+                    except queue.Empty:
+                        break
+                    if line == "mesh ok":
+                        mesh_ok.setdefault(k, time.time() - t0)
+        worst = max(first.values()) if len(first) == 12 else None
+        mworst = max(mesh_ok.values()) if len(mesh_ok) == 4 else None
+        missing = sorted(set((num[j], num[k]) for j in range(4) for k in range(4) if j != k) - set(first))
+        ok = worst is not None and worst <= limit and mworst is not None and mworst <= limit + 2
+        detail = "data all 12 directions after %s s, mesh ok at all 4 after %s s%s" % (
+            "%.1f" % worst if worst is not None else "never", "%.1f" % mworst if mworst is not None else "never",
+            ", missing " + " ".join("%d>%d" % p for p in missing) if missing else "")
+        return ok, detail
+    finally:
+        for h in hs:
+            h.stop()
+
+
+def test_mesh(out, repeats):
+    ids = [os.path.join(out, "mid%d.txt" % k) for k in range(4)]
+    try:
+        for case, flags in (("mixed", [False, False, True, False]), ("relay", [True] * 4)):
+            good = 0
+            for i in range(repeats):
+                ok, detail = mesh_start(out, "mesh-%s-%02d" % (case, i), flags, ids)
+                good += ok
+                check("mesh %s start %d" % (case, i + 1), ok, detail)
+                time.sleep(4)
+            print("MESH %s: %d of %d starts linked within 20 s" % (case, good, repeats), flush=True)
+    finally:
+        for f in ids:
+            if os.path.exists(f):
+                os.remove(f)
+
+
 def logs_clean(out):
     bad = re.compile(r"[0-9a-f]{32}|\b\d+\.\d+\.\d+\.\d+\b", re.I)
     for f in os.listdir(out):
@@ -600,8 +683,7 @@ def logs_clean(out):
             text = open(os.path.join(out, f), encoding="utf-8", errors="replace").read()
             m = bad.search(text)
             check("log %s has no ids or addresses" % f, not m, m.group(0)[:8] + "..." if m else "")
-            for c in CODES:
-                check("log %s has no room code" % f, c not in text)
+            check("log %s has no room code" % f, not any(c in text for c in CODES))
 
 
 if __name__ == "__main__":
@@ -609,8 +691,9 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, mesh (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
+    ap.add_argument("--repeats", type=int, default=10)
     ARGS = ap.parse_args()
     os.makedirs(ARGS.out, exist_ok=True)
     if ARGS.only in ("", "main"):
@@ -619,6 +702,8 @@ if __name__ == "__main__":
         test_offline(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
+    if ARGS.only == "mesh":
+        test_mesh(ARGS.out, ARGS.repeats)
     if ARGS.only == "idfile":
         test_idfile(ARGS.out)
     if ARGS.only == "p2p":
