@@ -1,0 +1,1048 @@
+// NMTEGRooms: room helper of the NMTEG patch. It talks to the game over stdin/stdout (text lines) and
+// loopback UDP (data), and to Epic Online Services (a lobby per room, P2P for the data). It links the
+// EOS SDK so that the game never has to. It ends when stdin closes. Protocol: NMTEG/rooms/README.md.
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define _CRT_RAND_S
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <mstcpip.h>
+#include <windows.h>
+#include <mmsystem.h>
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include <deque>
+#include <map>
+#include <set>
+#include "eos_sdk.h"
+#include "eos_logging.h"
+#include "eos_connect.h"
+#include "eos_lobby.h"
+#include "eos_p2p.h"
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "winmm.lib")
+using namespace std;
+
+// ---------------------------------------------------------------- basics
+static LARGE_INTEGER g_freq, g_t0;
+static double now() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return double(t.QuadPart - g_t0.QuadPart) / g_freq.QuadPart; }
+
+static const char ALPHABET[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0 O 1 I L
+static const int CODE_LEN = 6;
+static const int MAX_PACKET = 1100;      // game packet, without the number byte
+static const char* SOCKET_NAME = "NMTEG";
+static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "closed lost"
+
+// options
+static string o_config, o_log;
+static bool o_identityNew = false, o_testTransport = false;
+static int o_max = 8;
+
+// log file: only with --log; never addresses, user ids, room codes or secrets
+static FILE* g_log = nullptr;
+static string g_code; // current room code, masked in the log
+static string sanitize(const string& s)
+{
+	string r; r.reserve(s.size());
+	for (size_t i = 0; i < s.size();) {
+		size_t j = i; while (j < s.size() && isxdigit((unsigned char)s[j])) j++;
+		if (j - i >= 8) { r += "#"; i = j; continue; }
+		j = i; while (j < s.size() && (isalnum((unsigned char)s[j]) || s[j] == '-' || s[j] == '_')) j++;
+		if (j - i >= 20) { r += "#"; i = j; continue; } // tokens, correlation ids
+		j = i; int dots = 0; while (j < s.size() && (isdigit((unsigned char)s[j]) || s[j] == '.')) { if (s[j] == '.') dots++; j++; }
+		if (dots >= 3 && j - i >= 7) { r += "#.#.#.#"; i = j; continue; }
+		if (!g_code.empty() && s.compare(i, g_code.size(), g_code) == 0) { r += "######"; i += g_code.size(); continue; }
+		unsigned char c = s[i]; r += (c < 32 || c == 127) ? '?' : (char)c; i++;
+	}
+	return r;
+}
+static void LOG(const char* fmt, ...)
+{
+	if (!g_log) return;
+	static double win = -100; static int cnt = 0, skipped = 0;
+	if (now() - win > 60) {
+		if (skipped) fprintf(g_log, "(%d log lines skipped)\n", skipped);
+		win = now(); cnt = 0; skipped = 0;
+	}
+	if (++cnt > 300) { skipped++; return; }
+	char b[1024]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a);
+	SYSTEMTIME st; GetLocalTime(&st);
+	fprintf(g_log, "%02d:%02d:%02d.%03d %9.3f %s\n", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, now(), sanitize(b).c_str());
+	fflush(g_log);
+}
+
+// output to the game: one line, then flush; a broken pipe ends the helper
+static bool g_running = true;
+static void say(const char* fmt, ...)
+{
+	char b[512]; va_list a; va_start(a, fmt); int n = vsnprintf(b, sizeof b - 2, fmt, a); va_end(a);
+	if (n < 0) return; if (n > (int)sizeof b - 2) n = sizeof b - 2;
+	b[n++] = '\n';
+	DWORD w = 0;
+	if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), b, n, &w, nullptr) || w != (DWORD)n) g_running = false;
+	b[n - 1] = 0;
+	if (strncmp(b, "room ", 5) == 0) LOG("> room ...");
+	else LOG("> %s", b);
+}
+
+// ---------------------------------------------------------------- stdin reader thread
+static CRITICAL_SECTION g_qcs;
+static deque<string> g_lines;
+static bool g_eof = false;
+static HANDLE g_qev;
+static DWORD WINAPI readerThread(void*)
+{
+	HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+	char b[4096]; DWORD n; string cur; bool skip = false;
+	while (ReadFile(h, b, sizeof b, &n, nullptr) && n) {
+		for (DWORD i = 0; i < n; i++) {
+			char c = b[i];
+			if (c == '\n') {
+				if (!skip) { EnterCriticalSection(&g_qcs); if (g_lines.size() < 256) g_lines.push_back(cur); LeaveCriticalSection(&g_qcs); SetEvent(g_qev); }
+				cur.clear(); skip = false;
+			} else if (c != '\r' && !skip) {
+				cur += c; if (cur.size() > 512) { cur.clear(); skip = true; } // too long: drop the whole line
+			}
+		}
+	}
+	EnterCriticalSection(&g_qcs); g_eof = true; LeaveCriticalSection(&g_qcs); SetEvent(g_qev);
+	return 0;
+}
+
+// ---------------------------------------------------------------- loopback data sockets
+static SOCKET g_ls = INVALID_SOCKET;  // game <-> helper
+static SOCKET g_ts = INVALID_SOCKET;  // test transport between helpers (only --test-transport)
+static WSAEVENT g_lev = WSA_INVALID_EVENT, g_tev = WSA_INVALID_EVENT;
+static int g_gamePort = 0, g_helperPort = 0, g_testPort = 0;
+static sockaddr_in g_gameAddr;
+
+static SOCKET openLoopback(int* port, WSAEVENT* ev)
+{
+	SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+	if (s == INVALID_SOCKET) return s;
+	sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = 0;
+	if (bind(s, (sockaddr*)&a, sizeof a) != 0) { closesocket(s); return INVALID_SOCKET; }
+	int len = sizeof a; getsockname(s, (sockaddr*)&a, &len); *port = ntohs(a.sin_port);
+	BOOL off = FALSE; DWORD ret = 0; WSAIoctl(s, SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &ret, nullptr, nullptr);
+	int buf = 1 << 20; setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&buf, sizeof buf); setsockopt(s, SOL_SOCKET, SO_SNDBUF, (char*)&buf, sizeof buf);
+	*ev = WSACreateEvent(); WSAEventSelect(s, *ev, FD_READ);
+	return s;
+}
+static void setGamePort(int p)
+{
+	g_gamePort = p;
+	g_gameAddr = {}; g_gameAddr.sin_family = AF_INET; g_gameAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); g_gameAddr.sin_port = htons((u_short)p);
+}
+
+// ---------------------------------------------------------------- EOS state
+static EOS_HPlatform P = nullptr;
+static EOS_HConnect C = nullptr;
+static EOS_HLobby L = nullptr;
+static EOS_HP2P N = nullptr;
+static EOS_P2P_SocketId g_sock = { EOS_P2P_SOCKETID_API_LATEST, "NMTEG" };
+static map<string, string> g_cfg;
+static double g_netTimeout = 10.0;
+
+static EOS_ProductUserId g_me = nullptr;
+static string g_meStr;
+static bool g_loggedIn = false, g_loginBusy = false, g_identityDone = false, g_notifiesSet = false;
+static double g_loginStart = 0, g_nextRelogin = 0;
+static string g_version;
+static bool g_helloDone = false;
+
+static string idStr(EOS_ProductUserId u)
+{
+	if (!u) return string();
+	char b[EOS_PRODUCTUSERID_MAX_LENGTH + 1]; int32_t n = sizeof b;
+	if (EOS_ProductUserId_ToString(u, b, &n) != EOS_EResult::EOS_Success) return string();
+	return b;
+}
+static map<string, EOS_ProductUserId> g_ids;
+static EOS_ProductUserId idOf(const string& s)
+{
+	auto it = g_ids.find(s); if (it != g_ids.end()) return it->second;
+	EOS_ProductUserId u = EOS_ProductUserId_FromString(s.c_str()); g_ids[s] = u; return u;
+}
+static const char* rs(EOS_EResult r) { return EOS_EResult_ToString(r); }
+static bool isNetworkError(EOS_EResult r)
+{
+	return r == EOS_EResult::EOS_NoConnection || r == EOS_EResult::EOS_TimedOut || r == EOS_EResult::EOS_ServiceFailure ||
+		r == EOS_EResult::EOS_TooManyRequests || r == EOS_EResult::EOS_RequestInProgress || r == EOS_EResult::EOS_UnexpectedError;
+}
+
+// ---------------------------------------------------------------- room state
+enum class St { Idle, Creating, Searching, Joining, WaitNumber, InRoom, Leaving };
+static St g_st = St::Idle;
+static enum class Op { None, Create, Join } g_op = Op::None; // waiting for the sign-in
+static double g_opStart = 0;
+static int g_gen = 1;                 // bumped on leave; stale callbacks compare it
+static string g_lobbyId;              // == room code
+static int g_createTries = 0;
+static int g_searchTries = 0;
+static double g_nextSearch = 0, g_waitNumberUntil = 0;
+static EOS_HLobbySearch g_search = nullptr;
+static bool g_searchLockSeen = false; // the found room was locked (reason for a kick while joining)
+
+static bool g_roomSent = false;       // "room" told to the game
+static int g_myNum = 0, g_ownerNum = 0;
+static string g_tab[9];               // number table: index 1..8 -> user id text
+static bool g_lockAttr = false, g_wantLock = false;
+static string g_owner;                // owner user id text
+static set<string> g_members;
+static map<string, int> g_memberTestPort; // test transport: member -> loopback port
+static bool g_lobbyDirty = false, g_wasOwner = false;
+static bool g_updBusy = false, g_updDirty = false, g_needVer = false;
+static int g_updFails = 0; static double g_updRetryAt = 0; static int g_updCount = 0; static double g_updWindow = 0;
+static set<string> g_kicked;
+static bool g_lost = false; static double g_lostSince = 0, g_nextRejoin = 0; static bool g_lostClosed = false;
+static double g_nextCheck = 0;
+
+struct Peer { bool joined = false; int conn = 0; /*0 none 1 direct 2 relay 3 interrupted*/ double lastPing = 0; bool accepted = false;
+	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; };
+static Peer g_peer[9];
+
+static int numOf(const string& id) { if (id.empty()) return 0; for (int n = 1; n <= 8; n++) if (g_tab[n] == id) return n; return 0; }
+static bool amOwner() { return !g_owner.empty() && g_owner == g_meStr; }
+
+static void resetRoom()
+{
+	g_st = St::Idle; g_op = Op::None; g_gen++;
+	g_lobbyId.clear(); g_code.clear(); g_roomSent = false; g_myNum = g_ownerNum = 0;
+	for (int n = 0; n <= 8; n++) { g_tab[n].clear(); g_peer[n] = Peer(); }
+	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
+	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
+	g_lost = false; g_lostClosed = false;
+	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
+	if (N && g_me) { EOS_P2P_CloseConnectionsOptions o = {}; o.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST; o.LocalUserId = g_me; o.SocketId = &g_sock; EOS_P2P_CloseConnections(N, &o); }
+}
+static void fail(const char* word, const char* text)
+{
+	say("error %s %s", word, text);
+	LOG("operation failed: %s %s", word, text);
+}
+
+// ---------------------------------------------------------------- transport (EOS P2P or the loopback test transport)
+static void transportSend(const string& to, uint8_t channel, const uint8_t* data, uint32_t len)
+{
+	if (o_testTransport) {
+		auto it = g_memberTestPort.find(to); if (it == g_memberTestPort.end()) return;
+		uint8_t b[1300]; size_t idl = g_meStr.size(); if (idl > 64 || 2 + idl + len > sizeof b) return;
+		b[0] = channel; b[1] = (uint8_t)idl; memcpy(b + 2, g_meStr.data(), idl); memcpy(b + 2 + idl, data, len);
+		sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons((u_short)it->second);
+		sendto(g_ts, (const char*)b, int(2 + idl + len), 0, (sockaddr*)&a, sizeof a);
+		return;
+	}
+	if (!N || !g_me) return;
+	EOS_P2P_SendPacketOptions s = {};
+	s.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST; s.LocalUserId = g_me; s.RemoteUserId = idOf(to); s.SocketId = &g_sock;
+	s.Channel = channel; s.DataLengthBytes = len; s.Data = data; s.bAllowDelayedDelivery = EOS_TRUE;
+	s.Reliability = EOS_EPacketReliability::EOS_PR_UnreliableUnordered;
+	EOS_P2P_SendPacket(N, &s);
+}
+
+static void setConn(int n, int c)
+{
+	if (n < 1 || n > 8 || n == g_myNum || g_peer[n].conn == c) return;
+	if (c == 3 && g_peer[n].conn == 0) return;
+	g_peer[n].conn = c;
+	if (!g_roomSent) return;
+	say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
+}
+
+// data from another player -> game, with a per-sender limit against floods
+static unsigned g_dropFlood = 0, g_dropBad = 0;
+static void fromPeer(const string& from, uint8_t channel, const uint8_t* data, uint32_t len)
+{
+	int n = numOf(from);
+	if (n == 0 || n == g_myNum) { g_dropBad++; return; }
+	Peer& p = g_peer[n];
+	if (channel == 1) { // keepalive
+		if (len <= 16) { p.lastPing = now(); if (o_testTransport && (p.conn == 0 || p.conn == 3)) setConn(n, 1); }
+		return;
+	}
+	if (channel != 0 || len == 0 || len > MAX_PACKET) { g_dropBad++; return; }
+	double t = now();
+	// up to 2000 packets and 2 MB per second, a burst of one second
+	p.tokens = min(2000.0, p.tokens + (t - p.lastFill) * 2000.0);
+	p.bytes = min(2.0e6, p.bytes + (t - p.lastFill) * 2.0e6);
+	p.lastFill = t;
+	if (p.tokens < 1 || p.bytes < len) { p.dropped++; g_dropFlood++; return; }
+	p.tokens -= 1; p.bytes -= len;
+	if (!g_gamePort) return;
+	uint8_t b[MAX_PACKET + 1]; b[0] = (uint8_t)n; memcpy(b + 1, data, len);
+	sendto(g_ls, (const char*)b, int(len + 1), 0, (sockaddr*)&g_gameAddr, sizeof g_gameAddr);
+}
+
+// targets: everybody in the table who is in the lobby; during a match also those who are away
+static bool isTarget(int n)
+{
+	if (n < 1 || n > 8 || n == g_myNum || g_tab[n].empty()) return false;
+	return g_members.count(g_tab[n]) || g_lockAttr || g_wantLock || g_lost;
+}
+
+static void pumpGame()
+{
+	uint8_t b[2048]; sockaddr_in a; int al;
+	for (int i = 0; i < 4096; i++) {
+		al = sizeof a;
+		int n = recvfrom(g_ls, (char*)b, sizeof b, 0, (sockaddr*)&a, &al);
+		if (n == SOCKET_ERROR) { if (WSAGetLastError() == WSAEWOULDBLOCK) break; continue; }
+		if (!g_gamePort || a.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || ntohs(a.sin_port) != g_gamePort) { g_dropBad++; continue; }
+		if (n < 2 || n > MAX_PACKET + 1 || g_myNum == 0) { g_dropBad++; continue; }
+		int to = b[0];
+		if (to == 255) { for (int k = 1; k <= 8; k++) if (isTarget(k)) transportSend(g_tab[k], 0, b + 1, n - 1); }
+		else if (isTarget(to)) transportSend(g_tab[to], 0, b + 1, n - 1);
+		else g_dropBad++;
+	}
+}
+
+static void pumpTransport()
+{
+	if (o_testTransport) {
+		uint8_t b[2048]; sockaddr_in a; int al;
+		for (int i = 0; i < 4096; i++) {
+			al = sizeof a;
+			int n = recvfrom(g_ts, (char*)b, sizeof b, 0, (sockaddr*)&a, &al);
+			if (n == SOCKET_ERROR) { if (WSAGetLastError() == WSAEWOULDBLOCK) break; continue; }
+			if (n < 3 || b[1] == 0 || 2 + b[1] > n || a.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) { g_dropBad++; continue; }
+			string from((const char*)b + 2, b[1]);
+			auto it = g_memberTestPort.find(from);
+			if (it == g_memberTestPort.end() || it->second != ntohs(a.sin_port)) { g_dropBad++; continue; }
+			fromPeer(from, b[0], b + 2 + b[1], uint32_t(n - 2 - b[1]));
+		}
+		return;
+	}
+	if (!N || !g_me) return;
+	uint8_t b[EOS_P2P_MAX_PACKET_SIZE];
+	for (int i = 0; i < 4096; i++) {
+		EOS_P2P_ReceivePacketOptions r = {}; r.ApiVersion = EOS_P2P_RECEIVEPACKET_API_LATEST; r.LocalUserId = g_me; r.MaxDataSizeBytes = sizeof b;
+		EOS_ProductUserId from = nullptr; EOS_P2P_SocketId si = {}; uint8_t ch = 0; uint32_t n = 0;
+		if (EOS_P2P_ReceivePacket(N, &r, &from, &si, &ch, b, &n) != EOS_EResult::EOS_Success) break;
+		fromPeer(idStr(from), ch, b, n);
+	}
+}
+
+static void acceptPeer(int n)
+{
+	if (o_testTransport || !N || !g_me || g_peer[n].accepted || g_tab[n].empty()) return;
+	EOS_P2P_AcceptConnectionOptions a = {}; a.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST; a.LocalUserId = g_me; a.RemoteUserId = idOf(g_tab[n]); a.SocketId = &g_sock;
+	if (EOS_P2P_AcceptConnection(N, &a) == EOS_EResult::EOS_Success) g_peer[n].accepted = true;
+}
+
+static void EOS_CALL onP2PRequest(const EOS_P2P_OnIncomingConnectionRequestInfo* d)
+{
+	string id = idStr(d->RemoteUserId); int n = numOf(id);
+	if (n && n != g_myNum) { g_peer[n].accepted = false; acceptPeer(n); }
+	else LOG("p2p request from somebody outside the table ignored");
+}
+static void EOS_CALL onP2PEstablished(const EOS_P2P_OnPeerConnectionEstablishedInfo* d)
+{
+	int n = numOf(idStr(d->RemoteUserId));
+	setConn(n, d->NetworkType == EOS_ENetworkConnectionType::EOS_NCT_RelayedConnection ? 2 : 1);
+	LOG("p2p peer %d established (%s, %s)", n, d->ConnectionType == EOS_EConnectionEstablishedType::EOS_CET_Reconnection ? "reconnection" : "new",
+		d->NetworkType == EOS_ENetworkConnectionType::EOS_NCT_RelayedConnection ? "relay" : "direct");
+}
+static void EOS_CALL onP2PInterrupted(const EOS_P2P_OnPeerConnectionInterruptedInfo* d)
+{
+	int n = numOf(idStr(d->RemoteUserId)); LOG("p2p peer %d interrupted", n); setConn(n, 3);
+}
+static void EOS_CALL onP2PClosed(const EOS_P2P_OnRemoteConnectionClosedInfo* d)
+{
+	int n = numOf(idStr(d->RemoteUserId)); LOG("p2p peer %d closed, reason %d", n, (int)d->Reason);
+	if (n) { g_peer[n].accepted = false; setConn(n, 3); acceptPeer(n); } // keep the door open for its return
+}
+
+// ---------------------------------------------------------------- lobby helpers
+static string attrStr(EOS_HLobbyDetails D, const char* key)
+{
+	EOS_LobbyDetails_CopyAttributeByKeyOptions o = {}; o.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST; o.AttrKey = key;
+	EOS_Lobby_Attribute* a = nullptr; string r;
+	if (EOS_LobbyDetails_CopyAttributeByKey(D, &o, &a) == EOS_EResult::EOS_Success && a) {
+		if (a->Data && a->Data->ValueType == EOS_EAttributeType::EOS_AT_STRING && a->Data->Value.AsUtf8) r = a->Data->Value.AsUtf8;
+		EOS_Lobby_Attribute_Release(a);
+	}
+	return r;
+}
+static string memberAttrStr(EOS_HLobbyDetails D, EOS_ProductUserId u, const char* key)
+{
+	EOS_LobbyDetails_CopyMemberAttributeByKeyOptions o = {}; o.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST; o.TargetUserId = u; o.AttrKey = key;
+	EOS_Lobby_Attribute* a = nullptr; string r;
+	if (EOS_LobbyDetails_CopyMemberAttributeByKey(D, &o, &a) == EOS_EResult::EOS_Success && a) {
+		if (a->Data && a->Data->ValueType == EOS_EAttributeType::EOS_AT_STRING && a->Data->Value.AsUtf8) r = a->Data->Value.AsUtf8;
+		EOS_Lobby_Attribute_Release(a);
+	}
+	return r;
+}
+static void readTable(EOS_HLobbyDetails D, string tab[9])
+{
+	for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; tab[n] = attrStr(D, k); if (tab[n] == "-") tab[n].clear(); }
+}
+static vector<EOS_ProductUserId> membersOf(EOS_HLobbyDetails D)
+{
+	vector<EOS_ProductUserId> v;
+	EOS_LobbyDetails_GetMemberCountOptions mo = {}; mo.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
+	uint32_t c = EOS_LobbyDetails_GetMemberCount(D, &mo);
+	for (uint32_t i = 0; i < c; i++) {
+		EOS_LobbyDetails_GetMemberByIndexOptions gi = {}; gi.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST; gi.MemberIndex = i;
+		EOS_ProductUserId u = EOS_LobbyDetails_GetMemberByIndex(D, &gi); if (u) v.push_back(u);
+	}
+	return v;
+}
+static EOS_HLobbyDetails copyDetails()
+{
+	if (g_lobbyId.empty() || !g_me) return nullptr;
+	EOS_Lobby_CopyLobbyDetailsHandleOptions o = {}; o.ApiVersion = EOS_LOBBY_COPYLOBBYDETAILSHANDLE_API_LATEST; o.LobbyId = g_lobbyId.c_str(); o.LocalUserId = g_me;
+	EOS_HLobbyDetails D = nullptr;
+	if (EOS_Lobby_CopyLobbyDetailsHandle(L, &o, &D) != EOS_EResult::EOS_Success) return nullptr;
+	return D;
+}
+
+static void startRejoin();
+static void pushUpdate();
+
+static void EOS_CALL onUpdate(const EOS_Lobby_UpdateLobbyCallbackInfo* d)
+{
+	if ((int)(intptr_t)d->ClientData != g_gen) return;
+	g_updBusy = false;
+	if (d->ResultCode != EOS_EResult::EOS_Success) {
+		g_updFails++;
+		double wait = min(30.0, 1.0 * (1 << min(g_updFails, 5)));
+		if (d->ResultCode == EOS_EResult::EOS_TooManyRequests) wait = max(wait, 5.0);
+		LOG("room update: %s, again in %.0f s", rs(d->ResultCode), wait);
+		g_updRetryAt = now() + wait; g_updDirty = false;
+		return;
+	}
+	g_updFails = 0;
+	g_lobbyDirty = true;
+	if (g_updDirty) { g_updDirty = false; pushUpdate(); }
+}
+
+static void addAttr(EOS_HLobbyModification M, const char* key, const string& val, bool member)
+{
+	EOS_Lobby_AttributeData ad = {}; ad.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST; ad.Key = key; ad.Value.AsUtf8 = val.c_str(); ad.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+	if (member) {
+		EOS_LobbyModification_AddMemberAttributeOptions o = {}; o.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST; o.Attribute = &ad; o.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+		EOS_LobbyModification_AddMemberAttribute(M, &o);
+	} else {
+		EOS_LobbyModification_AddAttributeOptions o = {}; o.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST; o.Attribute = &ad; o.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+		EOS_LobbyModification_AddAttribute(M, &o);
+	}
+}
+
+// Writes what this helper owns into the lobby: as owner the table, lock and version; always its own test port.
+static void pushUpdate()
+{
+	if (g_lobbyId.empty() || !g_me || g_lost) return;
+	if (g_updBusy) { g_updDirty = true; return; }
+	if (g_updRetryAt) { if (now() < g_updRetryAt) return; g_updRetryAt = 0; }
+	EOS_HLobbyDetails D = copyDetails(); if (!D) return;
+	string cur[9]; readTable(D, cur);
+	bool owner = amOwner();
+	bool lockNow = attrStr(D, "lock") == "1";
+	bool verMissing = attrStr(D, "ver").empty();
+	string myTp = o_testTransport ? memberAttrStr(D, g_me, "tp") : string();
+	EOS_LobbyDetails_Release(D);
+	bool change = false;
+	if (owner) {
+		for (int n = 1; n <= 8; n++) if (cur[n] != g_tab[n]) change = true;
+		if (lockNow != g_lockAttr) change = true;
+		if (verMissing || g_needVer) change = true;
+	}
+	bool tpChange = o_testTransport && myTp != to_string(g_testPort);
+	if (!change && !tpChange) return;
+	EOS_Lobby_UpdateLobbyModificationOptions mo = {}; mo.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST; mo.LocalUserId = g_me; mo.LobbyId = g_lobbyId.c_str();
+	EOS_HLobbyModification M = nullptr;
+	if (EOS_Lobby_UpdateLobbyModification(L, &mo, &M) != EOS_EResult::EOS_Success) return;
+	if (owner && change) {
+		addAttr(M, "ver", g_version, false);
+		addAttr(M, "lock", g_lockAttr ? "1" : "0", false);
+		for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; addAttr(M, k, g_tab[n].empty() ? "-" : g_tab[n], false); }
+		g_needVer = false;
+	}
+	if (tpChange) addAttr(M, "tp", to_string(g_testPort), true);
+	if (now() - g_updWindow > 10) { g_updWindow = now(); g_updCount = 0; }
+	if (++g_updCount > 10) { EOS_LobbyModification_Release(M); g_updRetryAt = g_updWindow + 10; LOG("room updates paused (too many)"); return; }
+	EOS_Lobby_UpdateLobbyOptions uo = {}; uo.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST; uo.LobbyModificationHandle = M;
+	g_updBusy = true;
+	EOS_Lobby_UpdateLobby(L, &uo, (void*)(intptr_t)g_gen, onUpdate);
+	EOS_LobbyModification_Release(M);
+}
+
+static void EOS_CALL onKick(const EOS_Lobby_KickMemberCallbackInfo* d) { if (d->ResultCode != EOS_EResult::EOS_Success) LOG("kick: %s", rs(d->ResultCode)); }
+static void kick(const string& id, const char* why)
+{
+	if (g_kicked.count(id)) return;
+	g_kicked.insert(id);
+	LOG("room owner removes a newcomer: %s", why);
+	EOS_Lobby_KickMemberOptions o = {}; o.ApiVersion = EOS_LOBBY_KICKMEMBER_API_LATEST; o.LobbyId = g_lobbyId.c_str(); o.LocalUserId = g_me; o.TargetUserId = idOf(id);
+	EOS_Lobby_KickMember(L, &o, nullptr, onKick);
+}
+
+// Reads the lobby and reacts: numbers (as owner), my number, owner, peers.
+static void refresh()
+{
+	g_lobbyDirty = false;
+	if (g_lobbyId.empty() || g_lost || (g_st != St::InRoom && g_st != St::WaitNumber)) return;
+	EOS_HLobbyDetails D = copyDetails();
+	if (!D) return;
+	EOS_LobbyDetails_GetLobbyOwnerOptions oo = {}; oo.ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST;
+	g_owner = idStr(EOS_LobbyDetails_GetLobbyOwner(D, &oo));
+	set<string> mem; map<string, int> tp;
+	for (EOS_ProductUserId u : membersOf(D)) {
+		string s = idStr(u); mem.insert(s);
+		if (o_testTransport) { int p = atoi(memberAttrStr(D, u, "tp").c_str()); if (p > 0 && p < 65536) tp[s] = p; }
+	}
+	string lobbyTab[9]; readTable(D, lobbyTab);
+	bool lobbyLock = attrStr(D, "lock") == "1";
+	EOS_LobbyDetails_Release(D);
+	if (!mem.count(g_meStr)) return; // not (yet) in the member list
+	g_members = mem; if (o_testTransport) g_memberTestPort = tp;
+
+	if (amOwner()) {
+		if (!g_wasOwner) { // just became the owner (created, migrated or made again): take over the lobby's state
+			g_wasOwner = true;
+			bool emptyLobby = true; for (int n = 1; n <= 8; n++) if (!lobbyTab[n].empty()) emptyLobby = false;
+			if (!emptyLobby) for (int n = 1; n <= 8; n++) g_tab[n] = lobbyTab[n];
+			g_lockAttr = g_lockAttr || lobbyLock || g_wantLock;
+			LOG("this player owns the room");
+		}
+		for (const string& m : g_members) {
+			if (numOf(m)) continue;
+			if (g_lockAttr) { kick(m, "locked"); continue; }
+			int pick = 0;
+			for (int n = 1; n <= o_max && !pick; n++) if (g_tab[n].empty()) pick = n;
+			for (int n = 1; n <= o_max && !pick; n++) if (!g_members.count(g_tab[n])) pick = n;
+			if (pick) { g_tab[pick] = m; LOG("number %d given", pick); }
+			else kick(m, "full");
+		}
+		pushUpdate();
+	} else {
+		g_wasOwner = false;
+		for (int n = 1; n <= 8; n++) g_tab[n] = lobbyTab[n];
+		g_lockAttr = lobbyLock;
+		if (o_testTransport) pushUpdate(); // own test port
+	}
+
+	int my = numOf(g_meStr);
+	if (!my) return;
+	if (g_st == St::WaitNumber) g_st = St::InRoom;
+	g_myNum = my;
+	int own = numOf(g_owner);
+	if (!g_roomSent) {
+		if (!own) return;
+		g_roomSent = true; g_ownerNum = own;
+		say("room %s %d %d", g_code.c_str(), my, own);
+		LOG("in the room as number %d, owner %d", my, own);
+	} else if (own && own != g_ownerNum) {
+		g_ownerNum = own; say("owner %d", own);
+	}
+	for (int n = 1; n <= 8; n++) {
+		if (n == my) continue;
+		bool in = !g_tab[n].empty() && g_members.count(g_tab[n]);
+		if (in && !g_peer[n].joined) { g_peer[n].joined = true; say("peer %d joined", n); }
+		else if (!in && g_peer[n].joined) {
+			g_peer[n].joined = false; say("peer %d left", n);
+			if (!g_lockAttr && !g_wantLock) { g_peer[n].conn = 0; g_peer[n].accepted = false; }
+		}
+		if (in) acceptPeer(n);
+	}
+}
+
+// ---------------------------------------------------------------- lobby callbacks
+static void EOS_CALL onLobbyUpdate(const EOS_Lobby_LobbyUpdateReceivedCallbackInfo* d) { if (d->LobbyId && g_lobbyId == d->LobbyId) g_lobbyDirty = true; }
+static void EOS_CALL onMemberUpdate(const EOS_Lobby_LobbyMemberUpdateReceivedCallbackInfo* d) { if (d->LobbyId && g_lobbyId == d->LobbyId) g_lobbyDirty = true; }
+static void EOS_CALL onMemberStatus(const EOS_Lobby_LobbyMemberStatusReceivedCallbackInfo* d)
+{
+	if (!d->LobbyId || g_lobbyId != d->LobbyId) return;
+	g_lobbyDirty = true;
+	if (idStr(d->TargetUserId) != g_meStr) return;
+	EOS_ELobbyMemberStatus s = d->CurrentStatus;
+	if (s == EOS_ELobbyMemberStatus::EOS_LMS_JOINED || s == EOS_ELobbyMemberStatus::EOS_LMS_PROMOTED) return;
+	LOG("this player is out of the room, status %d", (int)s);
+	if (g_st == St::WaitNumber) {
+		if (s == EOS_ELobbyMemberStatus::EOS_LMS_KICKED) fail(g_searchLockSeen ? "locked" : "full", g_searchLockSeen ? "a match is running" : "no free number");
+		else fail("network", "removed from the room while joining");
+		resetRoom();
+	} else if (g_st == St::InRoom && !g_lost) {
+		if (s == EOS_ELobbyMemberStatus::EOS_LMS_KICKED) { say("closed kicked"); resetRoom(); return; }
+		startRejoin();
+	}
+}
+
+// ---------------------------------------------------------------- create
+static void EOS_CALL onCreate(const EOS_Lobby_CreateLobbyCallbackInfo* d);
+static string newCode()
+{
+	string c;
+	for (int i = 0; i < CODE_LEN; i++) { unsigned r = 0; rand_s(&r); c += ALPHABET[r % (sizeof ALPHABET - 1)]; }
+	return c;
+}
+static void createLobby(const string& id)
+{
+	EOS_Lobby_CreateLobbyOptions o = {};
+	o.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST; o.LocalUserId = g_me; o.MaxLobbyMembers = (uint32_t)o_max;
+	o.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED; o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
+	o.BucketId = "zh"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_FALSE;
+	o.bRejoinAfterKickRequiresInvite = EOS_FALSE;
+	g_lobbyId = id;
+	EOS_Lobby_CreateLobby(L, &o, (void*)(intptr_t)g_gen, onCreate);
+}
+static void startCreate()
+{
+	g_st = St::Creating; g_createTries++;
+	g_code = newCode();
+	LOG("creating a room, try %d", g_createTries);
+	createLobby(g_code);
+}
+static void leaveLobbyQuiet(const char* id);
+static void EOS_CALL onCreate(const EOS_Lobby_CreateLobbyCallbackInfo* d)
+{
+	if ((int)(intptr_t)d->ClientData != g_gen) { if (d->ResultCode == EOS_EResult::EOS_Success && d->LobbyId) leaveLobbyQuiet(d->LobbyId); return; }
+	if (g_lost) { // created again after a loss of the room
+		if (d->ResultCode == EOS_EResult::EOS_Success) { LOG("room made again after its loss"); g_lost = false; g_owner = g_meStr; g_wasOwner = true; g_lockAttr = g_lockAttr || g_wantLock; g_needVer = true; g_updBusy = false; g_lobbyDirty = true; pushUpdate(); }
+		else LOG("making the room again: %s", rs(d->ResultCode));
+		return;
+	}
+	if (g_st != St::Creating) return;
+	if (d->ResultCode == EOS_EResult::EOS_Success) {
+		g_st = St::InRoom; g_owner = g_meStr;
+		for (int n = 1; n <= 8; n++) g_tab[n].clear();
+		g_tab[1] = g_meStr; g_lockAttr = g_wantLock; g_needVer = true; g_wasOwner = true;
+		LOG("room created");
+		pushUpdate();
+		return;
+	}
+	LOG("create: %s", rs(d->ResultCode));
+	if (isNetworkError(d->ResultCode)) { fail("network", rs(d->ResultCode)); resetRoom(); return; }
+	if (g_createTries < 6) { startCreate(); return; } // most likely the code exists already
+	fail("internal", rs(d->ResultCode)); resetRoom();
+}
+
+// ---------------------------------------------------------------- join
+static void EOS_CALL onFind(const EOS_LobbySearch_FindCallbackInfo* d);
+static void EOS_CALL onJoin(const EOS_Lobby_JoinLobbyCallbackInfo* d);
+static void startSearch()
+{
+	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
+	EOS_Lobby_CreateLobbySearchOptions so = {}; so.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST; so.MaxResults = 1;
+	if (EOS_Lobby_CreateLobbySearch(L, &so, &g_search) != EOS_EResult::EOS_Success) { fail("internal", "search"); resetRoom(); return; }
+	EOS_LobbySearch_SetLobbyIdOptions si = {}; si.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST; si.LobbyId = g_code.c_str();
+	EOS_LobbySearch_SetLobbyId(g_search, &si);
+	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
+	g_searchTries++; g_nextSearch = 0;
+	EOS_LobbySearch_Find(g_search, &fo, (void*)(intptr_t)g_gen, onFind);
+}
+static void EOS_CALL onFind(const EOS_LobbySearch_FindCallbackInfo* d)
+{
+	if ((int)(intptr_t)d->ClientData != g_gen || !g_search) return;
+	bool rejoin = g_lost;
+	if (!rejoin && g_st != St::Searching) return;
+	EOS_HLobbyDetails D = nullptr;
+	if (d->ResultCode == EOS_EResult::EOS_Success) {
+		EOS_LobbySearch_GetSearchResultCountOptions co = {}; co.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
+		if (EOS_LobbySearch_GetSearchResultCount(g_search, &co) > 0) {
+			EOS_LobbySearch_CopySearchResultByIndexOptions ci = {}; ci.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST; ci.LobbyIndex = 0;
+			EOS_LobbySearch_CopySearchResultByIndex(g_search, &ci, &D);
+		}
+	}
+	EOS_LobbySearch_Release(g_search); g_search = nullptr;
+	string ver = D ? attrStr(D, "ver") : string();
+	if (rejoin) {
+		if (D && !ver.empty()) {
+			LOG("rejoin: room found");
+			EOS_Lobby_JoinLobbyOptions jo = {}; jo.ApiVersion = EOS_LOBBY_JOINLOBBY_API_LATEST; jo.LobbyDetailsHandle = D; jo.LocalUserId = g_me; jo.bPresenceEnabled = EOS_FALSE;
+			EOS_Lobby_JoinLobby(L, &jo, (void*)(intptr_t)g_gen, onJoin);
+		} else if (d->ResultCode == EOS_EResult::EOS_Success || d->ResultCode == EOS_EResult::EOS_NotFound) {
+			LOG("rejoin: room gone, making it again");
+			createLobby(g_lobbyId);
+		} else LOG("rejoin search: %s", rs(d->ResultCode));
+		if (D) EOS_LobbyDetails_Release(D);
+		return;
+	}
+	if (!D || ver.empty()) {
+		if (D) EOS_LobbyDetails_Release(D);
+		bool net = d->ResultCode != EOS_EResult::EOS_Success && d->ResultCode != EOS_EResult::EOS_NotFound;
+		if (g_searchTries < 3) { g_nextSearch = now() + 1.5; return; }
+		LOG("search: %s", rs(d->ResultCode));
+		if (net) fail("network", rs(d->ResultCode)); else fail("notfound", "no room with this code");
+		resetRoom(); return;
+	}
+	string tab[9]; readTable(D, tab);
+	bool known = false; for (int n = 1; n <= 8; n++) if (tab[n] == g_meStr) known = true;
+	g_searchLockSeen = attrStr(D, "lock") == "1";
+	if (ver != g_version) { EOS_LobbyDetails_Release(D); fail("version", "the room is for another version of the game"); resetRoom(); return; }
+	if (g_searchLockSeen && !known) { EOS_LobbyDetails_Release(D); fail("locked", "a match is running"); resetRoom(); return; }
+	g_st = St::Joining;
+	EOS_Lobby_JoinLobbyOptions jo = {}; jo.ApiVersion = EOS_LOBBY_JOINLOBBY_API_LATEST; jo.LobbyDetailsHandle = D; jo.LocalUserId = g_me; jo.bPresenceEnabled = EOS_FALSE;
+	EOS_Lobby_JoinLobby(L, &jo, (void*)(intptr_t)g_gen, onJoin);
+	EOS_LobbyDetails_Release(D);
+}
+static void EOS_CALL onJoin(const EOS_Lobby_JoinLobbyCallbackInfo* d)
+{
+	if ((int)(intptr_t)d->ClientData != g_gen) { if (d->ResultCode == EOS_EResult::EOS_Success && d->LobbyId) leaveLobbyQuiet(d->LobbyId); return; }
+	if (g_lost) {
+		if (d->ResultCode == EOS_EResult::EOS_Success) { LOG("back in the room"); g_lost = false; g_updBusy = false; g_lobbyDirty = true; }
+		else LOG("rejoin: %s", rs(d->ResultCode));
+		return;
+	}
+	if (g_st != St::Joining) return;
+	if (d->ResultCode == EOS_EResult::EOS_Success) {
+		g_lobbyId = d->LobbyId ? d->LobbyId : g_code;
+		g_st = St::WaitNumber; g_waitNumberUntil = now() + 20; g_lobbyDirty = true;
+		LOG("joined, waiting for a number");
+		return;
+	}
+	LOG("join: %s", rs(d->ResultCode));
+	if (d->ResultCode == EOS_EResult::EOS_Lobby_TooManyPlayers) fail("full", "the room is full");
+	else if (d->ResultCode == EOS_EResult::EOS_NotFound) fail("notfound", "no room with this code");
+	else if (isNetworkError(d->ResultCode)) fail("network", rs(d->ResultCode));
+	else fail("internal", rs(d->ResultCode));
+	resetRoom();
+}
+
+// ---------------------------------------------------------------- leave / lost room
+static void EOS_CALL onLeaveQuiet(const EOS_Lobby_LeaveLobbyCallbackInfo*) {}
+static void leaveLobbyQuiet(const char* id)
+{
+	EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = id;
+	EOS_Lobby_LeaveLobby(L, &o, nullptr, onLeaveQuiet);
+}
+static bool g_leaveDone = false, g_leaveTell = true;
+static double g_leaveUntil = 0;
+static void EOS_CALL onLeave(const EOS_Lobby_LeaveLobbyCallbackInfo* d) { LOG("left the room: %s", rs(d->ResultCode)); g_leaveDone = true; }
+static void startLeave(bool tell = true)
+{
+	bool inLobby = !g_lobbyId.empty() && (g_st == St::InRoom || g_st == St::WaitNumber || g_st == St::Joining || g_st == St::Creating);
+	string id = g_lobbyId;
+	resetRoom();
+	if (inLobby && g_me) {
+		g_st = St::Leaving; g_leaveDone = false; g_leaveUntil = now() + 5; g_leaveTell = tell;
+		static string keep; keep = id;
+		EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = keep.c_str();
+		EOS_Lobby_LeaveLobby(L, &o, nullptr, onLeave);
+	} else if (tell) say("closed left");
+}
+static void startRejoin()
+{
+	if (g_lost) return;
+	g_lost = true; g_lostSince = now(); g_nextRejoin = now() + 2; g_updBusy = false;
+	LOG("the room is lost, trying to get back");
+}
+static void tickRejoin()
+{
+	if (!g_lost || g_lostClosed) return;
+	if (now() - g_lostSince > LOST_LIMIT) { g_lostClosed = true; say("closed lost"); LOG("no way back into the room for %d s", (int)LOST_LIMIT); return; }
+	if (now() < g_nextRejoin || !g_loggedIn || g_search) return;
+	g_nextRejoin = now() + 5;
+	EOS_HLobbyDetails D = copyDetails();
+	if (D) { // still a member? then the loss is over
+		bool in = false; for (EOS_ProductUserId u : membersOf(D)) if (idStr(u) == g_meStr) in = true;
+		EOS_LobbyDetails_Release(D);
+		if (in) { g_lost = false; g_lobbyDirty = true; LOG("still in the room"); return; }
+	}
+	startSearch(); // code == lobby id
+}
+
+// ---------------------------------------------------------------- sign-in (device id, renewed before expiry)
+static void EOS_CALL onLogin(const EOS_Connect_LoginCallbackInfo* d);
+static void loginFailed(EOS_EResult r)
+{
+	g_loginBusy = false; g_nextRelogin = now() + 15;
+	LOG("sign-in failed: %s", rs(r));
+	if (g_op != Op::None) { fail(isNetworkError(r) ? "network" : "login", rs(r)); resetRoom(); }
+}
+static void doLogin()
+{
+	EOS_Connect_Credentials cr = {}; cr.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST; cr.Token = nullptr; cr.Type = EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN;
+	EOS_Connect_UserLoginInfo ui = {}; ui.ApiVersion = EOS_CONNECT_USERLOGININFO_API_LATEST; ui.DisplayName = "Player";
+	EOS_Connect_LoginOptions lo = {}; lo.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST; lo.Credentials = &cr; lo.UserLoginInfo = &ui;
+	EOS_Connect_Login(C, &lo, nullptr, onLogin);
+}
+static void EOS_CALL onDevice(const EOS_Connect_CreateDeviceIdCallbackInfo* d)
+{
+	if (d->ResultCode == EOS_EResult::EOS_Success || d->ResultCode == EOS_EResult::EOS_DuplicateNotAllowed) doLogin();
+	else loginFailed(d->ResultCode);
+}
+static void createDevice()
+{
+	EOS_Connect_CreateDeviceIdOptions o = {}; o.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST; o.DeviceModel = "PC";
+	EOS_Connect_CreateDeviceId(C, &o, nullptr, onDevice);
+}
+static void EOS_CALL onDeleteDevice(const EOS_Connect_DeleteDeviceIdCallbackInfo* d) { LOG("new identity: %s", rs(d->ResultCode)); g_identityDone = true; createDevice(); }
+static void startLogin()
+{
+	if (g_loginBusy || !C) return;
+	g_loginBusy = true; g_loginStart = now();
+	LOG("signing in");
+	if (o_identityNew && !g_identityDone) {
+		EOS_Connect_DeleteDeviceIdOptions o = {}; o.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
+		EOS_Connect_DeleteDeviceId(C, &o, nullptr, onDeleteDevice);
+	} else createDevice();
+}
+static void EOS_CALL onCreateUser(const EOS_Connect_CreateUserCallbackInfo* d);
+static void afterLogin(EOS_ProductUserId u);
+static void EOS_CALL onLogin(const EOS_Connect_LoginCallbackInfo* d)
+{
+	if (d->ResultCode == EOS_EResult::EOS_Success) { afterLogin(d->LocalUserId); return; }
+	if (d->ResultCode == EOS_EResult::EOS_InvalidUser && d->ContinuanceToken) {
+		EOS_Connect_CreateUserOptions o = {}; o.ApiVersion = EOS_CONNECT_CREATEUSER_API_LATEST; o.ContinuanceToken = d->ContinuanceToken;
+		EOS_Connect_CreateUser(C, &o, nullptr, onCreateUser);
+		return;
+	}
+	loginFailed(d->ResultCode);
+}
+static void EOS_CALL onCreateUser(const EOS_Connect_CreateUserCallbackInfo* d)
+{
+	if (d->ResultCode == EOS_EResult::EOS_Success) afterLogin(d->LocalUserId); else loginFailed(d->ResultCode);
+}
+static void EOS_CALL onAuthExpiration(const EOS_Connect_AuthExpirationCallbackInfo*) { LOG("sign-in expires soon, renewing"); startLogin(); }
+static void EOS_CALL onLoginStatus(const EOS_Connect_LoginStatusChangedCallbackInfo* d)
+{
+	LOG("sign-in status %d -> %d", (int)d->PreviousStatus, (int)d->CurrentStatus);
+	if (d->CurrentStatus == EOS_ELoginStatus::EOS_LS_NotLoggedIn) { g_loggedIn = false; g_nextRelogin = now() + 1; }
+}
+static void beginOp();
+static void afterLogin(EOS_ProductUserId u)
+{
+	g_loginBusy = false;
+	string s = idStr(u);
+	if (g_me && s != g_meStr) LOG("renewed sign-in gave another identity (another helper made a new one on this PC)");
+	if (!g_me) { g_me = u; g_meStr = s; }
+	g_loggedIn = true;
+	LOG("signed in after %.2f s", now() - g_loginStart);
+	if (!g_notifiesSet) {
+		g_notifiesSet = true;
+		EOS_Lobby_AddNotifyLobbyUpdateReceivedOptions l1 = {}; l1.ApiVersion = EOS_LOBBY_ADDNOTIFYLOBBYUPDATERECEIVED_API_LATEST;
+		EOS_Lobby_AddNotifyLobbyUpdateReceived(L, &l1, nullptr, onLobbyUpdate);
+		EOS_Lobby_AddNotifyLobbyMemberUpdateReceivedOptions l2 = {}; l2.ApiVersion = EOS_LOBBY_ADDNOTIFYLOBBYMEMBERUPDATERECEIVED_API_LATEST;
+		EOS_Lobby_AddNotifyLobbyMemberUpdateReceived(L, &l2, nullptr, onMemberUpdate);
+		EOS_Lobby_AddNotifyLobbyMemberStatusReceivedOptions l3 = {}; l3.ApiVersion = EOS_LOBBY_ADDNOTIFYLOBBYMEMBERSTATUSRECEIVED_API_LATEST;
+		EOS_Lobby_AddNotifyLobbyMemberStatusReceived(L, &l3, nullptr, onMemberStatus);
+		if (!o_testTransport) {
+			N = EOS_Platform_GetP2PInterface(P);
+			EOS_P2P_AddNotifyPeerConnectionRequestOptions a1 = {}; a1.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST; a1.LocalUserId = g_me; a1.SocketId = &g_sock;
+			EOS_P2P_AddNotifyPeerConnectionRequest(N, &a1, nullptr, onP2PRequest);
+			EOS_P2P_AddNotifyPeerConnectionEstablishedOptions a2 = {}; a2.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST; a2.LocalUserId = g_me; a2.SocketId = &g_sock;
+			EOS_P2P_AddNotifyPeerConnectionEstablished(N, &a2, nullptr, onP2PEstablished);
+			EOS_P2P_AddNotifyPeerConnectionInterruptedOptions a3 = {}; a3.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONINTERRUPTED_API_LATEST; a3.LocalUserId = g_me; a3.SocketId = &g_sock;
+			EOS_P2P_AddNotifyPeerConnectionInterrupted(N, &a3, nullptr, onP2PInterrupted);
+			EOS_P2P_AddNotifyPeerConnectionClosedOptions a4 = {}; a4.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONCLOSED_API_LATEST; a4.LocalUserId = g_me; a4.SocketId = &g_sock;
+			EOS_P2P_AddNotifyPeerConnectionClosed(N, &a4, nullptr, onP2PClosed);
+		}
+	}
+	if (g_op != Op::None) beginOp();
+}
+
+// ---------------------------------------------------------------- commands from the game
+static string g_joinCode;
+static void beginOp()
+{
+	Op op = g_op; g_op = Op::None;
+	if (op == Op::Create) { g_createTries = 0; startCreate(); }
+	else if (op == Op::Join) { g_code = g_joinCode; g_searchTries = 0; g_st = St::Searching; startSearch(); }
+}
+static void requestOp(Op op)
+{
+	if (g_st != St::Idle || g_op != Op::None) { fail("internal", "already in a room"); return; }
+	if (!P) { fail("login", "no configuration"); return; }
+	g_op = op; g_opStart = now();
+	if (g_loggedIn) beginOp(); else startLogin();
+}
+static vector<string> words(const string& s)
+{
+	vector<string> v; size_t i = 0;
+	while (i < s.size()) { while (i < s.size() && s[i] == ' ') i++; size_t j = i; while (j < s.size() && s[j] != ' ') j++; if (j > i) v.push_back(s.substr(i, j - i)); i = j; }
+	return v;
+}
+static void command(const string& line)
+{
+	vector<string> w = words(line);
+	if (w.empty()) return;
+	const string& c = w[0];
+	if (c == "quit") { g_running = false; return; }
+	if (c == "hello") {
+		if (w.size() < 3 || w[1] != "1") { fail("internal", "protocol"); return; }
+		int p = atoi(w[2].c_str()); if (p <= 0 || p > 65535) { fail("internal", "bad port"); return; }
+		setGamePort(p);
+		size_t pos = 0;
+		for (int k = 0; k < 3; k++) { while (pos < line.size() && line[pos] == ' ') pos++; while (pos < line.size() && line[pos] != ' ') pos++; }
+		string v = line.substr(pos);
+		while (!v.empty() && v[0] == ' ') v.erase(0, 1);
+		while (!v.empty() && v.back() == ' ') v.pop_back();
+		if (v.empty()) v = "-";
+		if (v.size() > 60) { size_t k = 60; while (k > 0 && ((unsigned char)v[k] & 0xC0) == 0x80) k--; v.resize(k); }
+		g_version = v; g_helloDone = true;
+		say("ready %d", g_helperPort);
+		if (P && !g_loggedIn) startLogin();
+		return;
+	}
+	if (!g_helloDone) return;
+	if (c == "myport") { int p = w.size() > 1 ? atoi(w[1].c_str()) : 0; if (p > 0 && p <= 65535) setGamePort(p); return; }
+	if (c == "create") { requestOp(Op::Create); return; }
+	if (c == "join") {
+		string code = w.size() > 1 ? w[1] : string();
+		for (char& ch : code) ch = (char)toupper((unsigned char)ch);
+		bool ok = code.size() == CODE_LEN; for (char ch : code) if (!strchr(ALPHABET, ch) || !ch) ok = false;
+		if (!ok) { fail("notfound", "not a room code"); return; }
+		g_joinCode = code; requestOp(Op::Join); return;
+	}
+	if (c == "lock" || c == "unlock") {
+		g_wantLock = c == "lock";
+		if (amOwner() && g_st == St::InRoom) { g_lockAttr = g_wantLock; pushUpdate(); }
+		LOG("%s", c.c_str());
+		return;
+	}
+	if (c == "leave") { if (g_st == St::Leaving) return; startLeave(); return; }
+}
+
+// ---------------------------------------------------------------- periodic work
+static double g_nextPing = 0, g_nextStat = 0;
+static void timers()
+{
+	double t = now();
+	if (g_op != Op::None && t - g_opStart > 25) { fail("network", "no answer from the server"); resetRoom(); }
+	if (!g_loginBusy && !g_loggedIn && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_st != St::Idle || g_lost)) startLogin();
+	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
+	if (g_st == St::Searching && g_nextSearch && t >= g_nextSearch && !g_search) startSearch();
+	if ((g_st == St::Creating || g_st == St::Searching || g_st == St::Joining) && t - g_opStart > 30) { fail("network", "no answer from the server"); startLeave(false); }
+	if (g_st == St::WaitNumber && t > g_waitNumberUntil) { fail("network", "the room owner gives no number"); startLeave(false); }
+	if (g_st == St::Leaving && (g_leaveDone || t > g_leaveUntil)) { g_st = St::Idle; if (g_leaveTell) say("closed left"); }
+	if (g_st == St::InRoom && !g_lost && t > g_nextCheck) {
+		g_nextCheck = t + 5;
+		EOS_HLobbyDetails D = copyDetails();
+		if (!D) startRejoin(); else EOS_LobbyDetails_Release(D);
+	}
+	tickRejoin();
+	if (g_updRetryAt && t >= g_updRetryAt && !g_updBusy) pushUpdate();
+	if (t > g_nextPing && g_myNum) {
+		g_nextPing = t + 1;
+		uint8_t ping[2] = { 'p', (uint8_t)g_myNum };
+		for (int n = 1; n <= 8; n++) if (isTarget(n)) {
+			transportSend(g_tab[n], 1, ping, 2);
+			if (o_testTransport && g_peer[n].conn && g_peer[n].conn != 3 && t - g_peer[n].lastPing > 5) setConn(n, 3);
+		}
+	}
+	if (t > g_nextStat) {
+		g_nextStat = t + 60;
+		if (g_dropBad || g_dropFlood) { LOG("dropped datagrams: %u bad, %u over the limit", g_dropBad, g_dropFlood); g_dropBad = g_dropFlood = 0; }
+	}
+}
+
+static void EOS_CALL onSdkLog(const EOS_LogMessage* m) { LOG("[sdk %s] %s", m->Category ? m->Category : "", m->Message ? m->Message : ""); }
+
+static bool readConfig(const string& path)
+{
+	FILE* f = nullptr; if (fopen_s(&f, path.c_str(), "rb") || !f) return false;
+	char b[1024];
+	while (fgets(b, sizeof b, f)) {
+		string l = b; while (!l.empty() && isspace((unsigned char)l.back())) l.pop_back();
+		size_t e = l.find('='); if (e == string::npos || l[0] == '#' || l[0] == ';') continue;
+		string k = l.substr(0, e), v = l.substr(e + 1);
+		while (!k.empty() && isspace((unsigned char)k.back())) k.pop_back();
+		while (!v.empty() && isspace((unsigned char)v[0])) v.erase(0, 1);
+		g_cfg[k] = v;
+	}
+	fclose(f);
+	SecureZeroMemory(b, sizeof b);
+	return true;
+}
+
+int main(int argc, char** argv)
+{
+	QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_t0);
+	timeBeginPeriod(1);
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+	for (int i = 1; i < argc; i++) {
+		string a = argv[i];
+		if (a == "--config" && i + 1 < argc) o_config = argv[++i];
+		else if (a == "--log" && i + 1 < argc) o_log = argv[++i];
+		else if (a == "--identity" && i + 1 < argc) o_identityNew = string(argv[++i]) == "new";
+		else if (a == "--test-transport") o_testTransport = true;
+		else if (a == "--max" && i + 1 < argc) o_max = max(2, min(8, atoi(argv[++i])));
+	}
+	if (!o_log.empty()) { fopen_s(&g_log, o_log.c_str(), "a"); }
+	LOG("NMTEGRooms start%s%s", o_testTransport ? ", test transport" : "", o_identityNew ? ", new identity" : "");
+
+	WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
+	g_ls = openLoopback(&g_helperPort, &g_lev);
+	if (g_ls == INVALID_SOCKET) { say("error internal no loopback socket"); return 1; }
+	if (o_testTransport) { g_ts = openLoopback(&g_testPort, &g_tev); if (g_ts == INVALID_SOCKET) { say("error internal no loopback socket"); return 1; } }
+
+	InitializeCriticalSection(&g_qcs);
+	g_qev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	CloseHandle(CreateThread(nullptr, 0, readerThread, nullptr, 0, nullptr));
+
+	// configuration: --config <path>, else NMTEGRooms.ini next to the exe
+	string cfg = o_config;
+	if (cfg.empty()) {
+		char m[MAX_PATH]; DWORD n = GetModuleFileNameA(nullptr, m, MAX_PATH); string s(m, n);
+		size_t sl = s.find_last_of("\\/"); cfg = (sl == string::npos ? string() : s.substr(0, sl + 1)) + "NMTEGRooms.ini";
+	}
+	bool cfgOk = readConfig(cfg);
+	const char* keys[] = { "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret" };
+	for (const char* k : keys) if (g_cfg[k].empty()) cfgOk = false;
+	if (!cfgOk) LOG("configuration missing or incomplete");
+	else {
+		EOS_InitializeOptions io = {}; io.ApiVersion = EOS_INITIALIZE_API_LATEST; io.ProductName = "NMTEG Rooms"; io.ProductVersion = "1";
+		EOS_EResult ir = EOS_Initialize(&io);
+		LOG("sdk init: %s", rs(ir));
+		EOS_Logging_SetCallback(onSdkLog);
+		EOS_Logging_SetLogLevel(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES, EOS_ELogLevel::EOS_LOG_Warning);
+		EOS_Platform_Options po = {}; po.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
+		po.ProductId = g_cfg["ProductId"].c_str(); po.SandboxId = g_cfg["SandboxId"].c_str(); po.DeploymentId = g_cfg["DeploymentId"].c_str();
+		po.ClientCredentials.ClientId = g_cfg["ClientId"].c_str(); po.ClientCredentials.ClientSecret = g_cfg["ClientSecret"].c_str();
+		po.Flags = EOS_PF_DISABLE_OVERLAY | EOS_PF_DISABLE_SOCIAL_OVERLAY;
+		po.TaskNetworkTimeoutSeconds = &g_netTimeout;
+		P = EOS_Platform_Create(&po);
+		if (!P) LOG("platform create failed");
+		else {
+			C = EOS_Platform_GetConnectInterface(P); L = EOS_Platform_GetLobbyInterface(P);
+			EOS_Connect_AddNotifyAuthExpirationOptions ae = {}; ae.ApiVersion = EOS_CONNECT_ADDNOTIFYAUTHEXPIRATION_API_LATEST;
+			EOS_Connect_AddNotifyAuthExpiration(C, &ae, nullptr, onAuthExpiration);
+			EOS_Connect_AddNotifyLoginStatusChangedOptions ls = {}; ls.ApiVersion = EOS_CONNECT_ADDNOTIFYLOGINSTATUSCHANGED_API_LATEST;
+			EOS_Connect_AddNotifyLoginStatusChanged(C, &ls, nullptr, onLoginStatus);
+		}
+	}
+
+	HANDLE evs[3] = { g_qev, g_lev, g_tev }; DWORD nev = o_testTransport ? 3 : 2;
+	while (g_running) {
+		WaitForMultipleObjects(nev, evs, FALSE, 1);
+		for (;;) {
+			string l; bool have = false, eof = false;
+			EnterCriticalSection(&g_qcs);
+			if (!g_lines.empty()) { l = g_lines.front(); g_lines.pop_front(); have = true; }
+			eof = g_eof;
+			LeaveCriticalSection(&g_qcs);
+			if (have) { command(l); continue; }
+			if (eof) { LOG("stdin closed"); g_running = false; }
+			break;
+		}
+		pumpGame();
+		if (P) EOS_Platform_Tick(P);
+		pumpTransport();
+		if (g_lobbyDirty) refresh();
+		timers();
+	}
+
+	// end: leave the room so the others see it at once, then shut down
+	if (P && g_me && !g_lobbyId.empty() && (g_st == St::InRoom || g_st == St::WaitNumber) ) {
+		static string id; id = g_lobbyId;
+		g_leaveDone = false;
+		EOS_Lobby_LeaveLobbyOptions o = {}; o.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST; o.LocalUserId = g_me; o.LobbyId = id.c_str();
+		EOS_Lobby_LeaveLobby(L, &o, nullptr, onLeave);
+		for (double t = now(); !g_leaveDone && now() - t < 2; Sleep(5)) EOS_Platform_Tick(P);
+	}
+	if (P) { EOS_Platform_Release(P); EOS_Shutdown(); }
+	for (auto& kv : g_cfg) SecureZeroMemory(&kv.second[0], kv.second.size());
+	LOG("NMTEGRooms end");
+	if (g_log) fclose(g_log);
+	timeEndPeriod(1);
+	return 0;
+}
