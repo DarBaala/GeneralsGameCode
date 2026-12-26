@@ -204,18 +204,32 @@ def way(out, mode, t0, port, me_dir):
     b.click(JOIN, 'join by code', 0)
     if not b.wait(r'rooms: in a room as number 2', 20) or not a.wait(r'rooms: player 2 joined', 10):
         return copies, 1
-    time.sleep(3)
-    a.click(PLAY, 'PLAY before the links stand', 1.5)
-    waited = a.wait(r'rooms: the start waits', 5) is not None
+    if mode == 'fake':
+        # the fake hub holds the mesh for 25 s: PLAY must wait and say who is still connecting
+        time.sleep(3)
+        a.click(PLAY, 'PLAY before the links stand', 1.5)
+        waited = a.wait(r'rooms: the start waits', 5) is not None
+    else:
+        # real links stand within seconds, and PLAY would then really start: only the time until the mesh is ready is measured
+        joined = time.time(); waited = False
+        while time.time() - joined < 30 and not waited:
+            ls = a.lines()
+            first = max(i for i, l in enumerate(ls) if 'rooms: player 2 joined' in l)
+            mesh = [l for l in ls[first:] if 'rooms: mesh ' in l]
+            # ready when the last mesh line after the join says ok (a helper may skip "wait" when the link stands at once)
+            waited = bool(mesh) and 'mesh ok' in mesh[-1] or (not mesh and any('mesh ok' in l for l in ls[:first]) and time.time() - joined > 8)
+            time.sleep(0.3)
+        a.say('mesh ready=%d %.1f s after the join' % (waited, time.time() - joined))
+        time.sleep(1)
     a.shot('6_two_players_wait')
     b.shot('7_guest')
     b.click(BACK_OPTIONS, 'guest leaves (back)', 0)
-    if not a.wait(r'rooms: player 2 left', 15):
+    if not a.wait(r'rooms: player \d left', 15):
         return copies, 1
     time.sleep(2)
     a.shot('8_guest_left')
     b.click(JOIN, 'guest joins again', 0)
-    if not a.wait(r'rooms: player 2 joined', 20, nth=2):
+    if not a.wait(r'rooms: player \d joined', 20, nth=2):
         return copies, 1
     time.sleep(5)
     a.click(BACK_OPTIONS, 'host leaves in the setup screen', 0)
