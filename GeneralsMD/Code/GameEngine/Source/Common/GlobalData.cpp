@@ -639,6 +639,7 @@ GlobalData::GlobalData()
 	m_framesPerSecondLimit = 0;
 	m_renderFpsLimit = -1;
 	m_cameraWASD = FALSE;
+	m_newLight = TRUE;
 	m_chipSetType = 0;
 	m_headless = FALSE;
 	m_windowed = 0;
@@ -1266,6 +1267,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional CameraWASD key of Options.ini.
 	TheWritableGlobalData->m_cameraWASD = optionPref.getCameraWASD();
+
+	// TheSuperHackers @feature Optional NewLight key of Options.ini, on if absent.
+	TheWritableGlobalData->m_newLight = optionPref.getNewLight();
 
 	// TheSuperHackers @feature Optional WarmFileCache and PreloadAssets keys of Options.ini; the command line wins. Both are off
 	// when absent. Preloading only loads models and textures for drawing, so players with it on and off stay in sync.

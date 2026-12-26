@@ -81,6 +81,7 @@
 #include "W3DDevice/GameClient/W3DShadow.h"
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "WW3D2/Backend/DX12/dx12device.h"
 #include "WW3D2/dx8wrapper.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/light.h"
@@ -2097,6 +2098,10 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_stageTwoTexture->restore();
 		ShaderClass::Invalidate();
 		DX8Wrapper::Apply_Render_State_Changes();
+
+		// The new light treats the bare ground differently from what stands on it, see W3DView.
+		if (TheGlobalData->m_newLight && m_map->hasTilesHD())
+			DX12Device::Keep_Ground_Depth();
 
 		m_bridgeBuffer->drawBridges(&rinfo.Camera, m_disableTextures, doCloud?m_stageTwoTexture:nullptr);
 

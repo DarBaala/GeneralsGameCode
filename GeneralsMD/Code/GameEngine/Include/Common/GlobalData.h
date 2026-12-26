@@ -122,6 +122,7 @@ public:
 	// Set by -fps (which wins over Options.ini), cleared by -noFPSLimit. Separate from m_framesPerSecondLimit, the GameData.ini nominal
 	// game rate, which network games also use as the upper clamp of the logic rate and which no user setting may change.
 	Int m_renderFpsLimit;
+	Bool m_newLight; ///< TheSuperHackers @feature Options.ini NewLight: the light over the battle picture. See W3DView.
 	Bool m_cameraWASD; ///< TheSuperHackers @feature Options.ini CameraWASD: W, A, S and D move the camera. See CameraKeyTranslator.
 	Int getDefaultRenderFpsLimit() const; ///< What the render fps limit is reset to: the Options.ini value if set, else m_framesPerSecondLimit.
 	void applyRenderFpsLimitOption(); ///< Applies the Options.ini RenderFpsLimit to m_useFpsLimit, when it is set.

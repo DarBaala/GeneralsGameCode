@@ -700,6 +700,11 @@ Bool OptionPreferences::getCameraWASD() const
 	return stricmp(it->second.str(), "yes") == 0 || stricmp(it->second.str(), "true") == 0 || strcmp(it->second.str(), "1") == 0;
 }
 
+Bool OptionPreferences::getNewLight() const
+{
+	return getOptionalYesNo("NewLight") != 0;
+}
+
 Int OptionPreferences::getOptionalYesNo(const char *key) const
 {
 	OptionPreferences::const_iterator it = find(key);

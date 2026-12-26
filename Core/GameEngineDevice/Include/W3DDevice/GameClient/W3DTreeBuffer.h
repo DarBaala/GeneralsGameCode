@@ -202,6 +202,7 @@ public:
 	/// Normally sortKey gets calculated when a tree becomes visible.
 	void doFullUpdate() {m_updateAllKeys = true;};
 	void setIsTerrain() {m_isTerrainPass = true;}; ///< Terrain calls this to tell trees to draw.
+	Bool isTerrainPass() const {return m_isTerrainPass;} ///< True until the trees are drawn.
 	Bool needToDraw() {return m_isTerrainPass;};
 
 	Int getNumTiles() {return m_numTiles;}

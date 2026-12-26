@@ -113,6 +113,9 @@ static GameWindow *		checkDoubleClickAttackMove		= nullptr;
 static NameKeyType		checkCameraWASDID	= NAMEKEY_INVALID;
 static GameWindow *		checkCameraWASD		= nullptr;
 
+static NameKeyType		checkNewLightID	= NAMEKEY_INVALID;
+static GameWindow *		checkNewLight		= nullptr;
+
 static NameKeyType		sliderScrollSpeedID	= NAMEKEY_INVALID;
 static GameWindow *		sliderScrollSpeed		= nullptr;
 
@@ -273,6 +276,8 @@ static void setDefaults()
 	// The setup program turns this on by default as well.
 	if (checkCameraWASD)
 		GadgetCheckBoxSetChecked( checkCameraWASD, TRUE );
+	if (checkNewLight)
+		GadgetCheckBoxSetChecked( checkNewLight, TRUE );
 
 	//-------------------------------------------------------------------------------------------------
 //	// scroll speed val
@@ -595,6 +600,12 @@ static void saveOptions()
 	{
 		TheWritableGlobalData->m_cameraWASD = GadgetCheckBoxIsChecked( checkCameraWASD );
 		(*pref)["CameraWASD"] = TheWritableGlobalData->m_cameraWASD ? "yes" : "no";
+	}
+
+	if (checkNewLight)
+	{
+		TheWritableGlobalData->m_newLight = GadgetCheckBoxIsChecked( checkNewLight );
+		(*pref)["NewLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
 	}
 
 	// TheSuperHackers @todo Add combo box ?
@@ -1001,6 +1012,47 @@ static void initCheckCameraWASD()
 		: L"Move the camera with W, A, S and D. Orders on these letters need Alt, for example stop is Alt+S." ) );
 }
 
+// TheSuperHackers @feature Check box for the new light, made here for the same reason as the one above. It takes the free
+// right half of the line with the word "Brightness".
+static void initCheckNewLight()
+{
+	checkNewLightID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:CheckNewLight" );
+	checkNewLight   = TheWindowManager->winGetWindowFromId( nullptr, checkNewLightID );
+	GameWindow *label = TheWindowManager->winGetWindowFromId( nullptr, TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:GammaLabel" ) );
+	if (checkNewLight || !label || !checkDoubleClickAttackMove || !label->winGetParent())
+		return;
+
+	Int x, y, width, height, parentWidth, unused;
+	label->winGetPosition( &x, &y );
+	label->winGetSize( &width, &height );
+	label->winGetParent()->winGetSize( &parentWidth, &unused );
+	const Int labelWidth = width / 2;
+	const Int boxX = x + labelWidth;
+
+	checkNewLight = TheWindowManager->gogoGadgetCheckbox( label->winGetParent(), checkDoubleClickAttackMove->winGetStatus(),
+		boxX, y, parentWidth - boxX, height, checkDoubleClickAttackMove->winGetInstanceData(), checkDoubleClickAttackMove->winGetFont(), FALSE );
+	if (!checkNewLight)
+		return;
+
+	// The word would otherwise lie over the box and take its clicks.
+	label->winSetSize( labelWidth, height );
+
+	WinInstanceData *instData = checkNewLight->winGetInstanceData();
+	instData->m_id = checkNewLightID;
+	instData->m_state = 0;
+	instData->m_decoratedNameString = "OptionsMenu.wnd:CheckNewLight";
+	instData->m_textLabelString.clear();
+	instData->m_tooltipString.clear();
+
+	const Bool russian = isGameTextRussian();
+	GadgetCheckBoxSetText( checkNewLight, UnicodeString( russian
+		? L"\x041D\x043E\x0432\x044B\x0439 \x0441\x0432\x0435\x0442"
+		: L"New light" ) );
+	checkNewLight->winSetTooltip( UnicodeString( russian
+		? L"\x0411\x043E\x043B\x044C\x0448\x0435 \x0441\x043E\x043B\x043D\x0446\x0430, \x043C\x044F\x0433\x043A\x0438\x0435 \x0442\x0435\x043D\x0438 \x0438 \x0447\x0438\x0441\x0442\x044B\x0435 \x0446\x0432\x0435\x0442\x0430 \x0432 \x0431\x043E\x044E. \x0420\x0430\x0431\x043E\x0442\x0430\x0435\x0442 \x043D\x0430 \x043A\x0430\x0440\x0442\x0435 \x00AB\x0421\x0443\x043C\x0440\x0430\x0447\x043D\x043E\x0435 \x043F\x043B\x0430\x043C\x044F\x00BB."
+		: L"More sun, softer shadows and clearer colors in battle. Works on the map Twilight Flame." ) );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Initialize the options menu */
 //-------------------------------------------------------------------------------------------------
@@ -1028,6 +1080,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	checkDoubleClickAttackMoveID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:CheckDoubleClickAttackMove" );
 	checkDoubleClickAttackMove   = TheWindowManager->winGetWindowFromId( nullptr, checkDoubleClickAttackMoveID );
 	initCheckCameraWASD();
+	initCheckNewLight();
 	sliderScrollSpeedID	   = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:SliderScrollSpeed" );
 	sliderScrollSpeed		   = TheWindowManager->winGetWindowFromId( nullptr,  sliderScrollSpeedID);
 	comboBoxAntiAliasingID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ComboBoxAntiAliasing" );
@@ -1438,6 +1491,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	GadgetCheckBoxSetChecked( checkDoubleClickAttackMove, TheGlobalData->m_doubleClickAttackMove );
 	if (checkCameraWASD)
 		GadgetCheckBoxSetChecked( checkCameraWASD, TheGlobalData->m_cameraWASD );
+	if (checkNewLight)
+		GadgetCheckBoxSetChecked( checkNewLight, TheGlobalData->m_newLight );
 
 	// set scroll speed slider
 	// TheSuperHackers @tweak xezon 11/07/2025 No longer sets the slider position if the user setting

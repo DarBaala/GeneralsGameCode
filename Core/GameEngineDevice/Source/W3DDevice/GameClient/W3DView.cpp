@@ -87,6 +87,7 @@
 #include "W3DDevice/GameClient/W3DWater.h"
 #include "W3DDevice/GameClient/W3DView.h"
 #include "W3DDevice/GameClient/W3DShaderManager.h"
+#include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 
@@ -95,6 +96,8 @@
 #include "WW3D2/predlod.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/Backend/DX12/dx12device.h"
+#include "WW3D2/Backend/DX12/dx12look.h"
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
@@ -1856,6 +1859,46 @@ void W3DView::drawView()
 	DRAW();
 }
 
+// TheSuperHackers @feature New light over the finished battle picture, below the interface: softer shading, more sun and
+// clearer colors. Only on maps that have ground pictures in twice the resolution, and only while the option is on.
+static void applySceneLook( CameraClass *camera )
+{
+	if (!TheGlobalData->m_newLight || TheTerrainRenderObject == nullptr || TheTerrainRenderObject->getMap() == nullptr
+		|| !TheTerrainRenderObject->getMap()->hasTilesHD())
+		return;
+
+	Vector2 planeMin, planeMax;
+	camera->Get_View_Plane(planeMin, planeMax);
+
+	DX12SceneLook look;
+	look.PlaneMinX = planeMin.X;
+	look.PlaneMinY = planeMin.Y;
+	look.PlaneMaxX = planeMax.X;
+	look.PlaneMaxY = planeMax.Y;
+	camera->Get_Clip_Planes(look.Near, look.Far);
+
+	// The same projection as ShroudTextureShader in W3DShaderManager.
+	look.Fog = nullptr;
+	W3DShroud *shroud = TheTerrainRenderObject->getShroud();
+	TextureClass *fog = shroud ? shroud->getShroudTexture() : nullptr;
+	if (fog)
+	{
+		look.Fog = fog->Peek_DX12_Texture();
+		const Matrix3D &world = camera->Get_Transform();
+		const Real scaleU = 1.0f / (shroud->getCellWidth() * shroud->getTextureWidth());
+		const Real scaleV = 1.0f / (shroud->getCellHeight() * shroud->getTextureHeight());
+		look.FogU[0] = world[0][0] * scaleU;
+		look.FogU[1] = world[0][1] * scaleU;
+		look.FogU[2] = -world[0][2] * scaleU;
+		look.FogU[3] = (world[0][3] - shroud->getDrawOriginX() + shroud->getCellWidth()) * scaleU;
+		look.FogV[0] = world[1][0] * scaleV;
+		look.FogV[1] = world[1][1] * scaleV;
+		look.FogV[2] = -world[1][2] * scaleV;
+		look.FogV[3] = (world[1][3] - shroud->getDrawOriginY() + shroud->getCellHeight()) * scaleV;
+	}
+	DX12Device::Apply_Scene_Look(look);
+}
+
 //DECLARE_PERF_TIMER(W3DView_drawView)
 void W3DView::draw()
 {
@@ -1939,6 +1982,11 @@ void W3DView::draw()
 		W3DDisplay::m_3DScene->doRender( m_3DCamera );
 		Coord2D deltaScroll;
 		W3DShaderManager::filterPostRender(m_viewFilter, m_viewFilterMode, deltaScroll, doExtraRender);
+	}
+
+	if (!skipRender)
+	{
+		applySceneLook( m_3DCamera );
 	}
 
 	if( TheGlobalData->m_debugAI )

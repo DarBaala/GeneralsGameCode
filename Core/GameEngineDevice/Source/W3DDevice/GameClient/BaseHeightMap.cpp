@@ -53,6 +53,7 @@
 #include <WWMath/colmath.h>
 #include <WW3D2/coltest.h>
 #include <WW3D2/rinfo.h>
+#include "WW3D2/Backend/DX12/dx12device.h"
 #include <WW3D2/camera.h>
 
 #include "Common/FileSystem.h"
@@ -2819,6 +2820,9 @@ void BaseHeightMapRenderObjClass::renderTrees(CameraClass * camera)
 		DX8Wrapper::Set_Material(m_vertexMaterialClass);
 		RTS3DScene *pMyScene = (RTS3DScene *)Scene;
 		RefRenderObjListIterator pDynamicLightsIterator(pMyScene->getDynamicLights());
+		// The new light leaves the trees out of its shading, see W3DView.
+		if (m_treeBuffer->isTerrainPass() && TheGlobalData->m_newLight && m_map->hasTilesHD())
+			DX12Device::Keep_Solid_Depth();
 		m_treeBuffer->drawTrees(camera, &pDynamicLightsIterator);
 	}
 }

@@ -47,6 +47,7 @@
 #include "WW3D2/Backend/DX12/dx12device.h"
 #include "WW3D2/Backend/DX12/dx12ffp.h"
 #include "WW3D2/Backend/DX12/dx12gameshaders.h"
+#include "WW3D2/Backend/DX12/dx12look.h"
 #include "WW3D2/Backend/DX12/dx12resource.h"
 #include "WWDebug/wwdebug.h"
 
@@ -3120,6 +3121,446 @@ void Apply_Gamma_Pass()
 	BoundTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 }
 
+// Scene look ---------------------------------------------------------------------------------------
+//
+// One pass over the finished 3D picture, before the interface is drawn: soft shading where things
+// touch or stand close together (from the depth buffer), local contrast, and light and color.
+
+enum { LOOK_SCENE, LOOK_SHADE, LOOK_WIDE, LOOK_WIDE2, LOOK_TARGETS };
+enum { LOOK_PASS_SHADE, LOOK_PASS_WIDE, LOOK_PASS_BLUR, LOOK_PASS_FINAL, LOOK_PASSES };
+
+struct LookTarget
+{
+	ComPtr<ID3D12Resource> Resource;
+	unsigned SRV = 0;
+	unsigned RTV = 0;
+	unsigned Width = 0;
+	unsigned Height = 0;
+};
+
+LookTarget LookTargets[LOOK_TARGETS];
+unsigned LookDepthSlot = 0;
+
+// A copy of the depth buffer, taken while the frame is drawn.
+struct LookDepth
+{
+	ComPtr<ID3D12Resource> Resource;
+	unsigned SRV = 0;
+	bool Ready = false;		// taken in this frame
+};
+LookDepth LookGround;		// the bare ground, before anything is drawn on it
+LookDepth LookSolid;		// everything but the trees
+ComPtr<ID3D12RootSignature> LookRootSignature;
+ComPtr<ID3D12PipelineState> LookPipelines[LOOK_PASSES];
+bool LookFailed = false;
+
+const DXGI_FORMAT LookFormats[LOOK_PASSES] =
+{
+	DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM
+};
+
+bool Create_Look_Pipelines()
+{
+	D3D12_DESCRIPTOR_RANGE ranges[7];
+	memset(ranges, 0, sizeof(ranges));
+	D3D12_ROOT_PARAMETER params[8];
+	memset(params, 0, sizeof(params));
+	for (int i = 0; i < 7; ++i)
+	{
+		ranges[i].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+		ranges[i].NumDescriptors = 1;
+		ranges[i].BaseShaderRegister = i;
+		params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		params[i].DescriptorTable.NumDescriptorRanges = 1;
+		params[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+		params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
+	params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	params[7].Constants.Num32BitValues = 20;
+	params[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	D3D12_STATIC_SAMPLER_DESC sampler;
+	memset(&sampler, 0, sizeof(sampler));
+	sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+	sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+	sampler.MaxLOD = D3D12_FLOAT32_MAX;
+	sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	D3D12_ROOT_SIGNATURE_DESC root_desc;
+	memset(&root_desc, 0, sizeof(root_desc));
+	root_desc.NumParameters = 8;
+	root_desc.pParameters = params;
+	root_desc.NumStaticSamplers = 1;
+	root_desc.pStaticSamplers = &sampler;
+
+	ComPtr<ID3DBlob> blob;
+	ComPtr<ID3DBlob> errors;
+	HRESULT hr = D3D12SerializeRootSignatureFunc(&root_desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
+	if (SUCCEEDED(hr))
+	{
+		hr = D3D->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&LookRootSignature));
+	}
+	if (FAILED(hr))
+	{
+		Log_Failure("CreateRootSignature (look)", hr);
+		return false;
+	}
+
+	static const char * const entries[LOOK_PASSES] = { "PSShade", "PSWide", "PSBlur", "PSFinal" };
+	ComPtr<ID3DBlob> vs = Compile_Shader(LookShaderSource, "look", "VSMain", "vs_5_0");
+	for (int pass = 0; pass < LOOK_PASSES; ++pass)
+	{
+		ComPtr<ID3DBlob> ps = Compile_Shader(LookShaderSource, "look", entries[pass], "ps_5_0");
+		if (!vs || !ps)
+		{
+			return false;
+		}
+		D3D12_GRAPHICS_PIPELINE_STATE_DESC desc;
+		memset(&desc, 0, sizeof(desc));
+		desc.pRootSignature = LookRootSignature.Get();
+		desc.VS.pShaderBytecode = vs->GetBufferPointer();
+		desc.VS.BytecodeLength = vs->GetBufferSize();
+		desc.PS.pShaderBytecode = ps->GetBufferPointer();
+		desc.PS.BytecodeLength = ps->GetBufferSize();
+		D3D12_RENDER_TARGET_BLEND_DESC & blend = desc.BlendState.RenderTarget[0];
+		blend.SrcBlend = D3D12_BLEND_ONE;
+		blend.DestBlend = D3D12_BLEND_ZERO;
+		blend.BlendOp = D3D12_BLEND_OP_ADD;
+		blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+		blend.DestBlendAlpha = D3D12_BLEND_ZERO;
+		blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+		blend.LogicOp = D3D12_LOGIC_OP_NOOP;
+		blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+		desc.SampleMask = 0xffffffff;
+		desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+		desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+		desc.RasterizerState.DepthClipEnable = TRUE;
+		desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+		desc.NumRenderTargets = 1;
+		desc.RTVFormats[0] = LookFormats[pass];
+		desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
+		desc.SampleDesc.Count = 1;
+		hr = D3D->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&LookPipelines[pass]));
+		if (FAILED(hr))
+		{
+			Log_Failure("CreateGraphicsPipelineState (look)", hr);
+			return false;
+		}
+	}
+	return true;
+}
+
+void Release_Look_Target(LookTarget & target)
+{
+	if (target.Resource)
+	{
+		DX12Device::Release_When_Idle(target.Resource.Detach());
+	}
+	if (target.SRV)
+	{
+		DX12Device::Free_SRV_Slot(target.SRV);
+	}
+	if (target.RTV)
+	{
+		DX12Device::Free_RTV_Slot(target.RTV);
+	}
+	target.SRV = target.RTV = target.Width = target.Height = 0;
+}
+
+void Release_Look_Depth(LookDepth & depth)
+{
+	if (depth.Resource)
+	{
+		DX12Device::Release_When_Idle(depth.Resource.Detach());
+	}
+	if (depth.SRV)
+	{
+		DX12Device::Free_SRV_Slot(depth.SRV);
+	}
+	depth.SRV = 0;
+	depth.Ready = false;
+}
+
+// The sizes follow the back buffer, and the depth view belongs to the depth buffer, so both go when
+// the back buffer is resized.
+void Release_Look_Targets()
+{
+	for (int i = 0; i < LOOK_TARGETS; ++i)
+	{
+		Release_Look_Target(LookTargets[i]);
+	}
+	if (LookDepthSlot)
+	{
+		DX12Device::Free_SRV_Slot(LookDepthSlot);
+		LookDepthSlot = 0;
+	}
+	Release_Look_Depth(LookGround);
+	Release_Look_Depth(LookSolid);
+}
+
+unsigned Create_Look_Depth_View(ID3D12Resource * depth)
+{
+	unsigned slot = DX12Device::Allocate_SRV_Slot();
+	if (slot)
+	{
+		D3D12_SHADER_RESOURCE_VIEW_DESC view;
+		memset(&view, 0, sizeof(view));
+		view.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+		view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		view.Texture2D.MipLevels = 1;
+		D3D->CreateShaderResourceView(depth, &view, SRV_CPU_Handle(slot));
+		SRVSlotResources[slot] = depth;
+	}
+	return slot;
+}
+
+// Only the back buffer with its own depth buffer gets the look.
+bool Can_Draw_Look()
+{
+	return !LookFailed && Recording && FrameHasRenderTarget && !TargetColor && !TargetDepth && TargetHasDepth && DepthBuffer;
+}
+
+void Keep_Look_Depth(LookDepth & depth)
+{
+	if (!Can_Draw_Look())
+	{
+		return;
+	}
+	if (!depth.Resource)
+	{
+		D3D12_HEAP_PROPERTIES heap;
+		memset(&heap, 0, sizeof(heap));
+		heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+		const D3D12_RESOURCE_DESC desc = DepthBuffer->GetDesc();
+		HRESULT hr = D3D->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+			nullptr, IID_PPV_ARGS(&depth.Resource));
+		depth.SRV = SUCCEEDED(hr) ? Create_Look_Depth_View(depth.Resource.Get()) : 0;
+		if (!depth.SRV)
+		{
+			Log_Failure("CreateCommittedResource (look depth)", hr);
+			LookFailed = true;
+			return;
+		}
+	}
+	D3D12_RESOURCE_BARRIER barriers[2];
+	barriers[0] = Make_Transition(DepthBuffer.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	barriers[1] = Make_Transition(depth.Resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+	CommandList->ResourceBarrier(2, barriers);
+	CommandList->CopyResource(depth.Resource.Get(), DepthBuffer.Get());
+	barriers[0] = Make_Transition(DepthBuffer.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+	barriers[1] = Make_Transition(depth.Resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	CommandList->ResourceBarrier(2, barriers);
+	DX12Device_Counters.Barriers += 4;
+	depth.Ready = true;
+}
+
+void Release_Look_Resources()
+{
+	Release_Look_Targets();
+	for (int i = 0; i < LOOK_PASSES; ++i)
+	{
+		LookPipelines[i].Reset();
+	}
+	LookRootSignature.Reset();
+	LookFailed = false;
+}
+
+bool Prepare_Look_Target(LookTarget & target, unsigned width, unsigned height, DXGI_FORMAT format, bool drawn)
+{
+	if (target.Resource && target.Width == width && target.Height == height)
+	{
+		return true;
+	}
+	Release_Look_Target(target);
+
+	D3D12_HEAP_PROPERTIES heap;
+	memset(&heap, 0, sizeof(heap));
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	D3D12_RESOURCE_DESC desc;
+	memset(&desc, 0, sizeof(desc));
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	desc.Width = width;
+	desc.Height = height;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.Format = format;
+	desc.SampleDesc.Count = 1;
+	desc.Flags = drawn ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
+	HRESULT hr = D3D->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+		nullptr, IID_PPV_ARGS(&target.Resource));
+	if (FAILED(hr))
+	{
+		Log_Failure("CreateCommittedResource (look)", hr);
+		return false;
+	}
+	target.SRV = DX12Device::Allocate_SRV_Slot();
+	target.RTV = drawn ? DX12Device::Allocate_RTV_Slot() : 0;
+	if (!target.SRV || (drawn && !target.RTV))
+	{
+		return false;
+	}
+	D3D->CreateShaderResourceView(target.Resource.Get(), nullptr, SRV_CPU_Handle(target.SRV));
+	SRVSlotResources[target.SRV] = target.Resource.Get();
+	if (drawn)
+	{
+		D3D->CreateRenderTargetView(target.Resource.Get(), nullptr, RTV_Handle(target.RTV));
+	}
+	target.Width = width;
+	target.Height = height;
+	return true;
+}
+
+bool Prepare_Look_Resources(unsigned width, unsigned height)
+{
+	if (!LookPipelines[LOOK_PASS_FINAL] && !Create_Look_Pipelines())
+	{
+		return false;
+	}
+	const unsigned wide_height = 270;
+	const unsigned wide_width = max(1u, width * wide_height / height);
+	if (!Prepare_Look_Target(LookTargets[LOOK_SCENE], width, height, DXGI_FORMAT_B8G8R8A8_UNORM, false)
+		|| !Prepare_Look_Target(LookTargets[LOOK_SHADE], (width + 1) / 2, (height + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT, true)
+		|| !Prepare_Look_Target(LookTargets[LOOK_WIDE], wide_width, wide_height, DXGI_FORMAT_R16G16B16A16_FLOAT, true)
+		|| !Prepare_Look_Target(LookTargets[LOOK_WIDE2], wide_width, wide_height, DXGI_FORMAT_R16G16B16A16_FLOAT, true))
+	{
+		return false;
+	}
+	if (!LookDepthSlot)
+	{
+		LookDepthSlot = Create_Look_Depth_View(DepthBuffer.Get());
+		if (!LookDepthSlot)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void Draw_Look_Pass(int pass, D3D12_CPU_DESCRIPTOR_HANDLE rtv, unsigned width, unsigned height, unsigned wide_slot, float * constants)
+{
+	CommandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+	D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
+	D3D12_RECT scissor = { 0, 0, (LONG)width, (LONG)height };
+	CommandList->RSSetViewports(1, &viewport);
+	CommandList->RSSetScissorRects(1, &scissor);
+	CommandList->SetPipelineState(LookPipelines[pass].Get());
+	CommandList->SetGraphicsRootDescriptorTable(3, SRV_GPU_Handle(wide_slot));
+	CommandList->SetGraphicsRoot32BitConstants(7, 20, constants, 0);
+	CommandList->DrawInstanced(3, 1, 0, 0);
+}
+
+void Draw_Look(const DX12SceneLook & look)
+{
+	const bool ground = LookGround.Ready;
+	const bool solid = LookSolid.Ready;
+	LookGround.Ready = false;
+	LookSolid.Ready = false;
+	if (!Can_Draw_Look())
+	{
+		return;
+	}
+	ID3D12Resource * back_buffer = BackBuffers[BackBufferIndex].Get();
+	if (!back_buffer)
+	{
+		return;
+	}
+	const D3D12_RESOURCE_DESC back_desc = back_buffer->GetDesc();
+	const unsigned width = (unsigned)back_desc.Width;
+	const unsigned height = back_desc.Height;
+	if (back_desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM || !Prepare_Look_Resources(width, height))
+	{
+		WWDEBUG_SAY(("DX12: the scene look could not be set up"));
+		Debug_Log("frame %llu: the scene look could not be set up", DX12Device::Get_Frame_Number());
+		LookFailed = true;
+		return;
+	}
+
+	LookTarget & scene = LookTargets[LOOK_SCENE];
+	LookTarget & shade = LookTargets[LOOK_SHADE];
+	LookTarget & wide = LookTargets[LOOK_WIDE];
+	LookTarget & wide2 = LookTargets[LOOK_WIDE2];
+
+	const D3D12_RESOURCE_STATES read = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	const D3D12_RESOURCE_STATES draw = D3D12_RESOURCE_STATE_RENDER_TARGET;
+	D3D12_RESOURCE_BARRIER barriers[4];
+	barriers[0] = Make_Transition(back_buffer, draw, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	barriers[1] = Make_Transition(scene.Resource.Get(), read, D3D12_RESOURCE_STATE_COPY_DEST);
+	CommandList->ResourceBarrier(2, barriers);
+	CommandList->CopyResource(scene.Resource.Get(), back_buffer);
+	barriers[0] = Make_Transition(back_buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, draw);
+	barriers[1] = Make_Transition(scene.Resource.Get(), D3D12_RESOURCE_STATE_COPY_DEST, read);
+	barriers[2] = Make_Transition(DepthBuffer.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, read);
+	barriers[3] = Make_Transition(shade.Resource.Get(), read, draw);
+	CommandList->ResourceBarrier(4, barriers);
+
+	ID3D12DescriptorHeap * heaps[] = { SRVHeap.Get(), SamplerHeap.Get() };
+	CommandList->SetDescriptorHeaps(2, heaps);
+	CommandList->SetGraphicsRootSignature(LookRootSignature.Get());
+	CommandList->SetGraphicsRootDescriptorTable(0, SRV_GPU_Handle(scene.SRV));
+	CommandList->SetGraphicsRootDescriptorTable(1, SRV_GPU_Handle(LookDepthSlot));
+	CommandList->SetGraphicsRootDescriptorTable(2, SRV_GPU_Handle(shade.SRV));
+	// Without a picture of the ground everything counts as ground.
+	CommandList->SetGraphicsRootDescriptorTable(4, SRV_GPU_Handle(ground ? LookGround.SRV : LookDepthSlot));
+	CommandList->SetGraphicsRootDescriptorTable(5, SRV_GPU_Handle(solid ? LookSolid.SRV : LookDepthSlot));
+	const bool fog = look.Fog && look.Fog->Get_SRV_Slot();
+	if (fog)
+	{
+		Ensure_State(look.Fog, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	}
+	CommandList->SetGraphicsRootDescriptorTable(6, SRV_GPU_Handle(fog ? look.Fog->Get_SRV_Slot() : scene.SRV));
+	CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+	float constants[20] =
+	{
+		look.PlaneMinX, look.PlaneMaxY, look.PlaneMaxX, look.PlaneMinY,
+		look.Near, look.Far, (float)width, (float)height,
+		(float)shade.Width, (float)shade.Height, 0.0f, 0.0f
+	};
+	if (fog)
+	{
+		memcpy(&constants[12], look.FogU, sizeof(look.FogU));
+		memcpy(&constants[16], look.FogV, sizeof(look.FogV));
+	}
+	float * step = &constants[10];
+
+	Draw_Look_Pass(LOOK_PASS_SHADE, RTV_Handle(shade.RTV), shade.Width, shade.Height, wide.SRV, constants);
+
+	barriers[0] = Make_Transition(shade.Resource.Get(), draw, read);
+	barriers[1] = Make_Transition(wide.Resource.Get(), read, draw);
+	CommandList->ResourceBarrier(2, barriers);
+	step[0] = 0.25f / wide.Width;
+	step[1] = 0.25f / wide.Height;
+	Draw_Look_Pass(LOOK_PASS_WIDE, RTV_Handle(wide.RTV), wide.Width, wide.Height, wide2.SRV, constants);
+
+	barriers[0] = Make_Transition(wide.Resource.Get(), draw, read);
+	barriers[1] = Make_Transition(wide2.Resource.Get(), read, draw);
+	CommandList->ResourceBarrier(2, barriers);
+	step[0] = 1.0f / wide.Width;
+	step[1] = 0.0f;
+	Draw_Look_Pass(LOOK_PASS_BLUR, RTV_Handle(wide2.RTV), wide.Width, wide.Height, wide.SRV, constants);
+
+	barriers[0] = Make_Transition(wide2.Resource.Get(), draw, read);
+	barriers[1] = Make_Transition(wide.Resource.Get(), read, draw);
+	CommandList->ResourceBarrier(2, barriers);
+	step[0] = 0.0f;
+	step[1] = 1.0f / wide.Height;
+	Draw_Look_Pass(LOOK_PASS_BLUR, RTV_Handle(wide.RTV), wide.Width, wide.Height, wide2.SRV, constants);
+
+	barriers[0] = Make_Transition(wide.Resource.Get(), draw, read);
+	CommandList->ResourceBarrier(1, barriers);
+	Draw_Look_Pass(LOOK_PASS_FINAL, RTV_Handle(BackBufferIndex), width, height, wide.SRV, constants);
+
+	barriers[0] = Make_Transition(DepthBuffer.Get(), read, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+	CommandList->ResourceBarrier(1, barriers);
+	DX12Device_Counters.Barriers += 14;
+
+	// The interface is drawn next.
+	Restore_Command_List_State();
+}
+
 bool Init_Device(HWND hwnd)
 {
 	Window = hwnd;
@@ -3406,6 +3847,7 @@ void Release_All()
 	}
 	WhiteTexture.Reset();
 	Release_Gamma_Resources();
+	Release_Look_Resources();
 	SRVSlotResources.clear();
 
 	for (int i = 0; i < BACK_BUFFER_COUNT; ++i)
@@ -3475,7 +3917,7 @@ bool Create_Depth_Buffer(unsigned width, unsigned height)
 	desc.Height = height;
 	desc.DepthOrArraySize = 1;
 	desc.MipLevels = 1;
-	desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	desc.Format = DXGI_FORMAT_R24G8_TYPELESS;	// the scene look reads the depth in a shader
 	desc.SampleDesc.Count = 1;
 	desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 	desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -3493,7 +3935,11 @@ bool Create_Depth_Buffer(unsigned width, unsigned height)
 		return false;
 	}
 
-	D3D->CreateDepthStencilView(DepthBuffer.Get(), nullptr, DSV_Handle(0));
+	D3D12_DEPTH_STENCIL_VIEW_DESC view;
+	memset(&view, 0, sizeof(view));
+	view.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+	D3D->CreateDepthStencilView(DepthBuffer.Get(), &view, DSV_Handle(0));
 	return true;
 }
 
@@ -3936,6 +4382,7 @@ bool DX12Device::Set_Resolution(unsigned width, unsigned height)
 	{
 		BackBuffers[i].Reset();
 	}
+	Release_Look_Targets();
 	DepthBuffer.Reset();
 
 	HRESULT hr;
@@ -4996,6 +5443,21 @@ bool DX12Device::Copy_Target_To_Texture(DX12TextureClass * dest, const tagRECT *
 	++DebugTargetCopies;
 	Transition(CommandList.Get(), source, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
 	return true;
+}
+
+void DX12Device::Apply_Scene_Look(const DX12SceneLook & look)
+{
+	Draw_Look(look);
+}
+
+void DX12Device::Keep_Ground_Depth()
+{
+	Keep_Look_Depth(LookGround);
+}
+
+void DX12Device::Keep_Solid_Depth()
+{
+	Keep_Look_Depth(LookSolid);
 }
 
 void DX12Device::Set_Gamma_Ramp(const unsigned short * red, const unsigned short * green, const unsigned short * blue)

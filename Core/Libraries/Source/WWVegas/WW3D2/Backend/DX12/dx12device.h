@@ -285,6 +285,7 @@ struct DX12DrawDesc
 	const float * PixelShaderConstants;		// DX12_MAX_PS_CONSTANTS float4 registers
 };
 
+struct DX12SceneLook;
 class DX12Device
 {
 public:
@@ -364,6 +365,14 @@ public:
 	// the pixels in level 0 (B8G8R8A8 bytes, alpha as rendered), or null on failure. Slow: it waits for
 	// the GPU. Main thread only.
 	static DX12TextureClass * Read_Back_Buffer();
+
+	// Shading, light and color over the 3D picture drawn so far on the back buffer. Does nothing while
+	// a texture is the target. Main thread only.
+	static void Apply_Scene_Look(const DX12SceneLook & look);
+	// Called when only the ground is drawn: the scene look treats it differently from what stands on it.
+	static void Keep_Ground_Depth();
+	// Called before the trees are drawn: leaves are left out of the shading.
+	static void Keep_Solid_Depth();
 
 	// Brightness: a 256-entry 16-bit ramp per channel, as Direct3D 8 SetGammaRamp takes it. Presented
 	// frames go through it as a final color curve on the back buffer, since the swap chain is never
