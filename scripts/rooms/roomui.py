@@ -2,13 +2,15 @@
 Clicks go through the game's own click.req: main menu -> multiplayer -> "NMTEG rooms" -> join a wrong code (error box) -> OK ->
 create room (fake helper) -> game options. Exe from LOSTEXE (a test build). Waits until the user is away (mousewatch), takes the
 test lock, ends the copy after at most 110 s and copies the pictures to C:\\zh64\\pics\\rooms_*.png."""
-import sys, os, re, glob, subprocess, time, shutil, socket
+import sys, os, re, glob, subprocess, time, shutil, socket, ctypes, ctypes.wintypes as w
 TOOLS = r'C:\zh64\tools'
 sys.path.insert(0, TOOLS)
 GAME = r'C:\zh64\game'; RUNS = r'C:\zh64\runs\lost'; PICS = r'C:\zh64\pics'
 W, H = 800, 600
 LIMIT = 110
 WRONG = 'ZZ99ZZ'
+u = ctypes.windll.user32
+u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 
 
 def log_lines(d):
@@ -30,6 +32,7 @@ def wait_line(d, pattern, limit, t0):
 
 def inner(out):
     sys.stdout = sys.stderr = open(out + r'\inner.txt', 'w', buffering=1)
+    u.SetProcessDPIAware()
     shots = out + r'\shots'; os.makedirs(shots, exist_ok=True)
     exe = os.environ['LOSTEXE']; t0 = time.time()
     py = sys.executable; me_dir = os.path.dirname(os.path.abspath(__file__))
@@ -47,18 +50,33 @@ def inner(out):
            '-roomHelper', helper, '-roomCodeField', WRONG, '-win', '-xres', str(W), '-yres', str(H), '-novideo']
     p = subprocess.Popen(cmd, cwd=GAME, stdout=open(d + r'\out.txt', 'w'), stderr=subprocess.STDOUT)
     got = []
+    wnd = []
+    PROC = ctypes.WINFUNCTYPE(ctypes.c_bool, w.HWND, w.LPARAM)
+
+    def cb(h, l):
+        pid = w.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); r = w.RECT(); u.GetClientRect(h, ctypes.byref(r))
+        if pid.value == p.pid and r.right >= 300 and u.IsWindowVisible(h):
+            wnd.append(h)
+        return True
+
+    def wake():
+        # a window started from a background process does not get the focus; the game only draws and takes clicks while it
+        # believes it is active, so tell it so (no real focus change, the user's input stays where it is)
+        if wnd:
+            u.SendMessageW(wnd[0], 0x1C, 1, 0)
 
     def left():
         return LIMIT - (time.time() - t0)
 
     def shot(name):
+        wake()
         if left() < 8:
             print('%.0f s: no time left for %s' % (time.time() - t0, name), flush=True); return False
         req = d + r'\shot.req'; png = d + '\\shot_' + name + '.png'
         open(req + '.new', 'w').write(name); os.replace(req + '.new', req)
         end = time.time() + 6
         while time.time() < end and not os.path.exists(png):
-            time.sleep(0.2)
+            time.sleep(0.2); wake()
         time.sleep(0.5)
         ok = os.path.exists(png)
         if ok:
@@ -67,6 +85,7 @@ def inner(out):
         return ok
 
     def click(x, y, what, wait=2):
+        wake()
         req = d + r'\click.req'; open(req + '.new', 'w').write('%d %d' % (x, y)); os.replace(req + '.new', req)
         print('%.0f s: click %s at %d,%d' % (time.time() - t0, what, x, y), flush=True)
         time.sleep(wait)
@@ -74,9 +93,14 @@ def inner(out):
     result = 1
     try:
         m = wait_line(d, r'ui: rooms button at (\d+),(\d+) size (\d+),(\d+)', 50, t0)
-        if not m:
+        end = time.time() + 20
+        while not wnd and time.time() < end:
+            u.EnumWindows(PROC(cb), 0); time.sleep(0.3)
+        print('%.0f s: window found %d' % (time.time() - t0, len(wnd)), flush=True)
+        if not m or not wnd:
             return 2
-        time.sleep(4)
+        for i in range(30):
+            wake(); time.sleep(0.3)
         click(644, 174, 'multiplayer', 3)
         shot('1_network')
         x, y, bw, bh = map(int, m.groups())
