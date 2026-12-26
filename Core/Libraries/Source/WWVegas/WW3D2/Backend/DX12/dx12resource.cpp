@@ -828,13 +828,21 @@ void * DX12BufferClass::Lock(unsigned offset, unsigned size, bool discard)
 	if (CPUAddress == nullptr) {
 		return nullptr;
 	}
+	if (Resource && FrameNumber != ~0ull && DX12Device::May_Frame_Be_In_Use(FrameNumber)) {
+		Move_To_Idle_Memory();
+	}
+	if (Shadow) {
+		LockOffset = offset;
+		LockSize = size;
+		return Shadow + offset;
+	}
 	return CPUAddress + offset;
 }
 
 void DX12BufferClass::Unlock()
 {
 	DX12StatsScope stats_scope(DX12Device_Counters.BufferTicks);
-	if (Dynamic) {
+	if (Shadow) {
 		if (CPUAddress && LockSize) {
 			memcpy(CPUAddress + LockOffset, Shadow + LockOffset, LockSize);
 			++DX12Device_Counters.BufferLockCopies;
@@ -853,7 +861,48 @@ unsigned long long DX12BufferClass::Get_GPU_Address() const
 		DX12StatsScope stats_scope(DX12Device_Counters.BufferTicks);
 		Move_To_Frame_Memory(true);
 	}
+	if (!Dynamic) {
+		FrameNumber = DX12Device::Get_Frame_Number();
+	}
 	return GPUAddress;
+}
+
+// Static buffers: leaves the current memory to the frames that may still draw from it.
+void DX12BufferClass::Move_To_Idle_Memory()
+{
+	ID3D12Device * device = DX12Device::Get_D3D12_Device();
+	if (device == nullptr) {
+		return;
+	}
+	const unsigned alloc_size = Size ? (Size + 3) & ~3u : 4;
+	ID3D12Resource * fresh = DX12Device::Acquire_Upload_Buffer(alloc_size);
+	if (fresh == nullptr) {
+		fresh = Create_Upload_Buffer(device, DX12Device::Round_Upload_Size(alloc_size));
+	}
+	unsigned char * cpu = nullptr;
+	D3D12_RANGE read_range = { 0, 0 };
+	if (fresh == nullptr || FAILED(fresh->Map(0, &read_range, (void **)&cpu)) || cpu == nullptr) {
+		// Better a flicker than no buffer.
+		WWDEBUG_SAY(("DX12: no other memory for a static buffer of %u bytes", Size));
+		if (fresh) {
+			fresh->Release();
+		}
+		return;
+	}
+	if (Shadow == nullptr) {
+		Shadow = new unsigned char[alloc_size];
+		memcpy(Shadow, CPUAddress, alloc_size);
+	}
+	memcpy(cpu, Shadow, alloc_size);
+	++DX12Device_Counters.BufferFullCopies;
+	DX12Device_Counters.BufferFullCopyBytes += alloc_size;
+
+	Resource->Unmap(0, nullptr);
+	DX12Device::Recycle_Upload_Buffer(Resource);
+	Resource = fresh;
+	CPUAddress = cpu;
+	GPUAddress = fresh->GetGPUVirtualAddress();
+	FrameNumber = ~0ull;
 }
 
 void DX12BufferClass::Move_To_Frame_Memory(bool copy_shadow) const

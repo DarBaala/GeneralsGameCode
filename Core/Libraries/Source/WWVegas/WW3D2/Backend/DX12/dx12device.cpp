@@ -387,7 +387,7 @@ std::map<UINT64, std::vector<PooledResource> > ResourcePool;
 UINT64 ResourcePoolBytes = 0;
 const UINT64 RESOURCE_POOL_MAX_BYTES = 48 * 1024 * 1024;
 const UINT64 POOLED_UPLOAD_MIN_SIZE = 64 * 1024;	// a committed resource takes at least this much
-const UINT64 POOLED_UPLOAD_MAX_SIZE = 1024 * 1024;
+const UINT64 POOLED_UPLOAD_MAX_SIZE = 2 * 1024 * 1024;	// the trees need a little more than 1 MB
 const unsigned POOLED_TEXT_TEXTURE_MAX_SIZE = 512;
 const UINT64 POOL_KEY_TEXTURE = 1ull << 63;
 std::vector<PendingUpload> PendingUploads;
@@ -5675,6 +5675,12 @@ static ID3D12Resource * Take_From_Pool(UINT64 pool_key, unsigned * state)
 		*state = pooled.State;
 	}
 	return pooled.Resource;
+}
+
+bool DX12Device::May_Frame_Be_In_Use(unsigned long long frame)
+{
+	// A frame waits for the slot of the frame FRAME_COUNT before it, but maybe not before its first draw.
+	return frame + FRAME_COUNT >= Get_Frame_Number();
 }
 
 void DX12Device::Release_When_Idle(ID3D12Resource * resource)

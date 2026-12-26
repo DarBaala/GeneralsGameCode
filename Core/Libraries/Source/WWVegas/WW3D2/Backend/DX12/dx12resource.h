@@ -156,7 +156,9 @@ protected:
 // A vertex or index buffer.
 //
 // A static buffer lives in an upload heap and stays mapped, so Lock returns a pointer into GPU
-// visible memory directly.
+// visible memory directly. The GPU may still draw from that memory when the buffer is locked again,
+// and without a lock flag nothing tells the caller. Such a lock moves the buffer to other memory first,
+// and from then on the buffer works through a CPU shadow copy, because upload memory is slow to read.
 //
 // A dynamic buffer is backed by per-frame memory from DX12Device::Allocate_Frame_Memory. Lock
 // returns a pointer into a CPU shadow copy and Unlock copies the locked range into frame memory. A
@@ -182,20 +184,21 @@ public:
 
 	// CPU visible contents of the whole buffer: the mapped upload memory of a static buffer (write
 	// combined, so read sparingly) or the shadow copy of a dynamic one.
-	const unsigned char * Peek_CPU_Data() const { return Dynamic ? Shadow : CPUAddress; }
+	const unsigned char * Peek_CPU_Data() const { return Shadow ? Shadow : CPUAddress; }
 
 protected:
 	virtual ~DX12BufferClass() override;
 
 	void Move_To_Frame_Memory(bool copy_shadow) const;
+	void Move_To_Idle_Memory();
 
 	unsigned Size;
 	bool Dynamic;
 	ID3D12Resource * Resource;
 	mutable unsigned char * CPUAddress;
 	mutable unsigned long long GPUAddress;
-	mutable unsigned long long FrameNumber;
-	unsigned char * Shadow;		// dynamic buffers only
+	mutable unsigned long long FrameNumber;	// dynamic: frame of the memory; static: frame of the last draw since it moved
+	unsigned char * Shadow;		// dynamic buffers, and static ones that were locked while the GPU may have used them
 	unsigned LockOffset;
 	unsigned LockSize;
 };
