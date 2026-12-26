@@ -773,7 +773,7 @@ public:
 
 protected:
 
-	Bool isRedundantNetworkMessage(const GameMessage *msg) const;
+	Bool isRedundantMessage(const GameMessage *msg) const;
 
 	struct TranslatorData
 	{
