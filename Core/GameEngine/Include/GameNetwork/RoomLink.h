@@ -92,6 +92,8 @@ namespace RoomLink
 	PeerState getPeerState(Int number);
 	/// Grows with every change of the state, the room or a peer, so that a screen knows when to redraw.
 	UnsignedInt getChangeCount();
+	/// Grows with every match that started while in a room.
+	UnsignedInt getMatchCount();
 
 	/// The address of player n inside the game: 10.77.0.n.
 	UnsignedInt addressOf(Int number);

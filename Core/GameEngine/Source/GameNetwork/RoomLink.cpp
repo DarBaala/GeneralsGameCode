@@ -74,6 +74,7 @@ namespace
 	AsciiString s_pendingRequest;		///< create / join asked before ready
 	Bool s_wsaStarted = FALSE;
 	Bool s_locked = FALSE;						///< the helper was told that a match runs
+	UnsignedInt s_matchCount = 0;
 
 	HANDLE s_process = nullptr;
 	HANDLE s_job = nullptr;
@@ -636,7 +637,7 @@ Bool start()
 	}
 	MatchLog::event("rooms: the helper was started");
 	setState(STATE_STARTING);
-	sendLine("hello 1 %u NMTEG-%08X-%08X", (unsigned)parkingPort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC);
+	sendLine("hello 1 %u %08X%08X", (unsigned)parkingPort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC);
 	return TRUE;
 }
 
@@ -686,6 +687,8 @@ void update()
 	if (s_state == STATE_IN_ROOM && matchRuns != s_locked)
 	{
 		s_locked = matchRuns;
+		if (matchRuns)
+			++s_matchCount;
 		sendLine(matchRuns ? "lock" : "unlock");
 		MatchLog::event("rooms: %s", matchRuns ? "lock" : "unlock");
 	}
@@ -718,11 +721,12 @@ void create()
 void join(const AsciiString &code)
 {
 	s_error.clear();
+	// the code as typed, without spaces (a code copied from a chat often has some); letters and digits only on the line
 	AsciiString clean;
 	for (const char *p = code.str(); *p != 0; ++p)
 	{
-		if (isalnum((unsigned char)*p) && clean.getLength() < 32)
-			clean.concat((char)toupper((unsigned char)*p));
+		if ((isalnum((unsigned char)*p) || *p == '-' || *p == '_') && clean.getLength() < 32)
+			clean.concat(*p);
 	}
 	if (clean.isEmpty())
 	{
@@ -823,6 +827,11 @@ PeerState getPeerState(Int number)
 UnsignedInt getChangeCount()
 {
 	return s_changes;
+}
+
+UnsignedInt getMatchCount()
+{
+	return s_matchCount;
 }
 
 UnsignedInt addressOf(Int number)

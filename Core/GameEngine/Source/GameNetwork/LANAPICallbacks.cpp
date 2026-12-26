@@ -45,6 +45,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "GameNetwork/RoomLink.h"
 #include "GameNetwork/networkutil.h"
 
 LANAPI *TheLAN = nullptr;
@@ -562,6 +563,10 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 		RequestGameOptions( options, true );
 		options.format("NAT=%d", FirewallHelperClass::FIREWALL_TYPE_SIMPLE); // BGC: This is a LAN game, so there is no firewall.
 		RequestGameOptions( options, true );
+	}
+	else if (ret == RET_TIMEOUT && RoomLink::isInRoom())
+	{
+		// TheSuperHackers @feature DarBaala 26/12/2026 In a room the owner may not have made its game yet: the rooms screen asks again.
 	}
 	else if (ret != RET_BUSY)
 	{

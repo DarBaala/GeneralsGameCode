@@ -49,6 +49,12 @@
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "GameNetwork/MatchReturn.h"
+#include "GameNetwork/NetworkInterface.h"
+#include "GameNetwork/RoomLink.h"
+#include "GameClient/GadgetPushButton.h"
+#include "GameClient/MessageBox.h"
+#include "Common/MatchLog.h"
 
 
 // window ids ------------------------------------------------------------------------------
@@ -245,6 +251,273 @@ void JoinDirectConnectGame()
 }
 
 //-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 The rooms screen (NMTEG rooms) is this screen in another mode: the name of the
+// player, "create room", a field for the code of a room and "join", a line with the state of the link to the helper. In a room
+// the owner (number 1 at first) creates the usual LAN game on 10.77.0.<number>, the others join it by themselves with a direct
+// connect; then the usual LAN game options screen follows. The .big files stay as they are.
+//-------------------------------------------------------------------------------------------------
+static Bool s_roomsMode = FALSE;
+static Bool s_roomsLanStarted = FALSE;		///< TheLAN was made for the room
+static Bool s_roomsCodeShown = FALSE;			///< the owner got the line with the code in the options screen
+static UnsignedInt s_roomsNextJoin = 0;
+static UnsignedInt s_roomsShownChange = 0xFFFFFFFF;
+static UnsignedInt s_roomsMatchCount = 0;
+static UnicodeString s_roomsShownError;
+static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
+static Bool s_roomsReturnJoinAsked = FALSE;
+
+static const WideChar *ROOMS_TITLE = L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG";
+
+void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode)
+{
+	s_roomsMode = on;
+	s_roomsReturnCode = returnCode;
+	s_roomsReturnJoinAsked = FALSE;
+}
+
+static Bool copyToClipboard(const UnicodeString &text)
+{
+	if (!OpenClipboard(nullptr))
+		return FALSE;
+	EmptyClipboard();
+	const size_t bytes = (text.getLength() + 1) * sizeof(WCHAR);
+	HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+	Bool ok = FALSE;
+	if (memory != nullptr)
+	{
+		void *data = GlobalLock(memory);
+		if (data != nullptr)
+		{
+			memcpy(data, text.str(), bytes);
+			GlobalUnlock(memory);
+			ok = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
+		}
+		if (!ok)
+			GlobalFree(memory);
+	}
+	CloseClipboard();
+	return ok;
+}
+
+static UnicodeString roomsPlayerName()
+{
+	UnicodeString name = GadgetTextEntryGetText(editPlayerName);
+	if (name.isEmpty())
+		name = TheGameText->fetch("GUI:Player");
+	LANPreferences prefs;
+	prefs["UserName"] = UnicodeStringToQuotedPrintable(name);
+	prefs.write();
+	name.truncateTo(g_lanPlayerNameLength);
+	return name;
+}
+
+static void roomsDeleteLan()
+{
+	delete TheLAN;
+	TheLAN = nullptr;
+	s_roomsLanStarted = FALSE;
+	s_roomsCodeShown = FALSE;
+}
+
+static void roomsShowState()
+{
+	const RoomLink::State state = RoomLink::getState();
+	GadgetStaticTextSetText(staticLocalIP, RoomLink::getStatusText());
+	const Bool ready = state == RoomLink::STATE_READY || state == RoomLink::STATE_STARTING;
+	if (buttonHost)
+		buttonHost->winEnable(ready && s_roomsReturnCode.isEmpty());
+	if (buttonJoin)
+		buttonJoin->winEnable(ready && s_roomsReturnCode.isEmpty());
+
+	// a new error once in a message box: the line on the screen is too short for most of them
+	const UnicodeString error = RoomLink::getErrorText();
+	if (!error.isEmpty() && error.compare(s_roomsShownError) != 0)
+		MessageBoxOk(UnicodeString(ROOMS_TITLE), error, nullptr);
+	s_roomsShownError = error;
+}
+
+/// In a room: the owner creates the LAN game, the others ask the owner for it until they are in.
+static void roomsStartLan()
+{
+	const Int me = RoomLink::getMyNumber();
+	const Int owner = RoomLink::getOwnerNumber();
+	if (me == 0 || owner == 0)
+		return;
+	// the lobby list boxes of the LAN code belong to the LAN lobby screen; without it on the stack they are gone
+	if (TheShell->findScreenByFilename("Menus/LanLobbyMenu.wnd") == nullptr)
+	{
+		listboxChatWindow = nullptr;
+		listboxPlayers = nullptr;
+		listboxGames = nullptr;
+	}
+	roomsDeleteLan();
+	TheLAN = NEW LANAPI();
+	// the address first: init() opens the port, a room address makes it a loopback socket of the room
+	TheLAN->SetLocalIP(RoomLink::addressOf(me));
+	TheLAN->init();
+	TheLAN->RequestSetName(roomsPlayerName());
+	s_roomsLanStarted = TRUE;
+	s_roomsNextJoin = 0;
+	s_roomsMatchCount = RoomLink::getMatchCount();
+	if (me == owner)
+	{
+		UnicodeString localIPString;
+		localIPString.format(L"%d.%d.%d.%d", PRINTF_IP_AS_4_INTS(RoomLink::addressOf(me)));
+		TheLAN->RequestGameCreate(localIPString, TRUE);
+	}
+}
+
+static void roomsUpdate()
+{
+	const UnsignedInt now = timeGetTime();
+	if (RoomLink::getChangeCount() != s_roomsShownChange)
+	{
+		s_roomsShownChange = RoomLink::getChangeCount();
+		roomsShowState();
+	}
+	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
+		TheLAN->update();
+
+	const RoomLink::State state = RoomLink::getState();
+	if (s_roomsReturnCode.isNotEmpty())
+	{
+		// return into a match of the room: enter the room again, then start from the return file
+		if (state == RoomLink::STATE_READY && !s_roomsReturnJoinAsked)
+		{
+			s_roomsReturnJoinAsked = TRUE;
+			RoomLink::join(s_roomsReturnCode);
+		}
+		else if (state == RoomLink::STATE_READY && s_roomsReturnJoinAsked)
+		{
+			// the join failed (the message box said why)
+			s_roomsReturnCode.clear();
+			roomsShowState();
+		}
+		else if (state == RoomLink::STATE_IN_ROOM)
+		{
+			s_roomsReturnCode.clear();
+			UnicodeString why;
+			if (!MatchReturn::start(&why))
+			{
+				MessageBoxOk(UnicodeString(MatchReturn::getText(MatchReturn::TEXT_BUTTON)), why, nullptr);
+				roomsShowState();
+			}
+		}
+		return;
+	}
+
+	if (state != RoomLink::STATE_IN_ROOM)
+	{
+		if (s_roomsLanStarted)
+			roomsDeleteLan();
+		return;
+	}
+	if (TheNetwork != nullptr)
+		return;	// a match runs
+	if (!s_roomsLanStarted)
+	{
+		roomsStartLan();
+		return;
+	}
+	if (TheLAN == nullptr)
+		return;
+	const Int me = RoomLink::getMyNumber();
+	const Int owner = RoomLink::getOwnerNumber();
+	if (me == owner)
+	{
+		// the code for the friends: in the chat of the game options screen, and in the clipboard
+		if (!s_roomsCodeShown && TheLAN->GetMyGame() != nullptr && listboxChatWindowLanGame != nullptr)
+		{
+			s_roomsCodeShown = TRUE;
+			UnicodeString code;
+			code.translate(RoomLink::getCode());
+			const Bool copied = copyToClipboard(code);
+			UnicodeString line;
+			line.format(copied ? L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x0441\x043A\x043E\x043F\x0438\x0440\x043E\x0432\x0430\x043D, \x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)" : L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)",
+				code.str());
+			GadgetListBoxAddEntryText(listboxChatWindowLanGame, line, chatSystemColor, -1, -1);
+		}
+		return;
+	}
+	const RoomLink::PeerState ownerState = RoomLink::getPeerState(owner);
+	if (TheLAN->GetMyGame() == nullptr && !LANbuttonPushed && now >= s_roomsNextJoin
+			&& (ownerState == RoomLink::PEER_DIRECT || ownerState == RoomLink::PEER_RELAY))
+	{
+		// the owner may not have created the game yet: ask again until it answers
+		s_roomsNextJoin = now + 2000;
+		TheLAN->RequestGameJoinDirectConnect(RoomLink::addressOf(owner));
+	}
+}
+
+static void roomsInit(WindowLayout *layout)
+{
+	UnicodeString text;
+	GameWindow *win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticWindowLabel"));
+	GadgetStaticTextSetText(win, UnicodeString(ROOMS_TITLE));
+	win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticLocalIPDescription"));
+	GadgetStaticTextSetText(win, UnicodeString(L"\x0421\x043E\x0441\x0442\x043E\x044F\x043D\x0438\x0435:"));
+	win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticRemoteIPDescription"));
+	GadgetStaticTextSetText(win, UnicodeString(L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B:"));
+	GadgetButtonSetText(buttonHost, UnicodeString(L"\x0421\x043E\x0437\x0434\x0430\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442\x0443"));
+	GadgetButtonSetText(buttonJoin, UnicodeString(L"\x0412\x043E\x0439\x0442\x0438"));
+	GadgetComboBoxReset(comboboxRemoteIP);
+	if (s_roomsReturnCode.isNotEmpty())
+	{
+		text.translate(s_roomsReturnCode);
+		GadgetComboBoxSetText(comboboxRemoteIP, text);
+	}
+
+	// back from the game options screen: after a match the room goes on with a new game, else the player left the room
+	if (RoomLink::isInRoom() && TheNetwork == nullptr)
+	{
+		if (RoomLink::getMatchCount() == s_roomsMatchCount)
+			RoomLink::leave();
+		roomsDeleteLan();
+	}
+	else if (!RoomLink::isInRoom())
+	{
+		roomsDeleteLan();
+	}
+	s_roomsShownError.clear();
+	s_roomsShownChange = 0xFFFFFFFF;
+	if (!RoomLink::start())
+		MatchLog::event("rooms: the helper could not be started");
+	roomsShowState();
+
+	layout->hide(FALSE);
+	layout->bringForward();
+	TheTransitionHandler->setGroup("NetworkDirectConnectFade");
+}
+
+static void roomsBack()
+{
+	roomsPlayerName();
+	roomsDeleteLan();
+	RoomLink::stop();
+	s_roomsMode = FALSE;
+	s_roomsReturnCode.clear();
+	buttonPushed = true;
+	LANbuttonPushed = true;
+	TheShell->pop();
+}
+
+static void roomsCreate()
+{
+	roomsPlayerName();
+	RoomLink::create();
+	roomsShowState();
+}
+
+static void roomsJoin()
+{
+	roomsPlayerName();
+	AsciiString code;
+	code.translate(GadgetComboBoxGetText(comboboxRemoteIP));
+	RoomLink::join(code);
+	roomsShowState();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Initialize the WOL Welcome Menu */
 //-------------------------------------------------------------------------------------------------
 void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
@@ -252,12 +525,15 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	LANbuttonPushed = false;
 	LANisShuttingDown = false;
 
-	if (TheLAN == nullptr)
+	if (!s_roomsMode)
 	{
-		TheLAN = NEW LANAPI();
-		TheLAN->init();
+		if (TheLAN == nullptr)
+		{
+			TheLAN = NEW LANAPI();
+			TheLAN->init();
+		}
+		TheLAN->reset();
 	}
-	TheLAN->reset();
 
 	buttonPushed = false;
 	isShuttingDown = false;
@@ -291,6 +567,12 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	}
 
 	GadgetTextEntrySetText(editPlayerName, name);
+
+	if (s_roomsMode)
+	{
+		roomsInit(layout);
+		return;
+	}
 
 	PopulateRemoteIPComboBox();
 
@@ -396,6 +678,8 @@ void NetworkDirectConnectUpdate( WindowLayout * layout, void *userData)
 	// We'll only be successful if we've requested to
 	if(isShuttingDown && TheShell->isAnimFinished() && TheTransitionHandler->isFinished())
 		shutdownComplete(layout);
+	else if (s_roomsMode && !isShuttingDown)
+		roomsUpdate();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -487,6 +771,16 @@ WindowMsgHandledType NetworkDirectConnectSystem( GameWindow *window, UnsignedInt
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();
 
+				if (s_roomsMode)
+				{
+					if (controlID == buttonBackID)
+						roomsBack();
+					else if (controlID == buttonHostID)
+						roomsCreate();
+					else if (controlID == buttonJoinID)
+						roomsJoin();
+					break;
+				}
 				if ( controlID == buttonBackID )
 				{
 					UnicodeString name;
