@@ -50,8 +50,9 @@ protected:
 	virtual void Apply(unsigned int stage) override;
 
 public:
-		/// Create texture for a height map.
-		TerrainTextureClass(int height);
+		/// Create texture for a height map. With twiceSize both sides are doubled: the texture coordinates are fractions
+		/// of the texture, so everything else goes on with the ordinary size.
+		TerrainTextureClass(int height, Bool twiceSize);
 
 		/// Create texture for a height map.
 		TerrainTextureClass(int height, int width);
@@ -63,6 +64,7 @@ public:
 	void setLOD(Int LOD);
 protected:
 	int updateTerrainTextureDX12(WorldHeightMap *htMap); ///< Direct3D 12 mode body of update().
+	int updateTerrainTextureHD(WorldHeightMap *htMap, SurfaceClass *surface, Int height); ///< update() in twice the resolution.
 	Bool updateFlatTerrainTextureDX12(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell); ///< Direct3D 12 mode body of updateFlat().
 };
 

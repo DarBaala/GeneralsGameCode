@@ -47,6 +47,7 @@ typedef struct {
 #define FLIPPED_MASK	0x2		//AND this with TBlendTileInfo.inverted to get forced flip state (for horizontal/vertical flips).
 #define TILE_PIXEL_EXTENT 64
 #define TILE_BYTES_PER_PIXEL 4
+#define TILE_PIXEL_EXTENT_HD (2*TILE_PIXEL_EXTENT)
 #define DATA_LEN_BYTES TILE_PIXEL_EXTENT*TILE_PIXEL_EXTENT*TILE_BYTES_PER_PIXEL
 #define DATA_LEN_PIXELS TILE_PIXEL_EXTENT*TILE_PIXEL_EXTENT
 #define TILE_PIXEL_EXTENT_MIP1 32
@@ -76,6 +77,9 @@ protected:
 	UnsignedByte m_tileDataMip2[TILE_PIXEL_EXTENT_MIP5*TILE_PIXEL_EXTENT_MIP5*TILE_BYTES_PER_PIXEL];
 	UnsignedByte m_tileDataMip1[TILE_PIXEL_EXTENT_MIP6*TILE_PIXEL_EXTENT_MIP6*TILE_BYTES_PER_PIXEL];
 
+	/// TheSuperHackers @feature The tile in twice the resolution, from the file <name>_HD.tga, or nullptr.
+	UnsignedByte *m_tileDataHD;
+
 public:
 	ICoord2D	m_tileLocationInTexture;
 
@@ -89,9 +93,12 @@ protected:
 
 public:
 	TileData();
+	virtual ~TileData() override;
 
 public:
 	UnsignedByte *getDataPtr() {return(m_tileData);};
+	UnsignedByte *getDataPtrHD() {return(m_tileDataHD);}
+	UnsignedByte *allocateDataHD();
 	static Int dataLen() {return(DATA_LEN_BYTES);};
 
 	void updateMips();

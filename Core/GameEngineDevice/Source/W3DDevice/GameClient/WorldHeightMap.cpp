@@ -52,6 +52,7 @@
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/W3DShadow.h"
 
+#include <vector>
 #include "Common/file.h"
 #include "Utility/stringex.h"
 
@@ -1088,7 +1089,25 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 					break;
 				}
 			}
-			WorldHeightMap::readTiles(pStr, tileData+texClass->firstTile, width);
+			const Bool ok = WorldHeightMap::readTiles(pStr, tileData+texClass->firstTile, width);
+
+			// TheSuperHackers @feature The same picture in twice the resolution, when there is one. It has its own
+			// name, because the original game reads the same .big files and would stretch the larger picture.
+			AsciiString nameHD = terrain != nullptr ? terrain->getTexture() : AsciiString::TheEmptyString;
+			if (ok && nameHD.endsWithNoCase(".tga"))
+			{
+				nameHD.truncateBy(4);
+				snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s_HD.tga", TERRAIN_TGA_DIR_PATH, nameHD.str() );
+				if (TheFileSystem->doesFileExist(texturePath))
+				{
+					if (File *fileHD = TheFileSystem->openFile( texturePath, File::READ|File::BINARY))
+					{
+						GDIFileStream streamHD(fileHD);
+						WorldHeightMap::readTilesHD(&streamHD, tileData+texClass->firstTile, width);
+						fileHD->close();
+					}
+				}
+			}
 		}
 		theFile->close();
 	}
@@ -1497,6 +1516,42 @@ Bool WorldHeightMap::readTiles(InputStream *pStr, TileData **tiles, Int numRows)
 }
 
 
+
+/** Adds the tiles of an uncompressed .tga that shows the same picture in exactly twice the resolution. */
+Bool WorldHeightMap::readTilesHD(InputStream *pStr, TileData **tiles, Int numRows)
+{
+	TTargaHeader hdr;
+	if (pStr->read(&hdr, sizeof(hdr)) != sizeof(hdr)) return(false);
+	const Int size = numRows*TILE_PIXEL_EXTENT_HD;
+	const Int bytesPerPixel = hdr.pixelDepth/8;
+	if (hdr.idLength != 0 || hdr.colorMapType != 0 || hdr.imageType != 2 || (hdr.flags & 0x30) != 0) return(false);
+	if (hdr.imageWidth != size || hdr.imageHeight != size || (hdr.pixelDepth != 24 && hdr.pixelDepth != 32)) return(false);
+
+	std::vector<UnsignedByte> picture((size_t)size*size*bytesPerPixel);
+	if (pStr->read(picture.data(), (Int)picture.size()) != (Int)picture.size()) return(false);
+
+	const UnsignedByte *source = picture.data();
+	for (Int row=0; row<size; row++) {
+		for (Int column=0; column<size; column++, source+=bytesPerPixel) {
+			TileData *tile = tiles[(column/TILE_PIXEL_EXTENT_HD) + numRows*(row/TILE_PIXEL_EXTENT_HD)];
+			UnsignedByte *pixel = tile->allocateDataHD() +
+				TILE_BYTES_PER_PIXEL*((column%TILE_PIXEL_EXTENT_HD) + TILE_PIXEL_EXTENT_HD*(row%TILE_PIXEL_EXTENT_HD));
+			pixel[0] = source[0];
+			pixel[1] = source[1];
+			pixel[2] = source[2];
+			pixel[3] = 255;
+		}
+	}
+	return(true);
+}
+
+Bool WorldHeightMap::hasTilesHD() const
+{
+	for (Int i=0; i<m_numBitmapTiles; i++) {
+		if (m_sourceTiles[i] != nullptr && m_sourceTiles[i]->getDataPtrHD() != nullptr) return(true);
+	}
+	return(false);
+}
 
 /** updateTileTexturePositions - assigns each tile a location in the texture.
 */
@@ -2199,7 +2254,7 @@ TextureClass *WorldHeightMap::getTerrainTexture()
 			pow2Height *=2;
 		}
 		REF_PTR_RELEASE(m_terrainTex);
-		m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height);
+		m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height, hasTilesHD());
 		m_terrainTexHeight = m_terrainTex->update(this);
 		DEBUG_LOG(("Base tex height %d", pow2Height));
 		REF_PTR_RELEASE(m_alphaTerrainTex);

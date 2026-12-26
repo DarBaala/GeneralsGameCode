@@ -38,9 +38,21 @@
 //
 // TileData - create a new texture tile .
 //
-TileData::TileData()
+TileData::TileData() : m_tileDataHD(nullptr)
 {
 
+}
+
+TileData::~TileData()
+{
+	delete[] m_tileDataHD;
+}
+
+UnsignedByte *TileData::allocateDataHD()
+{
+	if (m_tileDataHD == nullptr)
+		m_tileDataHD = MSGNEW("TileData_HD") UnsignedByte[TILE_PIXEL_EXTENT_HD*TILE_PIXEL_EXTENT_HD*TILE_BYTES_PER_PIXEL];
+	return m_tileDataHD;
 }
 
 #define TILE_PIXEL_EXTENT_MIP1 32

@@ -351,6 +351,8 @@ public:  // modify height value
 	};
 public: // Read tile utilities. jba [7/9/2003]
 	static Bool readTiles(InputStream *pStrm, TileData **tiles, Int numRows);
+	static Bool readTilesHD(InputStream *pStrm, TileData **tiles, Int numRows); ///< Adds the same picture in twice the resolution.
+	Bool hasTilesHD() const; ///< True when a ground picture in twice the resolution was found.
 	static Int countTiles(InputStream *pStrm, Bool *halfTile=nullptr);
 
 protected:

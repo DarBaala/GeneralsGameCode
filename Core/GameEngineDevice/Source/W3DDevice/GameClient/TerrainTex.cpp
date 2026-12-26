@@ -94,6 +94,12 @@ int TerrainTextureClass::updateTerrainTextureDX12(WorldHeightMap *htMap)
 		return 0;
 	}
 
+	if (surface_desc.Width == 2*TEXTURE_WIDTH && surface_desc.Format == WW3D_FORMAT_A8R8G8B8) {
+		const int height = updateTerrainTextureHD(htMap, surface_level, surface_desc.Height);
+		REF_PTR_RELEASE(surface_level);
+		return height;
+	}
+
 	int pitch = 0;
 	UnsignedByte *pBits = (UnsignedByte *)surface_level->Lock(&pitch);
 	if (pBits == nullptr) {
@@ -175,6 +181,75 @@ int TerrainTextureClass::updateTerrainTextureDX12(WorldHeightMap *htMap)
 		Peek_DX12_Texture()->Set_Min_LOD(WW3D::Get_Texture_Reduction()); // as SetLOD in Direct3D 8
 	}
 	return(surface_desc.Height);
+}
+
+//=============================================================================
+// updateTerrainTextureHD
+//=============================================================================
+/** TheSuperHackers @feature The ground texture in twice the resolution. Every picture stands at twice its ordinary
+place with a border of 8 pixels that repeats the opposite side. A picture that has no file in twice the resolution is
+enlarged smoothly. Returns the ordinary height, which the texture coordinates are computed with. */
+//=============================================================================
+int TerrainTextureClass::updateTerrainTextureHD(WorldHeightMap *htMap, SurfaceClass *surface, Int height)
+{
+	int pitch = 0;
+	UnsignedByte *pBits = (UnsignedByte *)surface->Lock(&pitch);
+	if (pBits == nullptr) {
+		return 0;
+	}
+	const Int border = TILE_OFFSET; // half of the doubled gap between two pictures
+	for (Int texClass=0; texClass<htMap->m_numTextureClasses; texClass++) {
+		const TXTextureClass &cls = htMap->m_textureClasses[texClass];
+		const ICoord2D origin = cls.positionInTexture;
+		if (origin.x<=0) continue;
+		const Int size = cls.width*TILE_PIXEL_EXTENT;
+		const Int sizeHD = 2*size;
+		if (2*origin.x+sizeHD+border > 2*TEXTURE_WIDTH || 2*origin.y+sizeHD+border > height) continue;
+
+		Bool complete = true;
+		Bool hd = true;
+		for (Int i=0; i<cls.width*cls.width; i++) {
+			TileData *tile = htMap->getSourceTile(cls.firstTile+i);
+			if (tile == nullptr) { complete = false; break; }
+			if (tile->getDataPtrHD() == nullptr) hd = false;
+		}
+		if (!complete) continue;
+
+		// x and y count from the lower left corner of the picture, as the tiles do, and wrap around.
+		auto pixelOf = [&](Int x, Int y, Int extent) -> const UnsignedByte * {
+			const Int all = cls.width*extent;
+			x = (x+all)%all;
+			y = (y+all)%all;
+			TileData *tile = htMap->getSourceTile(cls.firstTile + x/extent + cls.width*(y/extent));
+			const UnsignedByte *data = extent == TILE_PIXEL_EXTENT ? tile->getDataPtr() : tile->getDataPtrHD();
+			return data + TILE_BYTES_PER_PIXEL*((x%extent) + extent*(y%extent));
+		};
+
+		for (Int row=-border; row<sizeHD+border; row++) {
+			const Int y = sizeHD-1-row; // the texture counts from the top
+			UnsignedByte *target = pBits + (2*origin.y+row)*pitch + (2*origin.x-border)*4;
+			for (Int x=-border; x<sizeHD+border; x++, target+=4) {
+				if (hd) {
+					const UnsignedByte *p = pixelOf(x, y, TILE_PIXEL_EXTENT_HD);
+					target[0] = p[0]; target[1] = p[1]; target[2] = p[2];
+				} else {
+					// Bilinear: 3/4 of the pixel that holds this quarter, 1/4 of its neighbour, in both directions.
+					const Int sx = (x+sizeHD)/2, sy = (y+sizeHD)/2;
+					const Int nx = (x & 1) ? sx+1 : sx-1, ny = (y & 1) ? sy+1 : sy-1;
+					const UnsignedByte *a = pixelOf(sx, sy, TILE_PIXEL_EXTENT), *b = pixelOf(nx, sy, TILE_PIXEL_EXTENT);
+					const UnsignedByte *c = pixelOf(sx, ny, TILE_PIXEL_EXTENT), *d = pixelOf(nx, ny, TILE_PIXEL_EXTENT);
+					for (Int k=0; k<3; k++) target[k] = (UnsignedByte)((9*a[k] + 3*b[k] + 3*c[k] + d[k] + 8) >> 4);
+				}
+				target[3] = 255;
+			}
+		}
+	}
+	surface->Unlock();
+	TerrainTex_Build_DX12_Mips(this);
+	if (WW3D::Get_Texture_Reduction() && Peek_DX12_Texture()) {
+		Peek_DX12_Texture()->Set_Min_LOD(WW3D::Get_Texture_Reduction());
+	}
+	return height/2;
 }
 
 //=============================================================================
@@ -319,9 +394,9 @@ int AlphaEdgeTextureClass::updateAlphaEdgeTextureDX12(WorldHeightMap *htMap)
 /** Constructor. Calls parent constructor to create a 16 bit per pixel D3D
 texture of the desired height and mip level. */
 //=============================================================================
-TerrainTextureClass::TerrainTextureClass(int height) :
-	TextureClass(TEXTURE_WIDTH, height,
-		WW3D_FORMAT_A1R5G5B5, MIP_LEVELS_3 )
+TerrainTextureClass::TerrainTextureClass(int height, Bool twiceSize) :
+	TextureClass(twiceSize ? 2*TEXTURE_WIDTH : TEXTURE_WIDTH, twiceSize ? 2*height : height,
+		twiceSize ? WW3D_FORMAT_A8R8G8B8 : WW3D_FORMAT_A1R5G5B5, twiceSize ? MIP_LEVELS_4 : MIP_LEVELS_3 )
 {
 }
 
