@@ -248,6 +248,7 @@ private:
 	RelaySeen m_relaySeen[MAX_SLOTS][MAX_SLOTS][RELAY_SEEN_SIZE];
 	UnsignedInt m_relaysSkipped;
 	Bool isRepeatedRelay(NetCommandRef *cmd);
+	void addToLocalFrameData(NetCommandRef *msg);	///< the local part of sendRemoteCommand, for a repeated copy
 	void printNetStats(Bool atEnd);
 	time_t m_lastNetStatsTime;
 	time_t m_runAheadLowSince;		///< since when the computed run-ahead is lower than the present one

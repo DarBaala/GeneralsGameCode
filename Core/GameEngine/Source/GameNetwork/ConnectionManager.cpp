@@ -542,7 +542,12 @@ void ConnectionManager::doRelay() {
 				}
 				if (!processNetCommand(cmd)) {
 #if !RETAIL_COMPATIBLE_NETWORKING
-					if (!isRepeatedRelay(cmd))
+					// TheSuperHackers @bugfix A repeated copy is not relayed again, but it still goes into the frame data here: after a
+					// frame was cleared (frame resend, end of a disconnect screen) its commands come again with the same id and relay,
+					// and skipping them left the frame without its commands until the next disconnect screen 20 s later.
+					if (isRepeatedRelay(cmd))
+						addToLocalFrameData(cmd);
+					else
 #endif
 					sendRemoteCommand(cmd);
 				}
@@ -1364,6 +1369,17 @@ Bool ConnectionManager::isRepeatedRelay(NetCommandRef *cmd) {
 	seen.relay = cmd->getRelay();
 	seen.valid = 1;
 	return FALSE;
+}
+
+void ConnectionManager::addToLocalFrameData(NetCommandRef *msg) {
+	if (msg->getCommand() == nullptr) {
+		return;
+	}
+	const UnsignedInt playerID = msg->getCommand()->getPlayerID();
+	FrameDataManager *frameDataMgr = playerID < MAX_SLOTS ? m_frameData[playerID] : nullptr;
+	if ((msg->getRelay() & (1 << m_localSlot)) && (frameDataMgr != nullptr) && IsCommandSynchronized(msg->getCommand()->getNetCommandType())) {
+		frameDataMgr->addNetCommandMsg(msg->getCommand());	// a command already there is not added twice
+	}
 }
 
 void ConnectionManager::sendRemoteCommand(NetCommandRef *msg) {
