@@ -928,6 +928,9 @@ WindowMsgHandledType LanLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 				else if (controlID == buttonDirectConnectID)
 				{
 					TheLAN->RequestLobbyLeave( false );
+					// the same screen serves NMTEG rooms: from the LAN lobby it is always the plain Direct Connect
+					extern void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode);
+					NetworkDirectConnectSetRoomsMode(FALSE, AsciiString::TheEmptyString);
 					TheShell->push("Menus/NetworkDirectConnect.wnd");
 				}
 

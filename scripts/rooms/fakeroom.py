@@ -2,7 +2,8 @@
 
   fakeroom.py hub <port> [--loss PCT] [--delay MS] [--code CODE] [--relay] [--mesh-delay S]
       Sends "mesh ok" / "mesh wait A-B ..." to every member each second; --mesh-delay: a pair is linked only S seconds
-      after the later of its two players joined (to test the start check of the game).
+      after the later of its two players joined (to test the start check of the game). Standard input: "mesh <line>" sends
+      exactly that mesh line ("mesh auto" ends it), "ghost" adds a member without a game to the first room.
       --relay: as the measured EOS relay: 115 ms one way, and what a sender sends to one receiver beyond 256 KB per 0.3 s is lost.
       The rooms: numbers, owner, lock, version, and the relay of all data (UDP and TCP on 127.0.0.1:<port>).
       Lines on its standard input steer a test: "cut <id> <seconds>" (that player's data is lost, the others see
@@ -93,6 +94,7 @@ class Hub:
         self.buckets = {}        # (from, to) -> [window start, bytes] for --relay
         self.relay_lost = 0
         self.mesh_delay = 0.0
+        self.mesh_override = None
 
     def link_word(self):
         return 'connected relay' if self.relay else 'connected direct'
@@ -320,6 +322,8 @@ class Hub:
                     wait = ['%d-%d' % (a, b) for i, a in enumerate(present) for b in present[i + 1:]
                             if now - max(room.members[a].joined_at, room.members[b].joined_at) < self.mesh_delay]
                     line = 'mesh wait ' + ' '.join(wait) if wait else 'mesh ok'
+                    if self.mesh_override:
+                        line = self.mesh_override
                     for m in room.members.values():
                         m.send(line)
             if int(now) % 30 == 0:
@@ -332,6 +336,23 @@ class Hub:
                 continue
             if words[0] == 'quit':
                 os._exit(0)
+            if words[0] == 'mesh':
+                # mesh <line>: send exactly this mesh line from now on; mesh auto: back to the computed one
+                with self.lock:
+                    self.mesh_override = None if words[1:] == ['auto'] else ' '.join(words)
+                    log('mesh line set to', self.mesh_override or 'auto')
+            if words[0] == 'ghost':
+                # ghost: a member without a game joins the first room (it takes the next free number, has no links)
+                with self.lock:
+                    room = next(iter(self.rooms.values()), None)
+                    if room is not None:
+                        ghost = Member('ghost', None)
+                        number = next(n for n in range(1, MAX_NUMBER + 1) if n not in room.members)
+                        ghost.room, ghost.number, ghost.joined_at, ghost.present = room, number, time.time(), True
+                        room.members[number] = ghost
+                        room.known['ghost'] = number
+                        self.tell_others(room, ghost, 'peer %d joined' % number)
+                        log('ghost joined room', room.code, 'as', number)
             if words[0] == 'cut' and len(words) >= 3:
                 with self.lock:
                     member = self.members.get(words[1])

@@ -24,6 +24,7 @@
 #include "GameNetwork/udp.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
+#include "Common/FrameShots.h"
 #include "GameNetwork/NetworkInterface.h"
 
 namespace RoomLink
@@ -99,6 +100,17 @@ namespace
 	HANDLE s_writerEvent = nullptr;
 	Pipe s_in;
 	Pipe s_out;
+	/// Grows with every helper started. A pipe thread of an earlier helper that ends late (stuck in a read or write) no longer
+	/// touches the queues of the next one.
+	volatile LONG s_generation = 0;
+
+	/// What a pipe thread owns: its pipe handle (and for the writer its event), closed by the thread itself when it ends.
+	struct PipeThread
+	{
+		LONG generation;
+		HANDLE pipe;
+		HANDLE event;
+	};
 	char s_lineBuffer[MAX_LINE + 1];
 	Int s_lineLength = 0;
 
@@ -145,35 +157,46 @@ namespace
 
 	// ------------------------------------------------------------------------------------------------ pipe threads
 
-	DWORD WINAPI readerMain(LPVOID)
+	DWORD WINAPI readerMain(LPVOID param)
 	{
+		PipeThread *me = (PipeThread *)param;
 		char buffer[4096];
 		for (;;)
 		{
 			DWORD got = 0;
-			if (!ReadFile(s_fromHelper, buffer, sizeof(buffer), &got, nullptr) || got == 0)
+			if (!ReadFile(me->pipe, buffer, sizeof(buffer), &got, nullptr) || got == 0)
 				break;
 			Hold hold(s_in.lock);
+			if (me->generation != s_generation)
+				break;
 			const Int room = BUFFER_SIZE - s_in.length;
 			const Int take = min((Int)got, room);	// a helper that floods us loses lines, never the game its memory
 			memcpy(s_in.data + s_in.length, buffer, take);
 			s_in.length += take;
 		}
-		Hold hold(s_in.lock);
-		s_in.closed = TRUE;
+		{
+			Hold hold(s_in.lock);
+			if (me->generation == s_generation)
+				s_in.closed = TRUE;
+		}
+		CloseHandle(me->pipe);
+		delete me;
 		return 0;
 	}
 
-	DWORD WINAPI writerMain(LPVOID)
+	DWORD WINAPI writerMain(LPVOID param)
 	{
+		PipeThread *me = (PipeThread *)param;
 		char buffer[BUFFER_SIZE];
 		for (;;)
 		{
-			WaitForSingleObject(s_writerEvent, 500);
+			WaitForSingleObject(me->event, 500);
 			Int length = 0;
 			Bool closing = FALSE;
 			{
 				Hold hold(s_out.lock);
+				if (me->generation != s_generation)
+					break;
 				length = s_out.length;
 				memcpy(buffer, s_out.data, length);
 				s_out.length = 0;
@@ -183,7 +206,7 @@ namespace
 			while (done < length)
 			{
 				DWORD wrote = 0;
-				if (!WriteFile(s_toHelper, buffer + done, length - done, &wrote, nullptr) || wrote == 0)
+				if (!WriteFile(me->pipe, buffer + done, length - done, &wrote, nullptr) || wrote == 0)
 				{
 					closing = TRUE;
 					break;
@@ -194,8 +217,9 @@ namespace
 				break;
 		}
 		// its standard input closes: the helper ends
-		CloseHandle(s_toHelper);
-		s_toHelper = nullptr;
+		CloseHandle(me->pipe);
+		CloseHandle(me->event);
+		delete me;
 		return 0;
 	}
 
@@ -289,25 +313,28 @@ namespace
 			WaitForSingleObject(s_process, 1000);
 		}
 		closeHandle(s_job);	// kills what is left of it, including children of the helper
-		if (s_writerThread != nullptr)
+		// The pipe threads own their pipe handles and close them when they end. A thread still stuck after its pipe broke is
+		// asked to stop its blocking call and then left alone (never TerminateThread: it might hold a queue lock); the next
+		// generation keeps it away from the queues of the next helper.
+		HANDLE threads[] = { s_writerThread, s_readerThread };
+		for (HANDLE thread : threads)
 		{
-			if (WaitForSingleObject(s_writerThread, 1000) != WAIT_OBJECT_0)
-				TerminateThread(s_writerThread, 0);
-			closeHandle(s_writerThread);
-		}
-		closeHandle(s_toHelper);
-		if (s_readerThread != nullptr)
-		{
-			if (WaitForSingleObject(s_readerThread, 1000) != WAIT_OBJECT_0)
+			if (thread == nullptr)
+				continue;
+			if (WaitForSingleObject(thread, 1000) != WAIT_OBJECT_0)
 			{
-				CancelSynchronousIo(s_readerThread);
-				WaitForSingleObject(s_readerThread, 500);
+				CancelSynchronousIo(thread);
+				WaitForSingleObject(thread, 500);
 			}
-			closeHandle(s_readerThread);
+			CloseHandle(thread);
 		}
-		closeHandle(s_fromHelper);
+		InterlockedIncrement(&s_generation);
+		s_writerThread = nullptr;
+		s_readerThread = nullptr;
+		s_toHelper = nullptr;
+		s_fromHelper = nullptr;
+		s_writerEvent = nullptr;
 		closeHandle(s_process);
-		closeHandle(s_writerEvent);
 		s_helperPort = 0;
 	}
 
@@ -444,21 +471,30 @@ namespace
 			Int pairs[MAX_PAIRS][2];
 			Int pairCount = 0;
 			const Bool ok = strcmp(words[1], "ok") == 0;
-			for (Int i = 2; !ok && i < count && pairCount < MAX_PAIRS; ++i)
+			// words[3] holds the whole rest of the line: every pair is read, not only the first two
+			for (Int i = 2; !ok && i < count; ++i)
 			{
-				Int a = 0, b = 0;
-				if (sscanf(words[i], "%d-%d", &a, &b) == 2 && a >= 1 && a <= MAX_NUMBER && b >= 1 && b <= MAX_NUMBER && a != b)
+				const char *q = words[i];
+				while (*q != 0 && pairCount < MAX_PAIRS)
 				{
-					pairs[pairCount][0] = a;
-					pairs[pairCount][1] = b;
-					++pairCount;
+					while (*q == ' ')
+						++q;
+					Int a = 0, b = 0;
+					if (*q != 0 && sscanf(q, "%d-%d", &a, &b) == 2 && a >= 1 && a <= MAX_NUMBER && b >= 1 && b <= MAX_NUMBER && a != b)
+					{
+						pairs[pairCount][0] = a;
+						pairs[pairCount][1] = b;
+						++pairCount;
+					}
+					while (*q != 0 && *q != ' ')
+						++q;
 				}
 			}
 			const Bool same = s_meshKnown && ok == s_meshOk && pairCount == s_meshPairCount
 				&& memcmp(pairs, s_meshPairs, sizeof(pairs[0]) * pairCount) == 0;
 			if (!same)
 			{
-				MatchLog::event("rooms: mesh %s%s%s", ok ? "ok" : "wait", count >= 3 ? " " : "", count >= 3 ? words[2] : "");
+				MatchLog::event("rooms: mesh %s, %d pairs without a link", ok ? "ok" : "wait", pairCount);
 				s_meshKnown = TRUE;
 				s_meshOk = ok;
 				s_meshPairCount = pairCount;
@@ -539,6 +575,9 @@ namespace
 				return FALSE;
 			swprintf_s(config, ARRAY_SIZE(config), L" --config \"%s\"", path);
 		}
+		// test copies only: the helper may then take more switches from NMTEGROOMS_ARGS (never for a normal player)
+		if (FrameShots::getLanTestSlot() >= 0)
+			wcscat_s(config, ARRAY_SIZE(config), L" --allow-env-args");
 		if (s_helperCommand.isNotEmpty())
 		{
 			wchar_t given[1024];
@@ -623,14 +662,31 @@ namespace
 		CloseHandle(pi.hThread);
 		s_process = pi.hProcess;
 
-		s_in.length = 0;
-		s_in.closed = FALSE;
-		s_out.length = 0;
-		s_out.closed = FALSE;
+		{
+			Hold holdIn(s_in.lock);
+			Hold holdOut(s_out.lock);
+			s_in.length = 0;
+			s_in.closed = FALSE;
+			s_out.length = 0;
+			s_out.closed = FALSE;
+		}
 		s_lineLength = 0;
 		s_writerEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-		s_readerThread = CreateThread(nullptr, 0, readerMain, nullptr, 0, nullptr);
-		s_writerThread = (s_writerEvent != nullptr) ? CreateThread(nullptr, 0, writerMain, nullptr, 0, nullptr) : nullptr;
+		PipeThread *reader = new PipeThread{ s_generation, s_fromHelper, nullptr };
+		PipeThread *writer = new PipeThread{ s_generation, s_toHelper, s_writerEvent };
+		s_readerThread = CreateThread(nullptr, 0, readerMain, reader, 0, nullptr);
+		if (s_readerThread == nullptr)
+		{
+			CloseHandle(s_fromHelper);
+			delete reader;
+		}
+		s_writerThread = (s_writerEvent != nullptr) ? CreateThread(nullptr, 0, writerMain, writer, 0, nullptr) : nullptr;
+		if (s_writerThread == nullptr)
+		{
+			CloseHandle(s_toHelper);
+			closeHandle(s_writerEvent);
+			delete writer;
+		}
 		if (s_readerThread == nullptr || s_writerThread == nullptr)
 		{
 			shutdownHelper(FALSE);
