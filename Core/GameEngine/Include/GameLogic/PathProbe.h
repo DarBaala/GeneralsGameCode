@@ -38,7 +38,7 @@ namespace PathProbe
 	void frameBegin();
 	void section(Section s);	///< adds the time since the last section (or frameBegin) to s
 	void frameEnd();
-	void noteRequest(const Object *obj, Request r);
+	void noteRequest(const Object *obj, Request r, const Object *victim = nullptr);
 	void markQueue();
 	bool memoFailed(const Object *obj, const Coord3D *from, const Coord3D *to);
 	void memoStore(const Object *obj, const Coord3D *from, const Coord3D *to, bool found, unsigned cells);

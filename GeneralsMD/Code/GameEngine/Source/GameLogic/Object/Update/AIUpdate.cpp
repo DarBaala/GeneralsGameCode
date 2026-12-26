@@ -479,7 +479,7 @@ will be processed when we get to the front of the pathfind queue. jba */
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 {
-	PathProbe::noteRequest(getObject(), PathProbe::R_PATH);
+	if (PathProbe::s_on) PathProbe::noteRequest(getObject(), PathProbe::R_PATH, getStateMachine()->getGoalObject());
 
 	if (m_locomotorSet.getValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
@@ -529,7 +529,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* victimPos )
 {
-	PathProbe::noteRequest(getObject(), PathProbe::R_ATTACK);
+	if (PathProbe::s_on) PathProbe::noteRequest(getObject(), PathProbe::R_ATTACK, TheGameLogic->findObjectByID(victimID));
 	if (m_locomotorSet.getValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
 	}

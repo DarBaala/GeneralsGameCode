@@ -7718,10 +7718,10 @@ namespace PathProbe
 		float ms;
 		short tfx, tfy, ttx, tty;	// cells
 		unsigned char kind, outcome, player, human, why, req, inQueue, goalType, hier, outside;
-		int tmpl;
+		int tmpl, victim;
 		unsigned stack[6], reqStack[6];
 	};
-	struct Req { unsigned frame; unsigned char kind; unsigned stack[6]; };
+	struct Req { unsigned frame; unsigned char kind; int victim; unsigned stack[6]; };
 	struct FrameRec { unsigned frame; float total, path, sec[S_COUNT]; unsigned n, exp; };
 
 	static std::vector<Rec> s_recs;
@@ -7760,7 +7760,7 @@ namespace PathProbe
 		s_out = fopen((dir + "pathprobe.csv").c_str(), "w");
 		s_outF = fopen((dir + "pathframes.csv").c_str(), "w");
 		if (s_out)
-			fprintf(s_out, "frame,kind,obj,tmpl,player,human,state,inqueue,fx,fy,tx,ty,cells,hcells,ms,outcome,why,goaltype,req,reqframe,stack,reqstack,hier,outside\n");
+			fprintf(s_out, "frame,kind,obj,tmpl,player,human,state,inqueue,fx,fy,tx,ty,cells,hcells,ms,outcome,why,goaltype,req,reqframe,stack,reqstack,hier,outside,victim\n");
 		if (s_outF)
 			fprintf(s_outF, "frame,total,path,n,cells,script,terrain,crc,commands,objects,pathqueue,players,build,partition,destroy,rest\n");
 	}
@@ -7777,11 +7777,11 @@ namespace PathProbe
 			for (size_t i = 0; i < s_recs.size(); ++i)
 			{
 				const Rec &r = s_recs[i];
-				fprintf(s_out, "%u,%s,%u,%s,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%.4f,%u,%u,%u,%u,%u,%x|%x|%x|%x|%x|%x,%x|%x|%x|%x|%x|%x,%u,%u\n",
+				fprintf(s_out, "%u,%s,%u,%s,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%.4f,%u,%u,%u,%u,%u,%x|%x|%x|%x|%x|%x,%x|%x|%x|%x|%x|%x,%u,%u,%s\n",
 					r.frame, kindName(r.kind), r.obj, r.tmpl >= 0 ? s_tmplNames[r.tmpl].c_str() : "-", r.player, r.human, r.stateId, r.inQueue,
 					r.tfx, r.tfy, r.ttx, r.tty, r.exp, r.hcells, r.ms, r.outcome, r.why, r.goalType, r.req, r.reqFrame,
 					r.stack[0], r.stack[1], r.stack[2], r.stack[3], r.stack[4], r.stack[5],
-					r.reqStack[0], r.reqStack[1], r.reqStack[2], r.reqStack[3], r.reqStack[4], r.reqStack[5], r.hier, r.outside);
+					r.reqStack[0], r.reqStack[1], r.reqStack[2], r.reqStack[3], r.reqStack[4], r.reqStack[5], r.hier, r.outside, r.victim >= 0 ? s_tmplNames[r.victim].c_str() : "-");
 			}
 			fflush(s_out);
 		}
@@ -7827,10 +7827,22 @@ namespace PathProbe
 		if (s_recs.size() > 200000 || s_frames.size() > 20000)
 			flush();
 	}
-	void noteRequest(const Object *obj, Request r)
+	static int tmplId(const Object *o)
+	{
+		const void *t = o->getTemplate();
+		std::map<const void *, int>::iterator it = s_tmplIds.find(t);
+		if (it == s_tmplIds.end())
+		{
+			it = s_tmplIds.insert(std::make_pair(t, (int)s_tmplNames.size())).first;
+			s_tmplNames.push_back(o->getTemplate()->getName().str());
+		}
+		return it->second;
+	}
+	void noteRequest(const Object *obj, Request r, const Object *victim)
 	{
 		if (!s_on || !obj) return;
 		Req &q = s_reqs[obj->getID()];
+		q.victim = victim ? tmplId(victim) : -1;
 		q.frame = TheGameLogic->getFrame();
 		q.kind = (unsigned char)r;
 		capture(q.stack, 1);
@@ -7927,6 +7939,7 @@ namespace PathProbe
 		r.ttx = (short)(m_to[0] / PATHFIND_CELL_SIZE_F); r.tty = (short)(m_to[1] / PATHFIND_CELL_SIZE_F);
 		memcpy(r.stack, m_stack, sizeof(r.stack));
 		r.tmpl = -1;
+		r.victim = -1;
 		r.player = 255;
 		r.req = 255;
 		if (m_obj)
@@ -7953,6 +7966,7 @@ namespace PathProbe
 			{
 				r.req = q->second.kind;
 				r.reqFrame = q->second.frame;
+				r.victim = q->second.victim;
 				memcpy(r.reqStack, q->second.stack, sizeof(r.reqStack));
 			}
 		}
