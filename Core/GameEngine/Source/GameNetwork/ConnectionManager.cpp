@@ -726,6 +726,7 @@ void ConnectionManager::processFrameResendRequest(NetFrameResendRequestCommandMs
 		return;
 	}
 
+	MatchLog::event("slot %u asks for the commands from frame %u again (this computer is at %u)", playerID, msg->getFrameToResend(), getMatchFrame());
 	sendFrameDataToPlayer(playerID, msg->getFrameToResend());
 }
 
@@ -3004,6 +3005,7 @@ void ConnectionManager::requestFrameDataResend(Int playerID, UnsignedInt frame) 
 	}
 
 	if (playerID < MAX_SLOTS) {
+		MatchLog::event("frame %u: the commands are asked again from slot %d", frame, playerID);
 		sendLocalCommandDirect(msg, 1 << playerID);
 	}
 
