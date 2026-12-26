@@ -90,6 +90,15 @@ namespace RoomLink
 	Int getMyNumber();				///< 0 outside of a room
 	Int getOwnerNumber();
 	PeerState getPeerState(Int number);
+	/// Bit n set: player n is in a pair that is not linked both ways yet, counting only pairs of players whose bits are set
+	/// in members (ALL_MEMBERS: everybody in the room). From the helper's lines "mesh ok" / "mesh wait A-B C-D ..."; a helper
+	/// without mesh lines: the players not connected to this one.
+	enum { ALL_MEMBERS = 0xFFFFFFFF };
+	UnsignedInt getMeshMissing(UnsignedInt members = ALL_MEMBERS);
+	/// True in a room when getMeshMissing(members) is 0.
+	Bool isMeshReady(UnsignedInt members = ALL_MEMBERS);
+	/// How long the mesh of the whole room has not been ready, in ms (0 while it is ready or outside a room).
+	UnsignedInt getMeshWaitTime();
 	/// Grows with every change of the state, the room or a peer, so that a screen knows when to redraw.
 	UnsignedInt getChangeCount();
 	/// Grows with every match that started while in a room.

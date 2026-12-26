@@ -1,6 +1,8 @@
 """Fake room service for tests of the NMTEG rooms without Epic: same protocol as NMTEGRooms.exe (see RoomLink.h).
 
-  fakeroom.py hub <port> [--loss PCT] [--delay MS] [--code CODE] [--relay]
+  fakeroom.py hub <port> [--loss PCT] [--delay MS] [--code CODE] [--relay] [--mesh-delay S]
+      Sends "mesh ok" / "mesh wait A-B ..." to every member each second; --mesh-delay: a pair is linked only S seconds
+      after the later of its two players joined (to test the start check of the game).
       --relay: as the measured EOS relay: 115 ms one way, and what a sender sends to one receiver beyond 256 KB per 0.3 s is lost.
       The rooms: numbers, owner, lock, version, and the relay of all data (UDP and TCP on 127.0.0.1:<port>).
       Lines on its standard input steer a test: "cut <id> <seconds>" (that player's data is lost, the others see
@@ -10,8 +12,11 @@
       Ends when its standard input closes.
   fakeroom.py run <tag> <copies> <seconds> <map> [lostrun arguments]
       Starts a hub and C:/zh64/tools/lostrun.py with -roomTest and a helper for every copy (identity = copy number).
+      real:<NMTEGRooms.exe>|<config path>[|p2p] uses the real helper instead (test transport, or real P2P with one
+      identity file per copy, deleted after the run); hN:arg|arg adds helper arguments for copy N (h3:--relay).
+      Reports helpers that outlive their game by more than 3 s.
 
-Everything binds to 127.0.0.1 only.
+The hub and the fake helper bind to 127.0.0.1 only.
 """
 import os
 import socket
@@ -20,6 +25,7 @@ import sys
 import threading
 import time
 import random
+import re
 
 MAX_NUMBER = 8
 ABSENT_LIMIT = 5 * 60  # an absent player keeps its place this long
@@ -43,6 +49,7 @@ class Member:
         self.present = True
         self.absent_since = 0.0
         self.cut_until = 0.0
+        self.joined_at = 0.0
 
     def send(self, line):
         if self.conn is None:
@@ -85,6 +92,7 @@ class Hub:
         self.relay = False
         self.buckets = {}        # (from, to) -> [window start, bytes] for --relay
         self.relay_lost = 0
+        self.mesh_delay = 0.0
 
     def link_word(self):
         return 'connected relay' if self.relay else 'connected direct'
@@ -169,6 +177,7 @@ class Hub:
                     number = free[0]
                 member.room = room
                 member.number = number
+                member.joined_at = time.time()
                 room.members[number] = member
                 room.known[member.ident] = number
                 log('player', member.ident, 'joined room', room.code, 'as', number)
@@ -305,6 +314,14 @@ class Hub:
                     if is_cut != was_cut:
                         cut_state[member.ident] = is_cut
                         self.tell_others(room, member, 'peer %d %s' % (member.number, 'interrupted' if is_cut else 'connected relay'))
+            with self.lock:
+                for room in self.rooms.values():
+                    present = sorted(n for n, m in room.members.items() if m.present)
+                    wait = ['%d-%d' % (a, b) for i, a in enumerate(present) for b in present[i + 1:]
+                            if now - max(room.members[a].joined_at, room.members[b].joined_at) < self.mesh_delay]
+                    line = 'mesh wait ' + ' '.join(wait) if wait else 'mesh ok'
+                    for m in room.members.values():
+                        m.send(line)
             if int(now) % 30 == 0:
                 log('%d rooms, %d sent, %d lost, %d lost by the relay limit' % (len(self.rooms), self.sent, self.lost, self.relay_lost))
 
@@ -398,6 +415,53 @@ def helper(hub_port, ident):
 
 # ------------------------------------------------------------------------------------------------------------------ run
 
+def helper_processes():
+    """(pid, parent pid) of every NMTEGRooms.exe, from a Toolhelp snapshot."""
+    import ctypes, ctypes.wintypes as w
+
+    class PE(ctypes.Structure):
+        _fields_ = [('dwSize', w.DWORD), ('cntUsage', w.DWORD), ('th32ProcessID', w.DWORD), ('th32DefaultHeapID', ctypes.c_size_t),
+                    ('th32ModuleID', w.DWORD), ('cntThreads', w.DWORD), ('th32ParentProcessID', w.DWORD), ('pcPriClassBase', w.LONG),
+                    ('dwFlags', w.DWORD), ('szExeFile', ctypes.c_wchar * 260)]
+    k = ctypes.windll.kernel32
+    k.CreateToolhelp32Snapshot.restype = w.HANDLE
+    snap = k.CreateToolhelp32Snapshot(2, 0)
+    e = PE(); e.dwSize = ctypes.sizeof(PE)
+    alive, helpers = set(), []
+    ok = k.Process32FirstW(snap, ctypes.byref(e))
+    while ok:
+        alive.add(e.th32ProcessID)
+        if e.szExeFile.lower() == 'nmtegrooms.exe':
+            helpers.append((e.th32ProcessID, e.th32ParentProcessID))
+        ok = k.Process32NextW(snap, ctypes.byref(e))
+    k.CloseHandle(snap)
+    return [(pid, parent, parent in alive) for pid, parent in helpers]
+
+
+def watch_orphans(stop, out):
+    """Every 0.5 s: a helper whose game is gone for more than 3 s is reported (it should end within 1 s)."""
+    since = {}
+    reported = set()
+    most = 0
+    while not stop.is_set():
+        now = time.time()
+        found = helper_processes()
+        most = max(most, len(found))
+        for pid, parent, parent_alive in found:
+            if parent_alive:
+                since.pop(pid, None)
+                continue
+            since.setdefault(pid, now)
+            if now - since[pid] > 3 and pid not in reported:
+                reported.add(pid)
+                out.append('ORPHAN: helper %d still runs %.0f s after its game %d ended' % (pid, now - since[pid], parent))
+        for pid in list(since):
+            if pid not in [f[0] for f in found]:
+                out.append('helper %d ended %.1f s after its game' % (pid, now - since.pop(pid)))
+        stop.wait(0.5)
+    out.append('helpers at most %d at once; %d left at the end' % (most, len(helper_processes())))
+
+
 def run(args):
     tag, copies, seconds, map_name = args[0], int(args[1]), args[2], args[3]
     rest = args[4:]
@@ -408,15 +472,20 @@ def run(args):
         port = s.getsockname()[1]
     hub_args = []
     lost_args = []
-    real = None          # real:<NMTEGRooms.exe>|<config path>: the real helper with its test transport instead of the hub
+    real = None          # real:<NMTEGRooms.exe>|<config path>[|p2p]: the real helper (test transport, or real P2P with p2p)
+    helper_extra = {}    # hN:arg|arg: more helper arguments for copy N (for example h3:--relay)
     for a in rest:
-        if a.startswith('hub:'):
+        m = re.match(r'^h(\d+):(.*)$', a)
+        if m:
+            helper_extra[int(m.group(1))] = ' '.join(m.group(2).split('|'))
+        elif a.startswith('hub:'):
             hub_args += a[4:].split('|')
         elif a.startswith('real:'):
             real = a[5:].split('|')
         else:
             lost_args.append(a)
     hub = None
+    id_files = []
     per_copy = []
     room_test = ['-roomTest']
     if real is None:
@@ -427,8 +496,19 @@ def run(args):
             per_copy.append('c%d:-roomHelper|%s' % (i, command))
     else:
         log_dir = r'C:\zh64\runs\lost'
+        p2p = len(real) > 2 and real[2] == 'p2p'
         for i in range(copies):
-            command = '"%s" --test-transport --identity new --log "%s\\%s-helper%d.log"' % (real[0], log_dir, tag, i)
+            if p2p:
+                # one identity file per copy: all copies may start together, a restarted copy gets its number back
+                id_file = '%s\\%s-id%d.txt' % (log_dir, tag, i)
+                id_files.append(id_file)
+                if os.path.exists(id_file):
+                    os.remove(id_file)
+                command = '"%s" --identity-file "%s" --log "%s\\%s-helper%d.log"' % (real[0], id_file, log_dir, tag, i)
+            else:
+                command = '"%s" --test-transport --identity new --log "%s\\%s-helper%d.log"' % (real[0], log_dir, tag, i)
+            if i in helper_extra:
+                command += ' ' + helper_extra[i]
             per_copy.append('c%d:-roomHelper|%s' % (i, command))
         lost_args += ['-roomConfig', real[1]]
         code_file = log_dir + '\\%s-code.txt' % tag
@@ -436,11 +516,23 @@ def run(args):
             os.remove(code_file)
         room_test = ['-roomTest', code_file]
     lostrun = r'C:\zh64\tools\lostrun.py'
+    stop = threading.Event()
+    orphan_lines = []
+    watcher = threading.Thread(target=watch_orphans, args=(stop, orphan_lines), daemon=True)
+    watcher.start()
     try:
         return subprocess.call([py, '-I', lostrun, tag, str(copies), seconds, map_name] + room_test + lost_args + per_copy)
     finally:
         if hub is not None:
             hub.kill()
+        stop.set(); watcher.join(5)
+        print('=== helper processes:', flush=True)
+        for line in orphan_lines:
+            print('   ', line, flush=True)
+        for f in id_files:
+            # they hold sign-in material: never kept after a run
+            if os.path.exists(f):
+                os.remove(f)
 
 
 def main():
@@ -465,6 +557,8 @@ def main():
                 code = a[i + 1]
         hub = Hub(port, loss, delay, code)
         hub.relay = relay
+        if '--mesh-delay' in a:
+            hub.mesh_delay = float(a[a.index('--mesh-delay') + 1])
         hub.run()
     elif mode == 'helper':
         a = sys.argv[2:]

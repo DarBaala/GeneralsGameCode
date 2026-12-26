@@ -59,6 +59,9 @@
 #include "Common/MultiplayerSettings.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/GUIUtil.h"
+#include "GameNetwork/RoomLink.h"
+#include "Common/MatchLog.h"
+#include "GameClient/MessageBox.h"
 
 
 extern char *LANnextScreen;
@@ -232,6 +235,45 @@ void StartPressed()
 	Int playerCount = 0;
 	if (!myGame)
 	{
+		return;
+	}
+	// TheSuperHackers @feature DarBaala 26/12/2026 In a room of NMTEG rooms the match may only start when every pair of
+	// players is linked both ways (the helper's mesh line); else a player would start alone or wait for ever.
+	// Only the pairs of players in the game count: a player the host removed from the game may still be in the room.
+	UnsignedInt roomMembers = RoomLink::isInRoom() ? 1u << RoomLink::getMyNumber() : 0;
+	for (Int i = 0; RoomLink::isInRoom() && i < MAX_SLOTS; ++i)
+	{
+		if (myGame->getSlot(i)->isHuman() && RoomLink::isRoomAddress(myGame->getIP(i)))
+			roomMembers |= 1u << RoomLink::numberOf(myGame->getIP(i));
+	}
+	if (RoomLink::isInRoom() && !RoomLink::isMeshReady(roomMembers))
+	{
+		const UnsignedInt missing = RoomLink::getMeshMissing(roomMembers);
+		UnicodeString names;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const UnsignedInt ip = myGame->getIP(i);
+			// the others only: the host is part of every pair it waits for
+			if (!myGame->getSlot(i)->isHuman() || !RoomLink::isRoomAddress(ip) || (missing & (1u << RoomLink::numberOf(ip))) == 0
+				|| RoomLink::numberOf(ip) == RoomLink::getMyNumber())
+				continue;
+			if (!names.isEmpty())
+				names.concat(L", ");
+			names.concat(myGame->getPlayerName(i));
+		}
+		MatchLog::event("rooms: the start waits, pairs without a link among players 0x%X", missing);
+		UnicodeString text;
+		if (RoomLink::getMeshWaitTime() > 60000)
+		{
+			// never an endless wait: after a minute the host is told who cannot connect and what to do
+			text.format(L"\x0418\x0433\x0440\x043E\x043A\x0438 %ls \x043D\x0435 \x043C\x043E\x0433\x0443\x0442 \x0441\x043E\x0435\x0434\x0438\x043D\x0438\x0442\x044C\x0441\x044F \x0441 \x043E\x0441\x0442\x0430\x043B\x044C\x043D\x044B\x043C\x0438 \x0443\x0436\x0435 \x0431\x043E\x043B\x044C\x0448\x0435 \x043C\x0438\x043D\x0443\x0442\x044B. \x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0438\x0445 \x0432\x044B\x0439\x0442\x0438 \x0438\x0437 \x043A\x043E\x043C\x043D\x0430\x0442\x044B \x0438 \x0432\x043E\x0439\x0442\x0438 \x0441\x043D\x043E\x0432\x0430 \x0438\x043B\x0438 \x0443\x0431\x0435\x0440\x0438\x0442\x0435 \x0438\x0445 \x0438\x0437 \x0438\x0433\x0440\x044B.", names.str());
+			MessageBoxOk(UnicodeString(L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG"), text, nullptr);
+		}
+		else
+		{
+			text.format(L"\x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435: \x0438\x0433\x0440\x043E\x043A\x0438 \x0435\x0449\x0451 \x0441\x043E\x0435\x0434\x0438\x043D\x044F\x044E\x0442\x0441\x044F (%ls).", names.str());
+			TheLAN->OnChat(L"SYSTEM", TheLAN->GetLocalIP(), text, LANAPI::LANCHAT_SYSTEM);
+		}
 		return;
 	}
 	myGame->getLANSlot(0)->setAccept(); // cause we are, of course!
@@ -752,6 +794,31 @@ void InitLanGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
+	// TheSuperHackers @tweak DarBaala 26/12/2026 The label of the starting money has no name in the layout and is too narrow
+	// for longer translations (the Russian text wrapped and its second line was cut). It gets the free room to its left.
+	if (comboBoxStartingCash != nullptr && comboBoxStartingCash->winGetParent() != nullptr)
+	{
+		const UnicodeString label = TheGameText->fetch("GUI:StartingMoney");
+		for (GameWindow *child = comboBoxStartingCash->winGetParent()->winGetChild(); child != nullptr; child = child->winGetNext())
+		{
+			if (!BitIsSet(child->winGetStyle(), GWS_STATIC_TEXT) || GadgetStaticTextGetText(child).compare(label) != 0)
+				continue;
+			Int x = 0, y = 0, w = 0, h = 0, comboX = 0, comboY = 0;
+			child->winGetPosition(&x, &y);
+			child->winGetSize(&w, &h);
+			comboBoxStartingCash->winGetPosition(&comboX, &comboY);
+			static Int s_fileWidth = 0;
+			if (s_fileWidth == 0)
+				s_fileWidth = w;
+			if (w == s_fileWidth && x + w <= comboX)
+			{
+				const Int grow = w * 3 / 4;
+				child->winSetPosition(x - grow, y);
+				child->winSetSize(w + grow, h);
+			}
+			break;
+		}
+	}
 
 	windowMap = TheWindowManager->winGetWindowFromId( parentLanGameOptions,windowMapID  );
 	DEBUG_ASSERTCRASH(windowMap, ("Could not find the LanGameOptionsMenu.wnd:MapWindow" ));

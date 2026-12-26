@@ -475,7 +475,7 @@ static void createRoomsButton()
 	if (buttonRooms == nullptr)
 		return;
 	buttonRooms->winSetWindowId(roomsID);
-	GadgetButtonSetText(buttonRooms, UnicodeString(L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG"));
+	GadgetButtonSetText(buttonRooms, UnicodeString(L"\x041A\x041E\x041C\x041D\x0410\x0422\x042B NMTEG"));
 
 	// Back one row lower, the frame and its inner window one row taller
 	if (buttonBack != nullptr)

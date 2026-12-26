@@ -278,9 +278,22 @@ void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode)
 
 static Bool copyToClipboard(const UnicodeString &text)
 {
-	// test copies (-lanTest) leave the clipboard of the PC alone: it belongs to the person at the PC
+	// test copies (-lanTest) leave the clipboard of the PC alone: it belongs to the person at the PC. Instead the code goes to
+	// roomcode.txt in their user data folder, for the test script that starts the copy which joins.
 	if (FrameShots::getLanTestSlot() >= 0)
+	{
+		AsciiString path = TheGlobalData->getPath_UserData();
+		path.concat("roomcode.txt");
+		AsciiString ascii;
+		ascii.translate(text);
+		FILE *f = fopen(path.str(), "w");
+		if (f != nullptr)
+		{
+			fputs(ascii.str(), f);
+			fclose(f);
+		}
 		return TRUE;
+	}
 	if (!OpenClipboard(nullptr))
 		return FALSE;
 	EmptyClipboard();
@@ -484,8 +497,9 @@ static void roomsInit(WindowLayout *layout)
 	GadgetStaticTextSetText(win, UnicodeString(L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B:"));
 	GadgetButtonSetText(buttonHost, UnicodeString(L"\x0421\x043E\x0437\x0434\x0430\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442\x0443"));
 	GadgetButtonSetText(buttonJoin, UnicodeString(L"\x0412\x043E\x0439\x0442\x0438"));
-	// the state line was made for one IP address; the room states take two lines, so it grows by a third (a freshly loaded
-	// layout has the height of the file again)
+	// the state line was made for one IP address; the room states take two lines, so it grows by a third and the code label
+	// and field below it move down by half its height, which leaves a clear gap (a freshly loaded layout has the sizes of
+	// the file again)
 	if (staticLocalIP != nullptr)
 	{
 		static Int s_fileHeight = 0;
@@ -494,7 +508,18 @@ static void roomsInit(WindowLayout *layout)
 		if (s_fileHeight == 0)
 			s_fileHeight = h;
 		if (h == s_fileHeight)
+		{
 			staticLocalIP->winSetSize(w, h + h / 3);
+			GameWindow *below[] = { win, comboboxRemoteIP };
+			for (GameWindow *move : below)
+			{
+				Int x = 0, y = 0;
+				if (move == nullptr)
+					continue;
+				move->winGetPosition(&x, &y);
+				move->winSetPosition(x, y + h / 2);
+			}
+		}
 	}
 	GadgetComboBoxReset(comboboxRemoteIP);
 	extern AsciiString TheTestRoomCodeField;

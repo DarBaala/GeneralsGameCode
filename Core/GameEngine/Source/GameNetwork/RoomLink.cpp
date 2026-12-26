@@ -71,6 +71,12 @@ namespace
 	Int s_myNumber = 0;
 	Int s_ownerNumber = 0;
 	PeerState s_peers[MAX_NUMBER + 1];
+	Bool s_meshKnown = FALSE;				///< the helper sends mesh lines
+	Bool s_meshOk = FALSE;
+	enum { MAX_PAIRS = MAX_NUMBER * (MAX_NUMBER - 1) / 2 };
+	Int s_meshPairs[MAX_PAIRS][2];		///< the pairs without a link, from the last "mesh wait"
+	Int s_meshPairCount = 0;
+	UnsignedInt s_meshWaitSince = 0;	///< when the mesh stopped being ready, 0 while it is ready
 	AsciiString s_pendingRequest;		///< create / join asked before ready
 	Bool s_wsaStarted = FALSE;
 	Bool s_locked = FALSE;						///< the helper was told that a match runs
@@ -338,6 +344,10 @@ namespace
 		s_ownerNumber = 0;
 		for (Int i = 0; i <= MAX_NUMBER; ++i)
 			s_peers[i] = PEER_NONE;
+		s_meshKnown = FALSE;
+		s_meshOk = FALSE;
+		s_meshPairCount = 0;
+		s_meshWaitSince = 0;
 		changed();
 	}
 
@@ -425,6 +435,34 @@ namespace
 			{
 				MatchLog::event("rooms: player %d %s %s", n, words[2], count >= 4 ? words[3] : "");
 				s_peers[n] = state;
+				changed();
+			}
+		}
+		else if (strcmp(word, "mesh") == 0 && count >= 2)
+		{
+			// mesh ok | mesh wait A-B C-D ...: the pairs of room numbers that are not linked both ways yet
+			Int pairs[MAX_PAIRS][2];
+			Int pairCount = 0;
+			const Bool ok = strcmp(words[1], "ok") == 0;
+			for (Int i = 2; !ok && i < count && pairCount < MAX_PAIRS; ++i)
+			{
+				Int a = 0, b = 0;
+				if (sscanf(words[i], "%d-%d", &a, &b) == 2 && a >= 1 && a <= MAX_NUMBER && b >= 1 && b <= MAX_NUMBER && a != b)
+				{
+					pairs[pairCount][0] = a;
+					pairs[pairCount][1] = b;
+					++pairCount;
+				}
+			}
+			const Bool same = s_meshKnown && ok == s_meshOk && pairCount == s_meshPairCount
+				&& memcmp(pairs, s_meshPairs, sizeof(pairs[0]) * pairCount) == 0;
+			if (!same)
+			{
+				MatchLog::event("rooms: mesh %s%s%s", ok ? "ok" : "wait", count >= 3 ? " " : "", count >= 3 ? words[2] : "");
+				s_meshKnown = TRUE;
+				s_meshOk = ok;
+				s_meshPairCount = pairCount;
+				memcpy(s_meshPairs, pairs, sizeof(pairs[0]) * pairCount);
 				changed();
 			}
 		}
@@ -708,6 +746,7 @@ void update()
 	if (matchRuns && !s_lastMatchRuns)
 		++s_matchCount;
 	s_lastMatchRuns = matchRuns;
+	getMeshWaitTime();	// keeps the start of a wait for the mesh
 	if (s_recoverCode.isNotEmpty() && (!matchRuns || (Int)(now - s_recoverUntil) > 0))
 	{
 		MatchLog::event("rooms: the room of the match was not entered again");
@@ -856,7 +895,10 @@ UnicodeString getStatusText()
 			text.format(L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 %ls", code.str());
 			break;
 		}
-		case STATE_FAILED: text = s_error; break;
+		case STATE_FAILED:
+			// "Something went wrong. Try again." (the message box shows the full error; the state line has two lines only)
+			text = L"\x0427\x0442\x043E-\x0442\x043E \x043F\x043E\x0448\x043B\x043E \x043D\x0435 \x0442\x0430\x043A. \x041F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0435\x0449\x0451 \x0440\x0430\x0437.";
+			break;
 	}
 	return text;
 }
@@ -884,6 +926,49 @@ Int getOwnerNumber()
 PeerState getPeerState(Int number)
 {
 	return (number >= 1 && number <= MAX_NUMBER) ? s_peers[number] : PEER_NONE;
+}
+
+UnsignedInt getMeshMissing(UnsignedInt members)
+{
+	if (s_state != STATE_IN_ROOM)
+		return 0;
+	UnsignedInt missing = 0;
+	if (s_meshKnown)
+	{
+		for (Int i = 0; !s_meshOk && i < s_meshPairCount; ++i)
+		{
+			const UnsignedInt pair = (1u << s_meshPairs[i][0]) | (1u << s_meshPairs[i][1]);
+			if ((pair & members) == pair)
+				missing |= pair;
+		}
+		return missing;
+	}
+	// a helper without mesh lines: the players not connected to this one
+	for (Int n = 1; n <= MAX_NUMBER; ++n)
+	{
+		const UnsignedInt pair = (1u << n) | (1u << s_myNumber);
+		if (n != s_myNumber && (s_peers[n] == PEER_JOINED || s_peers[n] == PEER_INTERRUPTED) && (pair & members) == pair)
+			missing |= pair;
+	}
+	return missing;
+}
+
+Bool isMeshReady(UnsignedInt members)
+{
+	return s_state == STATE_IN_ROOM && getMeshMissing(members) == 0;
+}
+
+UnsignedInt getMeshWaitTime()
+{
+	const UnsignedInt now = timeGetTime();
+	if (isMeshReady() || s_state != STATE_IN_ROOM)
+	{
+		s_meshWaitSince = 0;
+		return 0;
+	}
+	if (s_meshWaitSince == 0)
+		s_meshWaitSince = now;
+	return now - s_meshWaitSince;
 }
 
 UnsignedInt getChangeCount()

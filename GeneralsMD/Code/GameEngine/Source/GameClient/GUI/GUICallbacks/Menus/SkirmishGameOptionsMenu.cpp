@@ -600,6 +600,9 @@ void UpdateCommandLineRoomTest()
 		if (n != RoomLink::getMyNumber() && peer != RoomLink::PEER_DIRECT && peer != RoomLink::PEER_RELAY)
 			return;
 	}
+	// every pair linked both ways, not only this copy's own links (in P2 a copy whose links stood started alone)
+	if (!RoomLink::isMeshReady())
+		return;
 	const Int number = RoomLink::getMyNumber();
 	if (number > players)
 	{
