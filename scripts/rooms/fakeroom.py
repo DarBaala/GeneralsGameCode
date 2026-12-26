@@ -391,22 +391,39 @@ def run(args):
         port = s.getsockname()[1]
     hub_args = []
     lost_args = []
+    real = None          # real:<NMTEGRooms.exe>|<config path>: the real helper with its test transport instead of the hub
     for a in rest:
         if a.startswith('hub:'):
             hub_args += a[4:].split('|')
+        elif a.startswith('real:'):
+            real = a[5:].split('|')
         else:
             lost_args.append(a)
-    hub = subprocess.Popen([py, '-I', me, 'hub', str(port)] + hub_args, stdin=subprocess.PIPE, creationflags=0x08000000)
-    time.sleep(1.0)
+    hub = None
     per_copy = []
-    for i in range(copies):
-        command = '"%s" -I "%s" helper --hub %d --id copy%d' % (py, me, port, i)
-        per_copy.append('c%d:-roomHelper|%s' % (i, command))
+    room_test = ['-roomTest']
+    if real is None:
+        hub = subprocess.Popen([py, '-I', me, 'hub', str(port)] + hub_args, stdin=subprocess.PIPE, creationflags=0x08000000)
+        time.sleep(1.0)
+        for i in range(copies):
+            command = '"%s" -I "%s" helper --hub %d --id copy%d' % (py, me, port, i)
+            per_copy.append('c%d:-roomHelper|%s' % (i, command))
+    else:
+        log_dir = r'C:\zh64\runs\lost'
+        for i in range(copies):
+            command = '"%s" --test-transport --identity new --log "%s\\%s-helper%d.log"' % (real[0], log_dir, tag, i)
+            per_copy.append('c%d:-roomHelper|%s' % (i, command))
+        lost_args += ['-roomConfig', real[1]]
+        code_file = log_dir + '\\%s-code.txt' % tag
+        if os.path.exists(code_file):
+            os.remove(code_file)
+        room_test = ['-roomTest', code_file]
     lostrun = r'C:\zh64\tools\lostrun.py'
     try:
-        return subprocess.call([py, '-I', lostrun, tag, str(copies), seconds, map_name, '-roomTest'] + lost_args + per_copy)
+        return subprocess.call([py, '-I', lostrun, tag, str(copies), seconds, map_name] + room_test + lost_args + per_copy)
     finally:
-        hub.kill()
+        if hub is not None:
+            hub.kill()
 
 
 def main():

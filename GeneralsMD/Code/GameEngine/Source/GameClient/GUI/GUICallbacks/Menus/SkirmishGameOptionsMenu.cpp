@@ -555,18 +555,44 @@ void UpdateCommandLineRoomTest()
 		FrameShots::failStartup("The room test could not be started.", 9);
 		return;
 	}
+	// -roomTest <file>: copy 0 writes the code of its room there, the others read it (the real helper makes a new code)
+	const Bool codeFile = strchr(TheTestRoomCode.str(), '\\') != nullptr || strchr(TheTestRoomCode.str(), '/') != nullptr;
 	if (state == RoomLink::STATE_READY && now >= s_roomTestNextRequest)
 	{
 		// the room may not exist yet: try again a second later
 		s_roomTestNextRequest = now + 1000;
 		if (FrameShots::getLanTestSlot() == 0)
 			RoomLink::create();
+		else if (codeFile)
+		{
+			char code[64] = "";
+			FILE *f = fopen(TheTestRoomCode.str(), "r");
+			if (f != nullptr)
+			{
+				if (fgets(code, sizeof(code), f) == nullptr)
+					code[0] = 0;
+				fclose(f);
+			}
+			if (code[0] != 0)
+				RoomLink::join(AsciiString(code));
+		}
 		else
 			RoomLink::join(TheTestRoomCode.isEmpty() ? AsciiString("TEST23") : TheTestRoomCode);
 		return;
 	}
 	if (state != RoomLink::STATE_IN_ROOM)
 		return;
+	static Bool s_codeWritten = FALSE;
+	if (codeFile && FrameShots::getLanTestSlot() == 0 && !s_codeWritten)
+	{
+		s_codeWritten = TRUE;
+		FILE *f = fopen(TheTestRoomCode.str(), "w");
+		if (f != nullptr)
+		{
+			fputs(RoomLink::getCode().str(), f);
+			fclose(f);
+		}
+	}
 	const Int players = FrameShots::getLanTestPlayers();
 	for (Int n = 1; n <= players; ++n)
 	{
