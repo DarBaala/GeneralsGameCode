@@ -34,7 +34,8 @@ allowed it, game tests use the test transport: data between helpers goes over 12
 lock and owner still go through Epic. Only copies on the same PC can play then.
 
 1. Build or take `C:\zh64\exe\rooms\NMTEGRooms.exe` (keep this path, the firewall window comes once per path).
-2. Before starting each game copy set, for example:
+2. The game starts the helper with `--allow-env-args` only in its test mode (`-lanTest`, which every
+   `-roomTest` run has). Before starting each game copy set, for example:
    `NMTEGROOMS_ARGS=--test-transport --config C:\zh64\secrets\epic.txt --log C:\zh64\runs\<run>\rooms1.log --identity-file C:\zh64\runs\<run>\id1.txt`
    with its own identity file per copy (k = 1..4). A restarted copy uses the same file again.
    For real P2P leave out `--test-transport`; `--relay` forces Epic's relay for that copy.
