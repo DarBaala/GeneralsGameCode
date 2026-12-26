@@ -18,7 +18,7 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.5.1"
+  #define PatchVersion "2.5.2"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "C:\zh64\textures\pack_ground\!ZH_HD_Textures.big"
