@@ -37,6 +37,18 @@ Electronic Arts. Everything listed below belongs to its authors.
      (c) Microsoft Corporation, распространяемые файлы Visual Studio /
      Visual Studio redistributable files
 
+   Отдельная программа / separate program NMTEGRooms.exe:
+   - Epic Online Services SDK (EOSSDK-Win64-Shipping.dll), (c) Epic Games, Inc.,
+     все права принадлежат ей, GPL на неё НЕ распространяется; игра с ней не
+     связана при сборке, программы только обмениваются сообщениями. Используемое
+     в ней перечислено в EOS_THIRD_PARTY.txt. Epic Games не связана с этой
+     версией, не одобряет её и не отвечает за неё.
+     All rights belong to Epic Games; NOT covered by the GPL; the game does not
+     link it, the two programs only exchange messages. What it uses is listed in
+     EOS_THIRD_PARTY.txt. Epic Games is not connected with this version, does not
+     endorse it and is not responsible for it.
+     https://dev.epicgames.com
+
 3. РУСИФИКАТОР / RUSSIAN LOCALISATION
    00RussianZH.big, Russian_VS_small.bik: Siberian Studio, все права
    принадлежат ей, на него НЕ распространяется GPL. Спасибо за перевод.

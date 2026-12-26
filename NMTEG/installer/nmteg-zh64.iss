@@ -18,13 +18,17 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.3.0"
+  #define PatchVersion "2.4.0"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "C:\zh64\textures\pack_light\!ZH_HD_Textures.big"
 #endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
+#endif
+#ifndef RoomsDir
+  ; made by build.cmd: NMTEGRooms.exe, EOSSDK-Win64-Shipping.dll, NMTEGRooms.ini (product keys, never in git), EOS_THIRD_PARTY.txt
+  #define RoomsDir "C:\zh64\release\rooms-pkg"
 #endif
 #ifndef CrtDir
   ; app-local Visual C++ 2015-2019 runtime, same toolset (14.29) as the game build
@@ -158,6 +162,11 @@ Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "!ZH_HD_Textures.big"; Fla
 ; crash reporter (the ini holds the report address; nothing is sent without the player's press)
 Source: "{#ReporterDir}\NMTEGReport.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#ReporterDir}\NMTEGReport.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+; "NMTEG rooms": a separate program with the Epic Online Services library, started by the game only for rooms
+Source: "{#RoomsDir}\NMTEGRooms.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#RoomsDir}\EOSSDK-Win64-Shipping.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#RoomsDir}\NMTEGRooms.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
+Source: "{#RoomsDir}\EOS_THIRD_PARTY.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "README_RU.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "README_EN.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
@@ -187,7 +196,7 @@ const
   SearchDepth = 6;
   SearchTimeLimit = 60000;
   { every file Keep() may save; uninstall walks this list }
-  KeptFiles = '{#GameSub}\{#ExeName}|{#GameSub}\msvcp140.dll|{#GameSub}\msvcp140_atomic_wait.dll|{#GameSub}\vcruntime140.dll|{#GameSub}\vcruntime140_1.dll|!ZH_HD_Textures.big|{#GameSub}\NMTEGReport.exe|{#GameSub}\NMTEGReport.ini';
+  KeptFiles = '{#GameSub}\{#ExeName}|{#GameSub}\msvcp140.dll|{#GameSub}\msvcp140_atomic_wait.dll|{#GameSub}\vcruntime140.dll|{#GameSub}\vcruntime140_1.dll|!ZH_HD_Textures.big|{#GameSub}\NMTEGReport.exe|{#GameSub}\NMTEGReport.ini|{#GameSub}\NMTEGRooms.exe|{#GameSub}\EOSSDK-Win64-Shipping.dll|{#GameSub}\NMTEGRooms.ini';
 
 var
   FoundDir: String;

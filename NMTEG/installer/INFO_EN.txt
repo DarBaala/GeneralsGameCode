@@ -6,6 +6,8 @@ https://t.me/nmteg
 - Installed: the 64-bit game into the NMTEG64 folder, light HD textures,
   crash reports (sent only when you press the button) and the Russian
   localisation if it is not there yet.
+- "NMTEG rooms": play over the internet with a room code through Epic Online
+  Services (separate program NMTEGRooms.exe, details in README_EN.txt).
 - Replaced files are kept and put back on uninstall. Saves, replays and
   settings are not changed, except the choice "camera with W, A, S, D".
 - Start: the "Zero Hour 64 (NMTEG)" shortcut. The "Play" button in Steam

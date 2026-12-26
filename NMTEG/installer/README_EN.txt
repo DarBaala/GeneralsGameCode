@@ -12,6 +12,9 @@ What is installed:
   and NMTEGReport.exe with NMTEGReport.ini - crash reports. After a crash the
   game offers to send a report to the author. Nothing is sent unless you press
   "Send";
+- there too: NMTEGRooms.exe with NMTEGRooms.ini and EOSSDK-Win64-Shipping.dll -
+  a separate program for the "NMTEG rooms". The game starts it only when you
+  open the rooms;
 - into the game folder: !ZH_HD_Textures.big - light HD textures;
 - the Siberian Studio Russian localisation if it is not there yet (an existing
   one is neither replaced nor removed).
@@ -36,6 +39,14 @@ Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
 later: in the game, Options, check box "Camera on WASD".
 
+NMTEG rooms: play over the internet without Radmin or Hamachi. In the network
+menu choose the NMTEG rooms: one player creates a room and sends the code of 6
+characters to the friends, the others type it in. If Windows asks about network
+access of NMTEGRooms.exe, allow it. No account is needed. The rooms work through
+Epic Online Services: Epic receives a random number of your computer, the room
+code and your internet address; the player name is not sent there. Friends in a
+room connect directly, so they may see each other's addresses.
+
 Return to a match: after a crash or a lost connection start the game again,
 the main menu offers to go back. The army waits for the player for 5 minutes.
 
@@ -50,5 +61,8 @@ License: GNU GPL v3 with additional terms from Electronic Arts, full text in
 LICENSE.txt beside this file. There is no warranty.
 Everything that is used (libraries, localisation, pictures) and the licences
 are listed in THIRD_PARTY.txt.
+NMTEGRooms.exe uses the Epic Online Services SDK, (c) Epic Games, Inc. This
+library is closed and NOT covered by the GPL. Epic Games is not connected with
+this version of the game, does not endorse it and is not responsible for it.
 The Russian localisation (00RussianZH.big and Russian_VS_small.bik) is made by
 Siberian Studio, who own its rights. Thanks to Siberian Studio for it.
