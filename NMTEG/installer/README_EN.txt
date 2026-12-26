@@ -48,7 +48,8 @@ code and your internet address; the player name is not sent there. Friends in a
 room connect directly, so they may see each other's addresses.
 
 Return to a match: after a crash or a lost connection start the game again,
-the main menu offers to go back. The army waits for the player for 5 minutes.
+the main menu offers to go back. After No, the button for the return stays at the
+bottom of the main menu. The army waits for the player for 5 minutes.
 
 To play together, everybody needs the same version of this patch.
 

@@ -437,6 +437,30 @@ static void initLabelVersion()
 // Online and LAN. The layout file has no such button: it is made at run time with the look of the LAN button where Back was, Back
 // and the frame of the menu move down by one row. It follows the LAN button when the menu group flashes in and out.
 //-------------------------------------------------------------------------------------------------
+/// A push button with the look, size, parent and state of a button of the layout file.
+static GameWindow *createButtonLike(GameWindow *model, Int x, Int y)
+{
+	Int width = 0, height = 0;
+	model->winGetSize(&width, &height);
+	const WinInstanceData *look = model->winGetInstanceData();
+
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+	memcpy(instData.m_enabledDrawData, look->m_enabledDrawData, sizeof(instData.m_enabledDrawData));
+	memcpy(instData.m_disabledDrawData, look->m_disabledDrawData, sizeof(instData.m_disabledDrawData));
+	memcpy(instData.m_hiliteDrawData, look->m_hiliteDrawData, sizeof(instData.m_hiliteDrawData));
+	instData.m_enabledText = look->m_enabledText;
+	instData.m_disabledText = look->m_disabledText;
+	instData.m_hiliteText = look->m_hiliteText;
+	instData.m_font = look->m_font;
+	// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
+	instData.m_owner = look->m_owner;
+
+	return TheWindowManager->gogoGadgetPushButton(model->winGetParent(), model->winGetStatus() | WIN_STATUS_ENABLED,
+		x, y, width, height, &instData, look->m_font, FALSE);
+}
+
 static GameWindow *buttonRooms = nullptr;
 extern void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode);
 
@@ -455,23 +479,7 @@ static void createRoomsButton()
 	const Int step = y - onlineY;
 	if (step <= 0)
 		return;
-	const WinInstanceData *look = buttonNetwork->winGetInstanceData();
-
-	WinInstanceData instData;
-	instData.init();
-	BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
-	memcpy(instData.m_enabledDrawData, look->m_enabledDrawData, sizeof(instData.m_enabledDrawData));
-	memcpy(instData.m_disabledDrawData, look->m_disabledDrawData, sizeof(instData.m_disabledDrawData));
-	memcpy(instData.m_hiliteDrawData, look->m_hiliteDrawData, sizeof(instData.m_hiliteDrawData));
-	instData.m_enabledText = look->m_enabledText;
-	instData.m_disabledText = look->m_disabledText;
-	instData.m_hiliteText = look->m_hiliteText;
-	instData.m_font = look->m_font;
-	// the owner gets GBM_SELECTED; init() leaves it empty and the click would be dropped (the layout loader sets the parent)
-	instData.m_owner = look->m_owner;
-
-	buttonRooms = TheWindowManager->gogoGadgetPushButton(buttonNetwork->winGetParent(),
-		buttonNetwork->winGetStatus() | WIN_STATUS_ENABLED, x, y + step, width, height, &instData, look->m_font, FALSE);
+	buttonRooms = createButtonLike(buttonNetwork, x, y + step);
 	if (buttonRooms == nullptr)
 		return;
 	buttonRooms->winSetWindowId(roomsID);
@@ -510,6 +518,81 @@ static void updateRoomsButton()
 	const Bool enabled = BitIsSet(buttonNetwork->winGetStatus(), WIN_STATUS_ENABLED);
 	if (BitIsSet(buttonRooms->winGetStatus(), WIN_STATUS_ENABLED) != enabled)
 		buttonRooms->winEnable(enabled);
+}
+
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 26/12/2026 The last row of the main menu, "Return to the match": there only while a usable
+// return file is (MatchReturn::isOffered), for a match of a room and of the LAN alike. It does what Yes of the question at the
+// start does, so No (or a failed try) is not the end. The frame of the menu is one row taller while the button is there.
+//-------------------------------------------------------------------------------------------------
+static GameWindow *buttonReturnMatch = nullptr;
+static Bool s_returnRowShown = FALSE;
+static UnsignedInt s_returnNextCheck = 0;
+
+static Int returnRowStep()
+{
+	Int x = 0, exitY = 0, creditsY = 0;
+	buttonExit->winGetPosition(&x, &exitY);
+	buttonCredits->winGetPosition(&x, &creditsY);
+	return exitY - creditsY;
+}
+
+static void createReturnMatchButton()
+{
+	const NameKeyType returnID = TheNameKeyGenerator->nameToKey("MainMenu.wnd:ButtonReturnMatchNMTEG");
+	s_returnNextCheck = 0;
+	buttonReturnMatch = TheWindowManager->winGetWindowFromId(parentMainMenu, returnID);
+	if (buttonReturnMatch != nullptr)
+		return;	// made already (the main menu keeps its windows when it comes back)
+	s_returnRowShown = FALSE;
+	if (buttonExit == nullptr || buttonCredits == nullptr || returnRowStep() <= 0)
+		return;
+	Int x = 0, y = 0;
+	buttonExit->winGetPosition(&x, &y);
+	buttonReturnMatch = createButtonLike(buttonExit, x, y + returnRowStep());
+	if (buttonReturnMatch == nullptr)
+		return;
+	buttonReturnMatch->winSetWindowId(returnID);
+	GadgetButtonSetText(buttonReturnMatch, UnicodeString(L"\x0412\x0415\x0420\x041D\x0423\x0422\x042C\x0421\x042F \x0412 \x041C\x0410\x0422\x0427"));
+	buttonReturnMatch->winHide(TRUE);
+}
+
+static void updateReturnMatchButton()
+{
+	if (buttonReturnMatch == nullptr)
+		return;
+	const UnsignedInt now = timeGetTime();
+	if (s_returnNextCheck == 0 || (Int)(now - s_returnNextCheck) >= 0)
+	{
+		s_returnNextCheck = (now + 1000) | 1;	// never 0, which asks for a check at once
+		const Bool offered = !MatchReturn::isStarting() && MatchReturn::isOffered(nullptr);
+		if (offered != s_returnRowShown)
+		{
+			s_returnRowShown = offered;
+			const Int step = offered ? returnRowStep() : -returnRowStep();
+			GameWindow *frames[2] = { dropDownWindows[DROPDOWN_MAIN],
+				TheWindowManager->winGetWindowFromId(parentMainMenu, TheNameKeyGenerator->nameToKey("MainMenu.wnd:EarthMap2")) };
+			for (Int i = 0; i < 2; ++i)
+			{
+				if (frames[i] == nullptr)
+					continue;
+				Int frameWidth = 0, frameHeight = 0;
+				frames[i]->winGetSize(&frameWidth, &frameHeight);
+				frames[i]->winSetSize(frameWidth, frameHeight + step);
+			}
+			Int x = 0, y = 0, width = 0, height = 0;
+			buttonReturnMatch->winGetScreenPosition(&x, &y);
+			buttonReturnMatch->winGetSize(&width, &height);
+			MatchLog::event("ui: main menu return button %s at %d,%d size %d,%d", offered ? "on" : "off", x, y, width, height);
+		}
+	}
+	// it flashes in and out with Exit, the last button of the group
+	const Bool hidden = !s_returnRowShown || buttonExit->winIsHidden();
+	if (buttonReturnMatch->winIsHidden() != hidden)
+		buttonReturnMatch->winHide(hidden);
+	const Bool enabled = BitIsSet(buttonExit->winGetStatus(), WIN_STATUS_ENABLED);
+	if (BitIsSet(buttonReturnMatch->winGetStatus(), WIN_STATUS_ENABLED) != enabled)
+		buttonReturnMatch->winEnable(enabled);
 }
 
 static void openRoomsScreen(const AsciiString &returnCode)
@@ -617,6 +700,8 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	for(i = 1; i < DROPDOWN_COUNT; ++i)
 		dropDownWindows[i]->winHide(TRUE);
 	createRoomsButton();
+	createReturnMatchButton();
+	updateReturnMatchButton();
 
 	initialHide();
 
@@ -874,7 +959,7 @@ void ResolutionDialogUpdate()
 
 //-------------------------------------------------------------------------------------------------
 // TheSuperHackers @feature DarBaala 26/12/2026 The main menu asks once per start of the game when a usable return file
-// is there: Yes does what the button of the LAN lobby does, No leaves the button in the lobby.
+// is there: Yes does what the return button of the menu does, No leaves that button.
 //-------------------------------------------------------------------------------------------------
 static Bool s_returnAsked = FALSE;
 
@@ -944,6 +1029,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		return;
 	}
 	updateRoomsButton();
+	updateReturnMatchButton();
 	// TheSuperHackers @feature The reason why the lost player flow ended the last match, once.
 	{
 		const UnicodeString matchEndReason = DisconnectManager::takeMatchEndReason();
@@ -1613,6 +1699,14 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				TheTransitionHandler->reverse("MainMenuMultiPlayerMenuTransitionToNext");
 				MatchLog::event("ui: rooms button pressed");
 				openRoomsScreen(AsciiString::TheEmptyString);
+			}
+			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
+			{
+				if(dontAllowTransitions)
+					break;
+				MatchLog::event("ui: main menu return button pressed");
+				s_returnNextCheck = 0;	// a try that failed for good takes the button away at once
+				returnAskYes();
 			}
 			else if( controlID == optionsID )
 			{
