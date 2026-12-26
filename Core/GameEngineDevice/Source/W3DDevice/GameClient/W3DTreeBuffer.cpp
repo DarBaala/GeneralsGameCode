@@ -105,6 +105,7 @@ enum
 // Helpers for the levels of detailed tree pictures. The pictures are looked at in blocks of TREE_BLOCK pixels of level 0.
 //-----------------------------------------------------------------------------
 enum { MAX_TREE_TEXTURE = 2048, TREE_BLOCK = 256, TREE_ALPHA_REF = 0x60 }; // ShaderClass sets this alpha reference
+enum { TREE_ALPHA_SOLID = 0xC0, TREE_ALPHA_EDGE = 0x08 }; // the two passes of detailed trees
 
 static void dx12CountTreeAlpha(const UnsignedByte *bits, int pitch, unsigned x0, unsigned y0, unsigned size, unsigned (&count)[256])
 {
@@ -1846,8 +1847,20 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MINFILTER, D3DTEXF_ANISOTROPIC);
 			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
 			DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_MAXANISOTROPY, 8);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, TREE_ALPHA_SOLID);
 		}
 		DX8Wrapper::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
+		if (m_hasTexturesHD) {
+			// The edges of the leaves are blended over what is behind them. Cut off hard, they flicker with every move of
+			// the camera. They leave the depth alone, so that they hide nothing.
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHAREF, TREE_ALPHA_EDGE);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ZWRITEENABLE, FALSE);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_LESS);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHABLENDENABLE, TRUE);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+			DX8Wrapper::Set_DX8_Render_State(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+			DX8Wrapper::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
+		}
 	}
 
 	DX8Wrapper::Set_Vertex_Shader(DX8_FVF_XYZNDUV1);
