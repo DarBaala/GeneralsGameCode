@@ -61,12 +61,24 @@ def inner(out):
         time.sleep(1)
 
     def shot(name):
-        wake()
+        # a minimized game does not draw, and on the hidden desktop the window gets minimized again: keep it restored and active
+        was = u.IsIconic(wnd[0])
+        end = time.time() + 3
+        while time.time() < end:
+            if u.IsIconic(wnd[0]):
+                u.ShowWindow(wnd[0], 9)
+            u.SendMessageW(wnd[0], 0x1C, 1, 0)
+            time.sleep(0.2)
         req = d + r'\shot.req'; png = d + '\\shot_' + name + '.png'
         open(req + '.new', 'w').write(name); os.replace(req + '.new', req)
         end = time.time() + 10
+        iconic_seen = 0
         while time.time() < end and not os.path.exists(png):
-            time.sleep(0.25)
+            if u.IsIconic(wnd[0]):
+                iconic_seen += 1; u.ShowWindow(wnd[0], 9)
+            u.SendMessageW(wnd[0], 0x1C, 1, 0)
+            time.sleep(0.2)
+        print('%.0f s: minimized before %d, minimized again %d times' % (time.time() - t0, was, iconic_seen), flush=True)
         time.sleep(1)
         ok = os.path.exists(png)
         if ok:
