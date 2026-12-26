@@ -55,6 +55,7 @@
 #include <WW3D2/rinfo.h>
 #include <WW3D2/camera.h>
 
+#include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/PerfTimer.h"
 #include "Common/Xfer.h"
@@ -1788,6 +1789,16 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 {
 
 	REF_PTR_SET(m_map, pMap);	//update our heightmap pointer in case it changed since last call.
+
+	// TheSuperHackers @feature Ground in twice the resolution gets a richer picture for the large patches of light
+	// and shade. A name chosen in World Builder stays.
+	static const char *const MacroTextureHD = "TSNoiseUrb_HD.tga";
+	if (m_macroTextureName.isEmpty() || m_macroTextureName.compareNoCase(MacroTextureHD) == 0)
+	{
+		const Bool useHD = pMap != nullptr && pMap->hasTilesHD() && TheFileSystem->doesFileExist("Art/Textures/TSNoiseUrb_HD.dds");
+		if (useHD == m_macroTextureName.isEmpty())
+			updateMacroTexture(useHD ? MacroTextureHD : "");
+	}
 
 	if (m_shroud)
 		m_shroud->init(m_map,TheGlobalData->m_partitionCellSize,TheGlobalData->m_partitionCellSize);

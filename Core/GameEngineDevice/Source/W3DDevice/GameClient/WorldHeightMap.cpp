@@ -1091,13 +1091,22 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 			}
 			const Bool ok = WorldHeightMap::readTiles(pStr, tileData+texClass->firstTile, width);
 
-			// TheSuperHackers @feature The same picture in twice the resolution, when there is one. It has its own
-			// name, because the original game reads the same .big files and would stretch the larger picture.
+			// TheSuperHackers @feature A picture in twice the resolution, when there is one for this map. It has its own
+			// name, because the original game reads the same .big files and would stretch the larger picture. It is looked
+			// up in a folder with the name of the map, because other maps mix the same ground with kinds that have none.
+			// Only the file name counts: a map from a save game lies in the save folder.
 			AsciiString nameHD = terrain != nullptr ? terrain->getTexture() : AsciiString::TheEmptyString;
-			if (ok && nameHD.endsWithNoCase(".tga"))
+			AsciiString mapName = TheGlobalData != nullptr ? TheGlobalData->m_mapName : AsciiString::TheEmptyString;
+			if (ok && nameHD.endsWithNoCase(".tga") && mapName.endsWithNoCase(".map"))
 			{
 				nameHD.truncateBy(4);
-				snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s_HD.tga", TERRAIN_TGA_DIR_PATH, nameHD.str() );
+				mapName.truncateBy(4);
+				const char *leaf = mapName.str();
+				for (const char *c = leaf; *c != 0; c++)
+				{
+					if (*c == '\\' || *c == '/') leaf = c+1;
+				}
+				snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s/%s_HD.tga", TERRAIN_TGA_DIR_PATH, leaf, nameHD.str() );
 				if (TheFileSystem->doesFileExist(texturePath))
 				{
 					if (File *fileHD = TheFileSystem->openFile( texturePath, File::READ|File::BINARY))
