@@ -133,10 +133,17 @@ class Helper:
 
 
 def echo(a, b, a_num, b_num, size, label):
+    time.sleep(0.5)
+    a.drain(); b.drain()  # leftovers such as knocks
     payload = bytes(random.getrandbits(8) for _ in range(size))
     a.dgram(b_num, payload)
-    d = b.recv(3)
-    return check(label, d == bytes([a_num]) + payload, "got %s bytes" % (None if d is None else len(d)))
+    want, end, d, stray = bytes([a_num]) + payload, time.time() + 3, None, 0
+    while time.time() < end:  # late knocks may still come: skip them
+        d = b.recv(max(0.05, end - time.time()))
+        if d is None or d == want:
+            break
+        stray += 1
+    return check(label, d == want, "got %s bytes%s" % (None if d is None else len(d), ", %d stray skipped" % stray if stray else ""))
 
 
 def test_offline(out):
@@ -474,11 +481,11 @@ def burst(a, b, b_num, total, size, spread):
     return n, len(got), last - t0
 
 
-def wait_connected(a, b, a_num, b_num, timeout=60):
+def wait_connected(a, b, a_num, b_num, timeout=60, since=0):
     t = time.time()
     while time.time() - t < timeout:
         b.dgram(a_num, b"knock")
-        if any(re.match(r"peer %d connected" % b_num, l) for _, l in a.all) and \
+        if any(re.match(r"peer %d connected" % b_num, l) for ts, l in a.all if ts >= since) and \
            any(re.match(r"peer %d connected" % a_num, l) for _, l in b.all):
             return True
         time.sleep(0.1)
@@ -533,7 +540,7 @@ def test_p2p(out, relay):
         B2.hello()
         B2.send("join " + code)
         ok = B2.expect(r"room %s 2 1$" % code, 40)
-        con = ok and wait_connected(A, B2, 1, 2)
+        con = ok and B2.expect(r"peer 1 connected", 60)  # A may keep its old link if it still works
         check(tag + ": killed helper comes back with number 2 and data", con and echo(B2, A, 2, 1, 300, tag + ": data after return"),
               "connected %.1f s after the kill" % (time.time() - t))
         print("  A saw: " + ", ".join("%s" % l for _, l in A.all if l.startswith("peer")), flush=True)

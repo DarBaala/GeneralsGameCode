@@ -207,8 +207,10 @@ static bool g_lost = false; static double g_lostSince = 0, g_nextRejoin = 0; sta
 static double g_nextCheck = 0;
 
 struct Peer { bool joined = false; int conn = 0; /*0 none 1 direct 2 relay 3 interrupted*/ double lastPing = 0; bool accepted = false;
-	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; };
+	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; double sesChangedAt = 0; int lastKind = 1; };
 static Peer g_peer[9];
+static string g_peerSession[9];   // member attribute "s" of each number: random per helper process
+static string g_session;
 
 static int numOf(const string& id) { if (id.empty()) return 0; for (int n = 1; n <= 8; n++) if (g_tab[n] == id) return n; return 0; }
 static bool amOwner() { return !g_owner.empty() && g_owner == g_meStr; }
@@ -217,7 +219,7 @@ static void resetRoom()
 {
 	g_st = St::Idle; g_op = Op::None; g_gen++;
 	g_lobbyId.clear(); g_code.clear(); g_roomSent = false; g_myNum = g_ownerNum = 0;
-	for (int n = 0; n <= 8; n++) { g_tab[n].clear(); g_peer[n] = Peer(); }
+	for (int n = 0; n <= 8; n++) { g_tab[n].clear(); g_peer[n] = Peer(); g_peerSession[n].clear(); }
 	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
 	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
 	g_lost = false; g_lostClosed = false;
@@ -254,6 +256,7 @@ static void setConn(int n, int c)
 	if (n < 1 || n > 8 || n == g_myNum || g_peer[n].conn == c) return;
 	if (c == 3 && g_peer[n].conn == 0) return;
 	g_peer[n].conn = c;
+	if (c == 1 || c == 2) g_peer[n].lastKind = c;
 	if (!g_roomSent) return;
 	say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
 }
@@ -266,10 +269,12 @@ static void fromPeer(const string& from, uint8_t channel, const uint8_t* data, u
 	if (n == 0 || n == g_myNum) { g_dropBad++; return; }
 	Peer& p = g_peer[n];
 	if (channel == 1) { // keepalive
-		if (len <= 16) { p.lastPing = now(); if (o_testTransport && (p.conn == 0 || p.conn == 3)) setConn(n, 1); }
+		if (len <= 16) { p.lastPing = now(); if (p.conn == 0 || p.conn == 3) setConn(n, o_testTransport ? 1 : p.lastKind); } // traffic proves the link
 		return;
 	}
 	if (channel != 0 || len == 0 || len > MAX_PACKET) { g_dropBad++; return; }
+	p.lastPing = now();
+	if (p.conn == 0 || p.conn == 3) setConn(n, o_testTransport ? 1 : p.lastKind);
 	double t = now();
 	// up to 2000 packets and 2 MB per second, a burst of one second
 	p.tokens = min(2000.0, p.tokens + (t - p.lastFill) * 2000.0);
@@ -338,6 +343,18 @@ static void acceptPeer(int n)
 	if (EOS_P2P_AcceptConnection(N, &a) == EOS_EResult::EOS_Success) g_peer[n].accepted = true;
 }
 
+// Closes the P2P link to player n and opens the door again: after a restart of its helper the old link
+// would otherwise block the new one until it times out (about 35 s).
+static void resetPeerLink(int n)
+{
+	if (o_testTransport || !N || !g_me || g_tab[n].empty() || n == g_myNum) return;
+	EOS_P2P_CloseConnectionOptions c = {}; c.ApiVersion = EOS_P2P_CLOSECONNECTION_API_LATEST; c.LocalUserId = g_me; c.RemoteUserId = idOf(g_tab[n]); c.SocketId = &g_sock;
+	EOS_P2P_CloseConnection(N, &c);
+	g_peer[n].accepted = false;
+	if (g_peer[n].conn == 1 || g_peer[n].conn == 2) setConn(n, 3);
+	acceptPeer(n);
+	LOG("p2p link to %d renewed", n);
+}
 static void EOS_CALL onP2PRequest(const EOS_P2P_OnIncomingConnectionRequestInfo* d)
 {
 	string id = idStr(d->RemoteUserId); int n = numOf(id);
@@ -450,6 +467,7 @@ static void pushUpdate()
 	bool lockNow = attrStr(D, "lock") == "1";
 	bool verMissing = attrStr(D, "ver").empty();
 	string myTp = o_testTransport ? memberAttrStr(D, g_me, "tp") : string();
+	string mySes = memberAttrStr(D, g_me, "s");
 	EOS_LobbyDetails_Release(D);
 	bool change = false;
 	if (owner) {
@@ -458,7 +476,8 @@ static void pushUpdate()
 		if (verMissing || g_needVer) change = true;
 	}
 	bool tpChange = o_testTransport && myTp != to_string(g_testPort);
-	if (!change && !tpChange) return;
+	bool sesChange = mySes != g_session;
+	if (!change && !tpChange && !sesChange) return;
 	EOS_Lobby_UpdateLobbyModificationOptions mo = {}; mo.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST; mo.LocalUserId = g_me; mo.LobbyId = g_lobbyId.c_str();
 	EOS_HLobbyModification M = nullptr;
 	if (EOS_Lobby_UpdateLobbyModification(L, &mo, &M) != EOS_EResult::EOS_Success) return;
@@ -469,6 +488,7 @@ static void pushUpdate()
 		g_needVer = false;
 	}
 	if (tpChange) addAttr(M, "tp", to_string(g_testPort), true);
+	if (sesChange) addAttr(M, "s", g_session, true);
 	if (now() - g_updWindow > 10) { g_updWindow = now(); g_updCount = 0; }
 	if (++g_updCount > 10) { EOS_LobbyModification_Release(M); g_updRetryAt = g_updWindow + 10; LOG("room updates paused (too many)"); return; }
 	EOS_Lobby_UpdateLobbyOptions uo = {}; uo.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST; uo.LobbyModificationHandle = M;
@@ -496,9 +516,10 @@ static void refresh()
 	if (!D) return;
 	EOS_LobbyDetails_GetLobbyOwnerOptions oo = {}; oo.ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST;
 	g_owner = idStr(EOS_LobbyDetails_GetLobbyOwner(D, &oo));
-	set<string> mem; map<string, int> tp;
+	set<string> mem; map<string, int> tp; map<string, string> ses;
 	for (EOS_ProductUserId u : membersOf(D)) {
 		string s = idStr(u); mem.insert(s);
+		ses[s] = memberAttrStr(D, u, "s");
 		if (o_testTransport) { int p = atoi(memberAttrStr(D, u, "tp").c_str()); if (p > 0 && p < 65536) tp[s] = p; }
 	}
 	string lobbyTab[9]; readTable(D, lobbyTab);
@@ -529,7 +550,17 @@ static void refresh()
 		g_wasOwner = false;
 		for (int n = 1; n <= 8; n++) g_tab[n] = lobbyTab[n];
 		g_lockAttr = lobbyLock;
-		if (o_testTransport) pushUpdate(); // own test port
+		pushUpdate(); // own session value (and test port)
+	}
+	// a new session value of a player = its helper was started again: renew the P2P link to it
+	for (int n = 1; n <= 8; n++) {
+		if (n == numOf(g_meStr) || g_tab[n].empty()) { g_peerSession[n].clear(); continue; }
+		auto it = ses.find(g_tab[n]); if (it == ses.end() || it->second.empty()) continue;
+		if (!g_peerSession[n].empty() && g_peerSession[n] != it->second && !o_testTransport) {
+			g_peer[n].sesChangedAt = now(); // reset the link if it stays silent (an old link can block a new one)
+			LOG("number %d runs a new helper", n);
+		}
+		g_peerSession[n] = it->second;
 	}
 
 	int my = numOf(g_meStr);
@@ -564,7 +595,12 @@ static void EOS_CALL onMemberStatus(const EOS_Lobby_LobbyMemberStatusReceivedCal
 {
 	if (!d->LobbyId || g_lobbyId != d->LobbyId) return;
 	g_lobbyDirty = true;
-	if (idStr(d->TargetUserId) != g_meStr) return;
+	string who = idStr(d->TargetUserId);
+	if (who != g_meStr) {
+		int n = numOf(who);
+		LOG("lobby: number %d status %d", n, (int)d->CurrentStatus);
+		return;
+	}
 	EOS_ELobbyMemberStatus s = d->CurrentStatus;
 	if (s == EOS_ELobbyMemberStatus::EOS_LMS_JOINED || s == EOS_ELobbyMemberStatus::EOS_LMS_PROMOTED) return;
 	LOG("this player is out of the room, status %d", (int)s);
@@ -829,6 +865,14 @@ static void afterLogin(EOS_ProductUserId u)
 		EOS_Lobby_AddNotifyLobbyMemberStatusReceived(L, &l3, nullptr, onMemberStatus);
 		if (!o_testTransport) {
 			N = EOS_Platform_GetP2PInterface(P);
+			{
+				EOS_P2P_GetPacketQueueInfoOptions gq = {}; gq.ApiVersion = EOS_P2P_GETPACKETQUEUEINFO_API_LATEST; EOS_P2P_PacketQueueInfo qi = {};
+				EOS_P2P_GetPacketQueueInfo(N, &gq, &qi);
+				LOG("p2p queues before: in %llu, out %llu bytes (0 = unlimited)", (unsigned long long)qi.IncomingPacketQueueMaxSizeBytes, (unsigned long long)qi.OutgoingPacketQueueMaxSizeBytes);
+				EOS_P2P_SetPacketQueueSizeOptions q = {}; q.ApiVersion = EOS_P2P_SETPACKETQUEUESIZE_API_LATEST;
+				q.IncomingPacketQueueMaxSizeBytes = 8ull << 20; q.OutgoingPacketQueueMaxSizeBytes = 8ull << 20; // a resync burst must fit
+				EOS_P2P_SetPacketQueueSize(N, &q);
+			}
 			if (o_relay) { EOS_P2P_SetRelayControlOptions r = {}; r.ApiVersion = EOS_P2P_SETRELAYCONTROL_API_LATEST; r.RelayControl = EOS_ERelayControl::EOS_RC_ForceRelays; EOS_P2P_SetRelayControl(N, &r); }
 			EOS_P2P_AddNotifyPeerConnectionRequestOptions a1 = {}; a1.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST; a1.LocalUserId = g_me; a1.SocketId = &g_sock;
 			EOS_P2P_AddNotifyPeerConnectionRequest(N, &a1, nullptr, onP2PRequest);
@@ -925,6 +969,12 @@ static void timers()
 		if (!D) startRejoin(); else EOS_LobbyDetails_Release(D);
 	}
 	tickRejoin();
+	for (int n = 1; n <= 8; n++) {
+		Peer& p = g_peer[n];
+		if (!p.sesChangedAt || t - p.sesChangedAt < 4) continue;
+		if (p.lastPing < p.sesChangedAt) resetPeerLink(n); else LOG("link to %d works after its restart", n);
+		p.sesChangedAt = 0;
+	}
 	if (g_updRetryAt && t >= g_updRetryAt && !g_updBusy) pushUpdate();
 	if (t > g_nextPing && g_myNum) {
 		g_nextPing = t + 1;
@@ -964,6 +1014,7 @@ int main(int argc, char** argv)
 {
 	QueryPerformanceFrequency(&g_freq); QueryPerformanceCounter(&g_t0);
 	timeBeginPeriod(1);
+	{ unsigned a = 0, b = 0; rand_s(&a); rand_s(&b); char t[20]; snprintf(t, sizeof t, "%08x%08x", a, b); g_session = t; }
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 	// switches: the command line, then NMTEGROOMS_ARGS (lets tests switch things on without changing the game)
 	vector<string> args(argv + 1, argv + argc);
