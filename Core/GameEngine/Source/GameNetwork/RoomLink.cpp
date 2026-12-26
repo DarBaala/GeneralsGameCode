@@ -515,6 +515,9 @@ namespace
 		else if (strcmp(word, "closed") == 0)
 		{
 			MatchLog::event("rooms: the room was closed (%s)", count >= 2 ? words[1] : "");
+			// the answer to our own "leave" (the player pressed Back): nothing was lost, so no message
+			if (s_state != STATE_IN_ROOM && s_state != STATE_WAITING && s_recoverCode.isEmpty())
+				return;
 			startRecovery(s_state == STATE_IN_ROOM ? s_code : s_recoverCode);
 			resetRoom();
 			s_error = L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430.";

@@ -1344,6 +1344,9 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 							mapSelectLayout = nullptr;
 						}
 					TheLAN->RequestGameLeave();
+					// NMTEG rooms: this player left on purpose (else the host left, and the guest is told so)
+					extern void NetworkDirectConnectNoteBackPressed();
+					NetworkDirectConnectNoteBackPressed();
 					//TheShell->pop();
 
 				}

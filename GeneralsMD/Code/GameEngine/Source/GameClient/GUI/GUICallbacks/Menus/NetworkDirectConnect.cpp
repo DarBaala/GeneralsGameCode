@@ -267,6 +267,12 @@ static UnicodeString s_roomsShownError;
 static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
 static Bool s_roomsReturnJoinAsked = FALSE;
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
+static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
+
+void NetworkDirectConnectNoteBackPressed()
+{
+	s_roomsBackPressed = TRUE;
+}
 
 static const WideChar *ROOMS_TITLE = L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG";
 
@@ -534,9 +540,12 @@ static void roomsInit(WindowLayout *layout)
 
 	// back from the game options screen: after a match the room goes on with a new game, else the player left the room
 	// a guest whose host left the setup screen is told so instead of a silent return
-	const Bool hostLeft = s_roomsGuestOf != 0 && TheNetwork == nullptr
-		&& (!RoomLink::isInRoom() || RoomLink::getOwnerNumber() != s_roomsGuestOf || RoomLink::getPeerState(s_roomsGuestOf) == RoomLink::PEER_LEFT);
+	// (the LAN news that the host left the game can come before the helper says that the room was closed, so any return of
+	// a guest from the setup screen without its own Back and without a match counts)
+	const Bool hostLeft = s_roomsGuestOf != 0 && TheNetwork == nullptr && !s_roomsBackPressed
+		&& RoomLink::getMatchCount() == s_roomsMatchCount;
 	s_roomsGuestOf = 0;
+	s_roomsBackPressed = FALSE;
 	if (RoomLink::isInRoom() && TheNetwork == nullptr)
 	{
 		if (RoomLink::getMatchCount() == s_roomsMatchCount || hostLeft)
@@ -552,7 +561,7 @@ static void roomsInit(WindowLayout *layout)
 	if (hostLeft)
 	{
 		MatchLog::event("rooms: the host left the setup screen, the guest is told");
-		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0425\x043E\x0441\x0442 \x0432\x044B\x0448\x0435\x043B, \x043A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430."), nullptr);
+		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0412\x044B \x0431\x043E\x043B\x044C\x0448\x0435 \x043D\x0435 \x0432 \x043A\x043E\x043C\x043D\x0430\x0442\x0435: \x0445\x043E\x0441\x0442 \x0437\x0430\x043A\x0440\x044B\x043B \x0435\x0451 \x0438\x043B\x0438 \x0443\x0431\x0440\x0430\x043B \x0432\x0430\x0441."), nullptr);
 	}
 	if (!RoomLink::start())
 		MatchLog::event("rooms: the helper could not be started");
