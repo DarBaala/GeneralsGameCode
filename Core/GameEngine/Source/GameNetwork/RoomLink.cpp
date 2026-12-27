@@ -24,6 +24,8 @@
 #include "GameNetwork/udp.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
+#include "Common/NmtegVersion.h"
+#include "GameClient/UpdateCheck.h"
 #include "Common/FrameShots.h"
 #include "GameNetwork/NetworkInterface.h"
 
@@ -146,8 +148,6 @@ namespace
 			return L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0441 \x0442\x0430\x043A\x0438\x043C \x043A\x043E\x0434\x043E\x043C \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430.";
 		if (strcmp(word, "full") == 0)
 			return L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043F\x043E\x043B\x043D\x0435\x043D\x0430.";
-		if (strcmp(word, "version") == 0)
-			return L"\x0412 \x044D\x0442\x043E\x0439 \x043A\x043E\x043C\x043D\x0430\x0442\x0435 \x0438\x0433\x0440\x0430\x044E\x0442 \x0432 \x0434\x0440\x0443\x0433\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E \x0438\x0433\x0440\x044B.";
 		if (strcmp(word, "locked") == 0)
 			return L"\x0412 \x044D\x0442\x043E\x0439 \x043A\x043E\x043C\x043D\x0430\x0442\x0435 \x0443\x0436\x0435 \x0438\x0434\x0451\x0442 \x043C\x0430\x0442\x0447.";
 		if (strcmp(word, "network") == 0)
@@ -528,7 +528,13 @@ namespace
 		{
 			MatchLog::event("rooms: error %s", words[1]);
 			if (s_recoverCode.isEmpty())
-				s_error = errorText(words[1]);
+			{
+				// TheSuperHackers @feature DarBaala 27/12/2026 the helper adds the version of the room
+				if (strcmp(words[1], "version") == 0)
+					UpdateCheck::showMismatch(count >= 3 ? words[2] : "");
+				else
+					s_error = errorText(words[1]);
+			}
 			changed();
 			if (s_state == STATE_WAITING)
 				setState(STATE_READY);
@@ -770,7 +776,7 @@ Bool start()
 	}
 	MatchLog::event("rooms: the helper was started");
 	setState(STATE_STARTING);
-	sendLine("hello 1 %u %08X%08X", (unsigned)gamePort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC);
+	sendLine("hello 1 %u %08X%08X %s", (unsigned)gamePort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC, NMTEG_VERSION);
 	return TRUE;
 }
 

@@ -44,12 +44,12 @@ lock and owner still go through Epic. Only copies on the same PC can play then.
 
 ## Control lines (UTF-8, `\n`; unknown lines are ignored)
 
-Game → helper: `hello 1 <gamePort> <versionText>`, `create`, `join <CODE>`, `lock`, `unlock`, `leave`,
+Game → helper: `hello 1 <gamePort> <versionText> [release]`, `create`, `join <CODE>`, `lock`, `unlock`, `leave`,
 `myport <gamePort>`, `quit`.
 
 Helper → game: `ready <helperPort>`, `room <CODE> <myNumber> <ownerNumber>`,
 `peer <n> joined|connected direct|connected relay|interrupted|left`, `owner <n>`, `closed left|lost|kicked`,
-`error <login|notfound|full|version|locked|network|internal> <text>`,
+`error <login|notfound|full|version|locked|network|internal> <text>` (`version`: the text is the release of the room, `-` when unknown),
 `mesh ok` / `mesh wait A-B C-D ...`.
 
 `mesh`: sent by every helper in a room on every change and at least every 5 s. Each `A-B` (A lower than B)
@@ -84,7 +84,7 @@ at once when the link is older than 5 s, else if it stays silent for 4 s: the ol
   has the code can join (`EOS_Lobby_JoinLobbyById`). Version and lock are checked right after the join;
   a wrong version or a locked room for someone not in the table means leaving with `error version` /
   `error locked`. A code made a moment ago may answer NotFound: tried 3 times, 1.5 s apart.
-- Bucket `nm`. Lobby attributes: `ver` (a hash of the version text of `hello`; no name of the game goes to Epic), `lock` (`1` while a match runs), `n1`..`n8`
+- Bucket `nm`. Lobby attributes: `ver` (a hash of the version text of `hello`; no name of the game goes to Epic), `rel` (the release number, for the message when versions differ), `lock` (`1` while a match runs), `n1`..`n8`
   (number table, user id or `-`), `pm` (numbers the owner sees in the room). Only the owner writes them; the owner gives a newcomer the lowest free
   number (an empty one first, then the one of a player who is not in the room).
 - The table outlives a player's absence and an owner change, so a returning player (same identity on the

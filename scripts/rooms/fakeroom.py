@@ -45,6 +45,7 @@ class Member:
         self.conn = conn
         self.udp = None          # address of its helper's data socket
         self.version = ''
+        self.release = '-'
         self.room = None
         self.number = 0
         self.present = True
@@ -146,11 +147,13 @@ class Hub:
         w = words[0]
         if w == 'hello' and len(words) >= 4:
             member.version = words[3]
+            member.release = words[4] if len(words) > 4 else '-'
         elif w == 'create':
             if member.room is not None:
                 member.send('error internal already in a room')
                 return
             room = Room(self.new_code(), member.version)
+            room.release = member.release
             self.rooms[room.code] = room
             member.room = room
             member.number = 1
@@ -166,7 +169,7 @@ class Hub:
             elif room is None:
                 member.send('error notfound no room with this code')
             elif room.version != member.version:
-                member.send('error version another version of the game')
+                member.send('error version ' + room.release)
             elif room.locked and member.ident not in room.known:
                 member.send('error locked a match runs')
             else:

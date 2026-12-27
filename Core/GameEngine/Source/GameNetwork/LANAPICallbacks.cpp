@@ -568,6 +568,10 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 	{
 		// TheSuperHackers @feature DarBaala 26/12/2026 In a room the owner may not have made its game yet: the rooms screen asks again.
 	}
+	else if (ret == RET_CRC_MISMATCH)
+	{
+		UpdateCheck::showMismatch(m_refusingVersion);
+	}
 	else if (ret != RET_BUSY)
 	{
 		/// @todo: re-enable lobby controls?  Error msgs?

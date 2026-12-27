@@ -33,6 +33,7 @@
 #include "GameNetwork/NetworkDefs.h"
 #include "GameNetwork/LANPlayer.h"
 #include "GameNetwork/LANGameInfo.h"
+#include "GameClient/UpdateCheck.h"
 
 //static const Int g_lanPlayerNameLength = 20;
 static const Int g_lanPlayerNameLength = 12; // reduced length because of game option length
@@ -215,6 +216,7 @@ struct LANMessage
 			UnsignedInt exeCRC;
 			UnsignedInt iniCRC;
 			char serial[g_maxSerialLength];
+			char nmtegVersion[UpdateCheck::VERSION_TEXT_SIZE];	// TheSuperHackers @feature see UpdateCheck::writeWireVersion
 		} GameToJoin;
 
 		// GameJoined is sent with JOIN_ACCEPT
@@ -233,6 +235,7 @@ struct LANMessage
 			UnsignedInt gameIP;
 			UnsignedInt playerIP;
 			LANAPIInterface::ReturnType reason;
+			char nmtegVersion[UpdateCheck::VERSION_TEXT_SIZE];	// of the host, with RET_CRC_MISMATCH
 		} GameNotJoined;
 
 		// Accept is sent with SET_ACCEPT
@@ -366,6 +369,7 @@ protected:
 	PendingActionType		m_pendingAction;	///< What action are we performing?
 	UnsignedInt					m_expiration;						///< When should we give up on our action?
 	UnsignedInt					m_actionTimeout;
+	char								m_refusingVersion[UpdateCheck::VERSION_TEXT_SIZE];	///< the NMTEG version of the host that did not let us in, empty when unknown
 	UnsignedInt					m_directConnectRemoteIP;///< The IP address of the game we are direct connecting to.
 
 	// Resend timer ---------------------------------------------------------------------------

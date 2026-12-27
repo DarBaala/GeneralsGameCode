@@ -18,7 +18,7 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.6.0"
+  #define PatchVersion "2.7.0"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "C:\zh64\textures\pack_ground\!ZH_HD_Textures.big"
@@ -213,6 +213,8 @@ var
   /TestMode=1          test run: registry only from HKCU\Software\NMTEGTest\<usual path>, Steam only from /SteamRoot,
                        drive search only below /ScanRoot, no usual launcher folders, no entry in the list of programs,
                        shortcuts only to /TestDesktop and /TestPrograms, Options.ini only to /TestDocs, never runas
+  /UPDATE=1            (not a test) started by the game after the player agreed to update: waits for the game to end, keeps
+                       the camera keys as the player set them, opens the game again
   /FindOnly=<file>     only search for the game, write the found folders to <file>, end without a window
   /SteamRoot=<dir>     use this folder as the Steam folder
   /ScanRoot=<dir>      drive search starts here instead of all fixed drives
@@ -220,6 +222,11 @@ var
 function TestMode: Boolean;
 begin
   Result := ExpandConstant('{param:TestMode|0}') = '1';
+end;
+
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
 end;
 
 function RegTest: Boolean;
@@ -607,6 +614,18 @@ var
   Code: Integer;
 begin
   Result := True;
+  if Updating then
+  begin
+    { the game has just started this setup and is on its way out }
+    Code := 0;
+    while CheckForMutexes('{#GameMutex}') and (Code < 240) do
+    begin
+      Sleep(250);
+      Code := Code + 1;
+    end;
+    Log('Update: waited ' + IntToStr(Code * 250) + ' ms for the game');
+    Sleep(500);
+  end;
   FindGames;
   if ExpandConstant('{param:FindOnly|}') <> '' then
   begin
@@ -1035,6 +1054,22 @@ begin
     Log('Could not write CameraWASD into ' + Name);
 end;
 
+{ After an update the game opens again. A setup with administrator rights leaves that to Explorer: the game must not get them. }
+procedure ReopenGame;
+var
+  Code: Integer;
+  Exe, Link: String;
+begin
+  Exe := ExpandConstant('{app}\{#GameSub}\{#ExeName}');
+  Link := ProgramsDir('') + '\' + CustomMessage('Shortcut') + '.lnk';
+  if TestMode then
+    Log('Update: would open the game again, admin ' + IntToStr(Ord(IsAdmin)) + ', shortcut there ' + IntToStr(Ord(FileExists(Link))))
+  else if not IsAdmin then
+    Exec(Exe, '-useCwd', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code)
+  else if FileExists(Link) then
+    Exec(ExpandConstant('{win}\explorer.exe'), '"' + Link + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Names: TStringList;
@@ -1042,6 +1077,8 @@ var
 begin
   if CurStep = ssInstall then
     CopyStarted := True;
+  if (CurStep = ssDone) and Updating then
+    ReopenGame;
   if CurStep = ssPostInstall then
   begin
     { all files are copied: the moved originals stay in backup\, the undo copies of a reinstall go }
@@ -1056,7 +1093,8 @@ begin
     end;
     DelTree(BackupDir + 'run', True, True, True);
     WriteDefaultOptions;
-    SetCameraWasd(WizardIsTaskSelected('wasd'));
+    if not Updating then
+      SetCameraWasd(WizardIsTaskSelected('wasd'));
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
     begin
       if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then

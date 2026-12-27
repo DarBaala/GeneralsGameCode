@@ -692,6 +692,7 @@ void LANAPI::RequestGameJoin( LANGameInfo *game, UnsignedInt ip /* = 0 */ )
 	AsciiString s;
 	GetStringFromRegistry("\\ergc", "", s);
 	strlcpy(msg.GameToJoin.serial, s.str(), ARRAY_SIZE(msg.GameToJoin.serial));
+	UpdateCheck::writeWireVersion(msg.GameToJoin.nmtegVersion);
 
 	sendMessage(&msg, ip);
 
