@@ -180,12 +180,14 @@ Source: "THIRD_PARTY.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 ; The mod Contra beside the program. Its archives are called *.ctr: the original game loads every *.big below its folder.
 ; A block of its own in the setup, so that an update that finds the same files here skips it (ContraWanted). contra.ver comes last:
 ; it is there only when everything before it was copied.
+; Contra4_Icons.ctr is small and ours: it changes more often than the mod, so it is always copied and has its own block.
 #define FindHandle
 #define FindResult
 #define ContraBreak " solidbreak"
+Source: "{#ContraDir}\Contra4_Icons.ctr"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion solidbreak
 #sub EmitContraFile
   #define ContraName FindGetFileName(FindHandle)
-  #if ContraName != "contra.ver"
+  #if ContraName != "contra.ver" && ContraName != "Contra4_Icons.ctr"
 Source: "{#ContraDir}\{#ContraName}"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion{#ContraBreak}; Check: ContraWanted('{#ContraName}', {#Str(FileSize(AddBackslash(ContraDir) + ContraName))})
     #define ContraBreak ""
   #endif

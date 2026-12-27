@@ -259,5 +259,7 @@ Contra 009 Final, Patch 3 (mod for Zero Hour)
 https://www.moddb.com/mods/contra
 Included are 009 Final, Patches 1-3 and Hotfixes 1-4. The files are unchanged,
 but put together in three archives, without those a newer patch replaces.
+Contra4_Icons.ctr is an addition by NMTEG GAMES: larger versions of icons, made
+from those of the game and of the mod (partly redrawn with an OpenAI model).
 All rights stay with the authors; the GNU GPL of this program does not cover
 them. The credits of the mod are in NMTEG64\Contra\Readme_Contra.txt.
