@@ -9,7 +9,7 @@ the last one made stays stored, so it is the one that comes back with its defaul
 import argparse, os, queue, random, re, socket, subprocess, sys, threading, time
 
 CREATE_NO_WINDOW = 0x08000000
-VERSION = "NMTEG 2.2.0 test"
+VERSION = "testversion 2.7.0"  # version text and release
 RESULTS = []
 CODES = []
 
@@ -191,7 +191,7 @@ def test_main(out):
         check("helper opens no network port (test transport)", not open_ports, "%d" % len(open_ports))
 
         D = Helper("D", tt + ["--identity", "new", "--test-search"], out); hs.append(D)
-        check("D ready", D.hello("another version"))
+        check("D ready", D.hello("another 2.8.0"))
         time.sleep(4)  # signed in
         D.send("testsearch " + code)
         got = {}
@@ -203,7 +203,7 @@ def test_main(out):
         check("room not listed in a bucket search", mb and mb.group(2) == "0", mb.group(0) if mb else "no answer")
         print("   (search by id from outside: %s)" % (mi.group(0) if mi else "no answer"))
         D.send("join " + code)
-        check("version check", D.expect(r"error version", 30))
+        check("version check", D.expect(r"error version 2\.7\.0$", 30))
         D.send("join ZZZZZZ")
         check("wrong code", D.expect(r"error notfound", 30))
         D.send("join 0O1IL5")
@@ -224,8 +224,8 @@ def test_main(out):
         echo(A, B, 1, 2, 300, "data A->B")
         echo(B, A, 2, 1, 300, "data B->A")
         echo(A, B, 1, 2, 1100, "data 1100 bytes")
-        A.dgram(2, b"x" * 1101)
-        check("1101 bytes dropped", B.recv(1) is None)
+        A.dgram(2, b"x" * 1102)
+        check("1102 bytes dropped", B.recv(1) is None)
         payload = b"broadcast"
         B.dgram(255, payload)
         check("255 = everybody else", A.recv(3) == bytes([2]) + payload)

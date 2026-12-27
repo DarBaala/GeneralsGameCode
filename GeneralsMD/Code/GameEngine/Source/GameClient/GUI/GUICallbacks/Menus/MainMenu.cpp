@@ -32,6 +32,7 @@
 
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/MatchReturn.h"
+#include "GameClient/UpdateCheck.h"
 #include "Common/MatchLog.h"
 #include "Common/CommandLine.h"
 #include "Common/FrameShots.h"
@@ -608,6 +609,7 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 {
 	TheWritableGlobalData->m_breakTheMovie = FALSE;
 
+	UpdateCheck::start();
 	TheShell->showShellMap(TRUE);
 	TheMouse->setVisibility(TRUE);
 	//winVidManager = NEW WindowVideoManager;
@@ -1071,7 +1073,13 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		dontAllowTransitions = FALSE;
 
 	if (!justEntered && !DontShowMainMenu && !dontAllowTransitions)
+	{
 		askReturnOnce();
+		// a match to go back to comes first: another version could not enter it. Never over the options or another screen.
+		const WindowLayout *options = TheShell->getOptionsLayout(FALSE);
+		if (s_returnAsked && !s_returnRowShown && !buttonPushed && layout == TheShell->top() && (options == nullptr || options->isHidden()))
+			UpdateCheck::ask();
+	}
 
 	if(showLogo && dontAllowTransitions == FALSE)
 	{

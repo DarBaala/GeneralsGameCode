@@ -38,6 +38,7 @@
 #include "GameClient/IMEManager.h"
 #include "GameClient/AnimateWindowManager.h"
 #include "GameClient/ShellMenuScheme.h"
+#include "GameClient/UpdateCheck.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/GameSpy/PeerDefsImplementation.h"
@@ -226,6 +227,7 @@ void Shell::update()
 		}
 
 		m_schemeManager->update();
+		UpdateCheck::update();
 
 		// mark last time we ran the updates
 		lastUpdate = now;

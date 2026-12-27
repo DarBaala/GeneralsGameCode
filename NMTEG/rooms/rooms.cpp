@@ -162,6 +162,7 @@ static bool g_loggedIn = false, g_loginBusy = false, g_identityDone = false, g_n
 static double g_loginStart = 0, g_nextRelogin = 0;
 static bool g_renewDue = false; // AuthExpiration came; retried until a sign-in succeeds
 static string g_version;
+static string g_release; // the release number ("2.7.0"), shown to a player whose version differs
 static bool g_helloDone = false;
 
 static string idStr(EOS_ProductUserId u)
@@ -583,6 +584,7 @@ static void pushUpdate()
 	if (EOS_Lobby_UpdateLobbyModification(L, &mo, &M) != EOS_EResult::EOS_Success) return;
 	if (owner && change) {
 		addAttr(M, "ver", g_version, false);
+		if (!g_release.empty()) addAttr(M, "rel", g_release, false);
 		addAttr(M, "lock", g_lockAttr ? "1" : "0", false);
 		addAttr(M, "pm", presentHex(), false);
 		for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; addAttr(M, k, g_tab[n].empty() ? "-" : g_tab[n], false); }
@@ -643,7 +645,8 @@ static void refresh()
 			static set<string> told; if (told.insert(lobbyTab[n]).second) LOG("number %d added from the owner's list (missing in the local copy)", n);
 		}
 	}
-	string lobbyVer = attrStr(D, "ver");
+	string lobbyVer = attrStr(D, "ver"), lobbyRel = attrStr(D, "rel");
+	if (lobbyRel.size() > 12 || lobbyRel.find_first_not_of("0123456789.") != string::npos) lobbyRel.clear();
 	bool lobbyLock = attrStr(D, "lock") == "1";
 	EOS_LobbyDetails_Release(D);
 	if (!mem.count(g_meStr)) return; // not (yet) in the member list
@@ -651,7 +654,7 @@ static void refresh()
 		if (lobbyVer.empty()) return; // the owner has not written it yet
 		bool known = false; for (int n = 1; n <= 8; n++) if (lobbyTab[n] == g_meStr) known = true;
 		g_searchLockSeen = lobbyLock;
-		if (lobbyVer != g_version) { fail("version", "the room is for another version of the game"); startLeave(false); return; }
+		if (lobbyVer != g_version) { fail("version", lobbyRel.empty() ? "-" : lobbyRel.c_str()); startLeave(false); return; }
 		if (lobbyLock && !known) { fail("locked", "a match is running"); startLeave(false); return; }
 		g_joinChecked = true;
 	}
@@ -1117,6 +1120,7 @@ static void command(const string& line)
 		size_t pos = 0;
 		for (int k = 0; k < 3; k++) { while (pos < line.size() && line[pos] == ' ') pos++; while (pos < line.size() && line[pos] != ' ') pos++; }
 		string v = line.substr(pos);
+		if (w.size() >= 5 && w[4].size() <= 12 && w[4].find_first_not_of("0123456789.") == string::npos) { g_release = w[4]; v = w[3]; }
 		while (!v.empty() && v[0] == ' ') v.erase(0, 1);
 		while (!v.empty() && v.back() == ' ') v.pop_back();
 		// only a hash of the version text goes to Epic: no name of the game in anything sent there

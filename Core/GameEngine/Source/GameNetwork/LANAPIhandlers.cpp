@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/crc.h"
+#include "Common/MatchLog.h"
 #include "Common/GameState.h"
 #include "Common/Registry.h"
 #include "Common/GlobalData.h"
@@ -300,7 +301,23 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 				reply.GameNotJoined.reason = LANAPIInterface::RET_CRC_MISMATCH;
 				reply.GameNotJoined.gameIP = m_localIP;
 				reply.GameNotJoined.playerIP = senderIP;
+				UpdateCheck::writeWireVersion(reply.GameNotJoined.nmtegVersion);
 				canJoin = false;
+
+				// TheSuperHackers @feature DarBaala 27/12/2026 Tell the host too, at most every 10 s for each computer.
+				static UnsignedInt toldIP = 0, toldTime = 0;
+				const UnsignedInt now = timeGetTime();
+				if (senderIP != toldIP || now - toldTime > 10 * 1000)
+				{
+					toldIP = senderIP;
+					toldTime = now;
+					WideChar name[ARRAY_SIZE(msg->name)];
+					wcslcpy(name, msg->name, ARRAY_SIZE(name));
+					char version[UpdateCheck::VERSION_TEXT_SIZE];
+					UpdateCheck::readWireVersion(msg->GameToJoin.nmtegVersion, version);
+					MatchLog::event("lan: a player with another version was not let in (%s)", version[0] != 0 ? version : "older");
+					OnChat(L"SYSTEM", m_localIP, UpdateCheck::describeRefusedPlayer(UnicodeString(name), version), LANCHAT_SYSTEM);
+				}
 			}
 #endif
 #if defined(RTS_DEBUG)
@@ -488,6 +505,7 @@ void LANAPI::handleJoinDeny( LANMessage *msg, UnsignedInt senderIP )
 	{
 		if (m_pendingAction == ACT_JOIN) // Are we trying to join?
 		{
+			UpdateCheck::readWireVersion(msg->GameNotJoined.nmtegVersion, m_refusingVersion);
 			OnGameJoin(msg->GameNotJoined.reason, LookupGame(UnicodeString(msg->GameNotJoined.gameName)));
 			m_pendingAction = ACT_NONE;
 			m_expiration = 0;

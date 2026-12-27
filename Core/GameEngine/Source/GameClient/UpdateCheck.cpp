@@ -1,0 +1,751 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 TheSuperHackers
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "GameClient/UpdateCheck.h"
+
+#include "Common/CommandLine.h"
+#include "Common/GameEngine.h"
+#include "Common/GlobalData.h"
+#include "Common/MatchLog.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/NmtegVersion.h"
+#include "GameClient/GadgetStaticText.h"
+#include "GameClient/GameWindowManager.h"
+#include "GameClient/MessageBox.h"
+
+#include <bcrypt.h>
+#include <shellapi.h>
+#include <wininet.h>
+
+#pragma comment(lib, "bcrypt")
+#pragma comment(lib, "shell32")
+#pragma comment(lib, "wininet")
+
+namespace UpdateCheck
+{
+namespace
+{
+	const char *const RELEASES = "https://github.com/DarBaala/GeneralsGameCode/releases";
+	const WideChar *const GAME_SUBFOLDER = L"NMTEG64";
+	const UnsignedInt MIN_SETUP_SIZE = 1024 * 1024;
+	const UnsignedInt MAX_SETUP_SIZE = 1024 * 1024 * 1024;
+	const Int DOWNLOAD_TRIES = 6;	// each goes on where the last one stopped
+
+	enum Result
+	{
+		RESULT_NONE,
+		RESULT_CURRENT,			// nothing newer
+		RESULT_NEWER,				// s_info holds it
+		RESULT_READY,				// downloaded and checked, s_setupPath
+		RESULT_NO_NETWORK,
+		RESULT_NO_DISK,
+		RESULT_DAMAGED,			// size or checksum differ
+		RESULT_CANCELLED,
+	};
+
+	struct Info
+	{
+		char version[VERSION_TEXT_SIZE];
+		UnsignedInt size;
+		UnsignedByte sha256[32];
+	};
+
+	// Written by the worker before it sets s_result, read by the main thread after that.
+	Info s_info;
+	WideChar s_setupPath[MAX_PATH];
+	HANDLE s_setupFile = INVALID_HANDLE_VALUE;	// kept open without write sharing from the check until the setup runs
+	DWORD s_error = 0;
+
+	volatile LONG s_working = 0;
+	volatile LONG s_result = RESULT_NONE;
+	volatile LONG s_cancel = 0;
+	volatile LONG s_doneBytes = 0;
+	volatile LONG s_totalBytes = 0;
+
+	Bool s_started = FALSE;
+	Bool s_offer = FALSE;							// a newer version was found and the player was not asked yet
+	Bool s_wantDownload = FALSE;			// waits for an earlier worker to end
+	GameWindow *s_box = nullptr;			// the progress box
+	GameWindow *s_mismatchBox = nullptr;
+	UnsignedInt s_boxNextText = 0;
+
+	// ------------------------------------------------------------------------------------------------ worker thread
+	// No game strings and no game memory here.
+
+	const char *baseUrl()
+	{
+#if RTS_NETWORK_SIMULATION
+		// test builds only: a server of the test on this computer
+		static char testUrl[128] = "";
+		if (testUrl[0] == 0)
+			GetEnvironmentVariableA("NMTEG_UPDATE_URL", testUrl, sizeof(testUrl));
+		if (strncmp(testUrl, "http://127.0.0.1:", 17) == 0)
+			return testUrl;
+#endif
+		return RELEASES;
+	}
+
+	struct InternetHandle
+	{
+		HINTERNET h;
+		explicit InternetHandle(HINTERNET handle) : h(handle) {}
+		~InternetHandle() { if (h != nullptr) InternetCloseHandle(h); }
+	};
+
+	HINTERNET openSession()
+	{
+		HINTERNET session = InternetOpenA("NMTEG-ZH64", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
+		if (session != nullptr)
+		{
+			DWORD connectTime = 15000, dataTime = 30000;
+			InternetSetOption(session, INTERNET_OPTION_CONNECT_TIMEOUT, &connectTime, sizeof(connectTime));
+			InternetSetOption(session, INTERNET_OPTION_SEND_TIMEOUT, &dataTime, sizeof(dataTime));
+			InternetSetOption(session, INTERNET_OPTION_RECEIVE_TIMEOUT, &dataTime, sizeof(dataTime));
+		}
+		return session;
+	}
+
+	/// Opens url from byte "from" on. status: 200 whole file, 206 the rest; else null.
+	HINTERNET openUrl(HINTERNET session, const char *url, UnsignedInt from, DWORD &status)
+	{
+		DWORD flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_AUTH;
+		if (strncmp(url, "https://", 8) == 0)
+			flags |= INTERNET_FLAG_SECURE;	// a redirect to plain http is refused by WinINet
+		char headers[64] = "";
+		if (from != 0)
+			sprintf_s(headers, "Range: bytes=%u-\r\n", from);
+		HINTERNET file = InternetOpenUrlA(session, url, from != 0 ? headers : nullptr, from != 0 ? (DWORD)-1 : 0, flags, 0);
+		if (file == nullptr)
+		{
+			s_error = GetLastError();
+			return nullptr;
+		}
+		status = 0;
+		DWORD size = sizeof(status);
+		if (!HttpQueryInfoA(file, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &size, nullptr) || (status != 200 && status != 206))
+		{
+			s_error = status;
+			InternetCloseHandle(file);
+			return nullptr;
+		}
+		return file;
+	}
+
+	Int hexDigit(char c)
+	{
+		return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+	}
+
+	/// "NMTEG-UPDATE 1", then lines "version 2.7.0", "size 135943922", "sha256 <64 hex digits>"; other lines are ignored
+	Bool parseManifest(char *text, Info &info)
+	{
+		memset(&info, 0, sizeof(info));
+		Bool hasHead = FALSE, hasSum = FALSE;
+		char *next = nullptr;
+		for (char *line = strtok_s(text, "\r\n", &next); line != nullptr; line = strtok_s(nullptr, "\r\n", &next))
+		{
+			if (!hasHead)
+			{
+				if (strcmp(line, "NMTEG-UPDATE 1") != 0)
+					return FALSE;
+				hasHead = TRUE;
+			}
+			else if (strncmp(line, "version ", 8) == 0)
+				strncpy_s(info.version, line + 8, _TRUNCATE);
+			else if (strncmp(line, "size ", 5) == 0)
+				info.size = strtoul(line + 5, nullptr, 10);
+			else if (strncmp(line, "sha256 ", 7) == 0 && strlen(line + 7) == 64)
+			{
+				hasSum = TRUE;
+				for (Int i = 0; i < 32; ++i)
+				{
+					const Int high = hexDigit(line[7 + 2 * i]), low = hexDigit(line[8 + 2 * i]);
+					if (high < 0 || low < 0)
+						return FALSE;
+					info.sha256[i] = (UnsignedByte)(high * 16 + low);
+				}
+			}
+		}
+		Int parts[3];
+		return hasSum && parseVersion(info.version, parts) && info.size >= MIN_SETUP_SIZE && info.size <= MAX_SETUP_SIZE;
+	}
+
+	Int compareVersions(const char *a, const char *b)
+	{
+		Int partsA[3], partsB[3];
+		if (!parseVersion(a, partsA) || !parseVersion(b, partsB))
+			return 0;
+		for (Int i = 0; i < 3; ++i)
+			if (partsA[i] != partsB[i])
+				return partsA[i] < partsB[i] ? -1 : 1;
+		return 0;
+	}
+
+	Result readManifest(HINTERNET session)
+	{
+		char url[256];
+		sprintf_s(url, "%s/latest/download/update.txt", baseUrl());
+		DWORD status = 0;
+		InternetHandle file(openUrl(session, url, 0, status));
+		if (file.h == nullptr)
+			return s_error == 404 ? RESULT_CURRENT : RESULT_NO_NETWORK;	// 404: a release without the file
+		char text[2048];
+		DWORD length = 0;
+		for (;;)
+		{
+			DWORD got = 0;
+			if (!InternetReadFile(file.h, text + length, sizeof(text) - 1 - length, &got))
+			{
+				s_error = GetLastError();
+				return RESULT_NO_NETWORK;
+			}
+			if (got == 0)
+				break;
+			length += got;
+			if (length >= sizeof(text) - 1)
+				return RESULT_DAMAGED;
+		}
+		text[length] = 0;
+		if (!parseManifest(text, s_info))
+			return RESULT_DAMAGED;
+		return compareVersions(s_info.version, NMTEG_VERSION) > 0 ? RESULT_NEWER : RESULT_CURRENT;
+	}
+
+	/// %LOCALAPPDATA%\NMTEG\Update
+	Bool getFolder(WideChar (&folder)[MAX_PATH])
+	{
+		WideChar local[MAX_PATH];
+		const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+		if (length == 0 || length > MAX_PATH - 64)
+			return FALSE;
+		swprintf_s(folder, L"%ls\\NMTEG", local);
+		CreateDirectoryW(folder, nullptr);
+		wcscat_s(folder, L"\\Update");
+		CreateDirectoryW(folder, nullptr);
+		const DWORD attributes = GetFileAttributesW(folder);
+		return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+	}
+
+	/// Setups of earlier updates; "keep" is the unfinished file that the next try goes on with.
+	void deleteOldSetups(const WideChar *folder, const WideChar *keep)
+	{
+		WideChar path[MAX_PATH];
+		swprintf_s(path, L"%ls\\NMTEG-ZH64-Setup-*", folder);
+		WIN32_FIND_DATAW found;
+		HANDLE search = FindFirstFileW(path, &found);
+		if (search == INVALID_HANDLE_VALUE)
+			return;
+		do
+		{
+			if (keep != nullptr && _wcsicmp(found.cFileName, keep) == 0)
+				continue;
+			if (swprintf_s(path, L"%ls\\%ls", folder, found.cFileName) > 0)
+				DeleteFileW(path);
+		} while (FindNextFileW(search, &found));
+		FindClose(search);
+	}
+
+	/// Appends to the file until it has all bytes. RESULT_NONE: complete.
+	Result fetch(HINTERNET session, const char *url, HANDLE out)
+	{
+		static UnsignedByte buffer[64 * 1024];
+		for (Int attempt = 0; attempt < DOWNLOAD_TRIES; ++attempt)
+		{
+			for (Int wait = 0; attempt > 0 && wait < 20 && !s_cancel; ++wait)
+				Sleep(100);
+			LARGE_INTEGER have, zero;
+			zero.QuadPart = 0;
+			if (!SetFilePointerEx(out, zero, &have, FILE_END) || have.QuadPart > s_info.size)
+				have.QuadPart = 0;
+			if (have.QuadPart == s_info.size)
+				return RESULT_NONE;
+			DWORD status = 0;
+			InternetHandle file(openUrl(session, url, have.LowPart, status));
+			if (file.h == nullptr)
+			{
+				if (s_cancel)
+					return RESULT_CANCELLED;
+				continue;
+			}
+			if (status == 200)
+				have.QuadPart = 0;	// the server sends the whole file again
+			if (!SetFilePointerEx(out, have, nullptr, FILE_BEGIN) || !SetEndOfFile(out))
+			{
+				s_error = GetLastError();
+				return RESULT_NO_DISK;
+			}
+			UnsignedInt done = have.LowPart;
+			for (;;)
+			{
+				InterlockedExchange(&s_doneBytes, (LONG)done);
+				if (s_cancel)
+					return RESULT_CANCELLED;
+				DWORD got = 0, written = 0;
+				if (!InternetReadFile(file.h, buffer, sizeof(buffer), &got))
+				{
+					s_error = GetLastError();
+					break;
+				}
+				if (got == 0)
+					break;
+				if (got > s_info.size - done)
+					return RESULT_DAMAGED;
+				if (!WriteFile(out, buffer, got, &written, nullptr) || written != got)
+				{
+					s_error = GetLastError();
+					return RESULT_NO_DISK;
+				}
+				done += got;
+			}
+			if (done == s_info.size)
+				return RESULT_NONE;
+		}
+		return RESULT_NO_NETWORK;
+	}
+
+	Bool hasRightSum(HANDLE file)
+	{
+		static UnsignedByte buffer[256 * 1024];
+		LARGE_INTEGER zero, size;
+		zero.QuadPart = 0;
+		if (!GetFileSizeEx(file, &size) || size.QuadPart != s_info.size || !SetFilePointerEx(file, zero, nullptr, FILE_BEGIN))
+			return FALSE;
+		BCRYPT_ALG_HANDLE algorithm = nullptr;
+		if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+			return FALSE;
+		BCRYPT_HASH_HANDLE hash = nullptr;
+		UnsignedByte sum[32];
+		Bool ok = BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
+		DWORD got = 0;
+		while (ok)
+		{
+			ok = ReadFile(file, buffer, sizeof(buffer), &got, nullptr) != 0;
+			if (!ok || got == 0)
+				break;
+			ok = BCryptHashData(hash, buffer, got, 0) >= 0;
+		}
+		ok = ok && BCryptFinishHash(hash, sum, sizeof(sum), 0) >= 0 && memcmp(sum, s_info.sha256, sizeof(sum)) == 0;
+		if (hash != nullptr)
+			BCryptDestroyHash(hash);
+		BCryptCloseAlgorithmProvider(algorithm, 0);
+		return ok;
+	}
+
+	Result download(HINTERNET session)
+	{
+		WideChar folder[MAX_PATH], name[64], part[MAX_PATH];
+		if (!getFolder(folder))
+			return RESULT_NO_DISK;
+		// the name is made here and never taken from the net
+		swprintf_s(name, L"NMTEG-ZH64-Setup-%hs.exe", s_info.version);
+		swprintf_s(s_setupPath, L"%ls\\%ls", folder, name);
+		wcscat_s(name, L".part");
+		swprintf_s(part, L"%ls\\%ls", folder, name);
+		deleteOldSetups(folder, name);
+
+		char url[256];
+		sprintf_s(url, "%s/download/nmteg-%s/NMTEG-ZH64-Setup-%s.exe", baseUrl(), s_info.version, s_info.version);
+		InterlockedExchange(&s_totalBytes, (LONG)s_info.size);
+
+		HANDLE out = CreateFileW(part, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (out == INVALID_HANDLE_VALUE)
+		{
+			s_error = GetLastError();
+			return RESULT_NO_DISK;
+		}
+		const Result fetched = fetch(session, url, out);
+		CloseHandle(out);
+		if (fetched != RESULT_NONE)
+			return fetched;
+
+		if (!MoveFileExW(part, s_setupPath, MOVEFILE_REPLACE_EXISTING))
+		{
+			s_error = GetLastError();
+			return RESULT_NO_DISK;
+		}
+		// nobody can change the file between this check and the start of the setup
+		s_setupFile = CreateFileW(s_setupPath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (s_setupFile == INVALID_HANDLE_VALUE)
+		{
+			s_error = GetLastError();
+			return RESULT_NO_DISK;
+		}
+		if (!hasRightSum(s_setupFile))
+		{
+			CloseHandle(s_setupFile);
+			s_setupFile = INVALID_HANDLE_VALUE;
+			DeleteFileW(s_setupPath);
+			return RESULT_DAMAGED;
+		}
+		return RESULT_READY;
+	}
+
+	DWORD WINAPI workerMain(LPVOID wantsDownload)
+	{
+		Result result = RESULT_NO_NETWORK;
+		{
+			InternetHandle session(openSession());
+			if (session.h != nullptr)
+			{
+				result = readManifest(session.h);
+				if (result == RESULT_NEWER && wantsDownload != nullptr)
+					result = s_cancel ? RESULT_CANCELLED : download(session.h);
+				else if (result == RESULT_CURRENT && wantsDownload == nullptr)
+				{
+					WideChar folder[MAX_PATH];
+					if (getFolder(folder))
+						deleteOldSetups(folder, nullptr);
+				}
+			}
+		}
+		InterlockedExchange(&s_result, result);
+		InterlockedExchange(&s_working, 0);
+		return 0;
+	}
+
+	// ------------------------------------------------------------------------------------------------ main thread
+
+	Bool startWorker(Bool wantsDownload)
+	{
+		InterlockedExchange(&s_result, RESULT_NONE);
+		InterlockedExchange(&s_cancel, 0);
+		InterlockedExchange(&s_doneBytes, 0);
+		InterlockedExchange(&s_totalBytes, 0);
+		InterlockedExchange(&s_working, 1);
+		s_error = 0;
+		HANDLE thread = CreateThread(nullptr, 0, workerMain, wantsDownload ? &s_info : nullptr, 0, nullptr);
+		if (thread == nullptr)
+		{
+			InterlockedExchange(&s_working, 0);
+			InterlockedExchange(&s_result, RESULT_NO_NETWORK);
+			return FALSE;
+		}
+		CloseHandle(thread);
+		return TRUE;
+	}
+
+	/// The folder of Zero Hour when this is an installed copy (<Zero Hour>\NMTEG64\zh_nmteg64.exe)
+	Bool getGameFolder(WideChar (&folder)[MAX_PATH])
+	{
+#if RTS_NETWORK_SIMULATION
+		if (baseUrl() != RELEASES)
+			return GetEnvironmentVariableW(L"NMTEG_UPDATE_GAME", folder, MAX_PATH) != 0;
+#endif
+		const DWORD length = GetModuleFileNameW(nullptr, folder, MAX_PATH);
+		if (length == 0 || length >= MAX_PATH)
+			return FALSE;
+		WideChar *slash = wcsrchr(folder, L'\\');
+		if (slash == nullptr)
+			return FALSE;
+		*slash = 0;
+		slash = wcsrchr(folder, L'\\');
+		if (slash == nullptr || _wcsicmp(slash + 1, GAME_SUBFOLDER) != 0)
+			return FALSE;
+		*slash = 0;
+		return TRUE;
+	}
+
+	/// Installed copies only: no test copy and no build folder ever asks GitHub.
+	Bool isEnabled()
+	{
+		WideChar folder[MAX_PATH];
+		if (TheGlobalData->m_headless || !getGameFolder(folder))
+			return FALSE;
+		return baseUrl() != RELEASES || CommandLine::getUserDataDirOverride() == nullptr;
+	}
+
+	Bool canWriteTo(const WideChar *folder)
+	{
+		WideChar path[MAX_PATH];
+		if (swprintf_s(path, L"%ls\\%ls\\update.tmp", folder, GAME_SUBFOLDER) <= 0)
+			return FALSE;
+		HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return FALSE;
+		CloseHandle(file);
+		return TRUE;
+	}
+
+	void beginDownload()
+	{
+		s_wantDownload = TRUE;
+	}
+
+	void cancelDownload()
+	{
+		s_box = nullptr;	// the message box destroys itself after this
+		s_wantDownload = FALSE;
+		InterlockedExchange(&s_cancel, 1);
+		MatchLog::event("update: cancelled by the player");
+	}
+
+	UnicodeString titleText()
+	{
+		return UnicodeString(L"\x041E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435 \x0438\x0433\x0440\x044B");
+	}
+
+	void showBox()
+	{
+		if (s_box == nullptr)
+			s_box = MessageBoxCancel(titleText(), UnicodeString(L"\x0418\x0449\x0443 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E..."), cancelDownload);
+		s_boxNextText = 0;
+	}
+
+	void closeBox()
+	{
+		if (s_box != nullptr)
+			TheWindowManager->winDestroy(s_box);
+		s_box = nullptr;
+	}
+
+	/// A box can go with all other windows, for example when a match starts.
+	Bool isThere(const GameWindow *box)
+	{
+		for (GameWindow *window = TheWindowManager->winGetWindowList(); window != nullptr; window = window->winGetNext())
+			if (window == box)
+				return TRUE;
+		return FALSE;
+	}
+
+	void updateBoxText()
+	{
+		const UnsignedInt now = timeGetTime();
+		if (s_totalBytes == 0 || (s_boxNextText != 0 && (Int)(now - s_boxNextText) < 0))
+			return;
+		s_boxNextText = (now + 250) | 1;
+		static const NameKeyType textID = TheNameKeyGenerator->nameToKey("MessageBox.wnd:StaticTextMessage");
+		GameWindow *text = TheWindowManager->winGetWindowFromId(s_box, textID);
+		if (text == nullptr)
+			return;
+		const Int megabyte = 1024 * 1024;
+		UnicodeString body;
+		if (s_doneBytes >= s_totalBytes)
+			body = L"\x041F\x0440\x043E\x0432\x0435\x0440\x044F\x044E \x0441\x043A\x0430\x0447\x0430\x043D\x043D\x044B\x0439 \x0444\x0430\x0439\x043B...";
+		else
+			body.format(L"\x0421\x043A\x0430\x0447\x0438\x0432\x0430\x044E \x0432\x0435\x0440\x0441\x0438\x044E %hs: %d \x0438\x0437 %d \x041C\x0411.\n\n\x041F\x043E\x0442\x043E\x043C \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x0441\x044F \x0438 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430.",
+				s_info.version, s_doneBytes / megabyte, (s_totalBytes + megabyte - 1) / megabyte);
+		GadgetStaticTextSetText(text, body);
+	}
+
+	void startSetup()
+	{
+		WideChar folder[MAX_PATH], arguments[1024];
+		if (!getGameFolder(folder))
+			return;
+		swprintf_s(arguments, L"/SILENT /NORESTART /UPDATE=1 \"/GameDir=%ls\"", folder);
+#if RTS_NETWORK_SIMULATION
+		WideChar extra[512];
+		if (GetEnvironmentVariableW(L"NMTEG_UPDATE_ARGS", extra, 512) != 0)
+		{
+			wcscat_s(arguments, L" ");
+			wcscat_s(arguments, extra);
+		}
+#endif
+		const Bool needsAdmin = !canWriteTo(folder);
+		SHELLEXECUTEINFOW run;
+		memset(&run, 0, sizeof(run));
+		run.cbSize = sizeof(run);
+		run.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+		run.lpVerb = needsAdmin ? L"runas" : L"open";
+		run.lpFile = s_setupPath;
+		run.lpParameters = arguments;
+		run.nShow = SW_SHOWNORMAL;
+		if (ShellExecuteExW(&run))
+		{
+			MatchLog::event("update: the setup of %s was started%s, the game ends", s_info.version, needsAdmin ? " as administrator" : "");
+			TheGameEngine->setQuitting(TRUE);
+			return;
+		}
+		const DWORD error = GetLastError();
+		MatchLog::event("update: the setup did not start, error %u", error);
+		CloseHandle(s_setupFile);
+		s_setupFile = INVALID_HANDLE_VALUE;
+		if (error == ERROR_CANCELLED)
+			MessageBoxOk(titleText(), UnicodeString(L"Windows \x043D\x0435 \x043F\x043E\x043B\x0443\x0447\x0438\x043B\x0430 \x0440\x0430\x0437\x0440\x0435\x0448\x0435\x043D\x0438\x044F, \x0438\x0433\x0440\x0430 \x043D\x0435 \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0430. \x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x043C\x043E\x0436\x043D\x043E \x043F\x0440\x0438 \x0441\x043B\x0435\x0434\x0443\x044E\x0449\x0435\x043C \x0437\x0430\x043F\x0443\x0441\x043A\x0435 \x0438\x0433\x0440\x044B."), nullptr);
+		else
+			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x044C \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x043A\x0443, \x0438\x0433\x0440\x0430 \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C. \x0421\x043A\x0430\x0447\x0430\x0439\x0442\x0435 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E \x0441\x0430\x043C\x0438: \x0441\x0441\x044B\x043B\x043A\x0430 \x0435\x0441\x0442\x044C \x043D\x0430 t.me/nmteg"), nullptr);
+	}
+
+	void showFailure(Result result)
+	{
+		if (result == RESULT_CURRENT)
+			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x043E\x0432\x043E\x0439 \x0432\x0435\x0440\x0441\x0438\x0438 \x043F\x043E\x043A\x0430 \x043D\x0435\x0442."), nullptr);
+		else if (result == RESULT_NO_DISK)
+			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0441\x043E\x0445\x0440\x0430\x043D\x0438\x0442\x044C \x0444\x0430\x0439\x043B \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x044F. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435, \x0435\x0441\x0442\x044C \x043B\x0438 \x043C\x0435\x0441\x0442\x043E \x043D\x0430 \x0434\x0438\x0441\x043A\x0435 C."), nullptr);
+		else if (result == RESULT_DAMAGED)
+			MessageBoxYesNo(titleText(), UnicodeString(L"\x0424\x0430\x0439\x043B \x0441\x043A\x0430\x0447\x0430\x043B\x0441\x044F \x0441 \x043E\x0448\x0438\x0431\x043A\x043E\x0439, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x043D \x0443\x0434\x0430\x043B\x0451\x043D. \x0418\x0433\x0440\x0430 \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C.\n\n\x0421\x043A\x0430\x0447\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437?"), beginDownload, nullptr);
+		else
+			MessageBoxYesNo(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0441\x043A\x0430\x0447\x0430\x0442\x044C \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435 \x0438\x043D\x0442\x0435\x0440\x043D\x0435\x0442.\n\n\x041F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437? \x0421\x043A\x0430\x0447\x0430\x043D\x043D\x043E\x0435 \x043D\x0435 \x043F\x0440\x043E\x043F\x0430\x0434\x0451\x0442."), beginDownload, nullptr);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool parseVersion(const char *text, Int parts[3])
+{
+	const char *p = text;
+	for (Int i = 0; i < 3; ++i)
+	{
+		Int value = 0, digits = 0;
+		for (; *p >= '0' && *p <= '9' && digits < 4; ++p, ++digits)
+			value = value * 10 + (*p - '0');
+		if (digits == 0 || *p != (i < 2 ? '.' : 0))
+			return FALSE;
+		parts[i] = value;
+		++p;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void writeWireVersion(char (&field)[VERSION_TEXT_SIZE])
+{
+	memset(field, 0, sizeof(field));
+	strncpy_s(field, "NM" NMTEG_VERSION, _TRUNCATE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void readWireVersion(const char (&field)[VERSION_TEXT_SIZE], char (&version)[VERSION_TEXT_SIZE])
+{
+	memset(version, 0, sizeof(version));
+	if (field[0] != 'N' || field[1] != 'M')
+		return;
+	memcpy(version, field + 2, sizeof(version) - 2);
+	Int parts[3];
+	if (!parseVersion(version, parts))
+		version[0] = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+void start()
+{
+	if (s_started)
+		return;
+	s_started = TRUE;
+	if (isEnabled())
+		startWorker(FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ask()
+{
+	if (!s_offer || s_box != nullptr)
+		return;
+	s_offer = FALSE;
+	UnicodeString body;
+	body.format(L"\x0412\x044B\x0448\x043B\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs.\n\n\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443? \x041D\x0443\x0436\x043D\x043E \x0441\x043A\x0430\x0447\x0430\x0442\x044C %d \x041C\x0411. \x0421 \x0440\x0430\x0437\x043D\x044B\x043C\x0438 \x0432\x0435\x0440\x0441\x0438\x044F\x043C\x0438 \x0438\x0433\x0440\x0430\x0442\x044C \x0432\x043C\x0435\x0441\x0442\x0435 \x043D\x0435\x043B\x044C\x0437\x044F.",
+		s_info.version, NMTEG_VERSION, (Int)((s_info.size + 1024 * 1024 - 1) / (1024 * 1024)));
+	MatchLog::event("update: the player is asked about %s", s_info.version);
+	MessageBoxYesNo(titleText(), body, beginDownload, nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+void update()
+{
+	if (s_box != nullptr)
+	{
+		if (!isThere(s_box))
+			cancelDownload();	// as if the player had pressed Cancel
+		else if (!s_wantDownload)
+			updateBoxText();
+	}
+	if (s_wantDownload)
+	{
+		showBox();
+		if (s_working)
+			return;	// the look at the start, or a cancelled download that still waits for the server
+		s_wantDownload = FALSE;
+		s_offer = FALSE;
+		MatchLog::event("update: the download starts");
+		startWorker(TRUE);
+		return;
+	}
+	if (s_working || s_result == RESULT_NONE)
+		return;
+
+	const Result result = (Result)InterlockedExchange(&s_result, RESULT_NONE);
+	static const char *const names[] = { "none", "up to date", "newer version", "downloaded", "no network", "no disk", "damaged", "cancelled" };
+	MatchLog::event("update: %s, this is %s, latest %s, error %u", names[result], NMTEG_VERSION, s_info.version, s_error);
+	if (s_box == nullptr)
+	{
+		// the look at the start is silent when it finds nothing; a cancelled download never starts the setup
+		if (result == RESULT_NEWER)
+			s_offer = TRUE;
+		if (s_setupFile != INVALID_HANDLE_VALUE)
+		{
+			CloseHandle(s_setupFile);
+			s_setupFile = INVALID_HANDLE_VALUE;
+		}
+		return;
+	}
+	closeBox();
+	if (result == RESULT_READY)
+		startSetup();
+	else
+		showFailure(result);
+}
+
+//-------------------------------------------------------------------------------------------------
+void showMismatch(const char *hostVersion)
+{
+	if (s_box != nullptr || (s_mismatchBox != nullptr && isThere(s_mismatchBox)))
+		return;	// a game in a room asks again every two seconds
+	const UnicodeString title(L"\x0420\x0430\x0437\x043D\x044B\x0435 \x0432\x0435\x0440\x0441\x0438\x0438 \x0438\x0433\x0440\x044B");
+	Int parts[3];
+	const Bool known = parseVersion(hostVersion, parts);
+	const Int order = known ? compareVersions(hostVersion, NMTEG_VERSION) : -1;
+	MatchLog::event("update: not let in, this is %s, the host has %s", NMTEG_VERSION, known ? hostVersion : "an older one");
+	UnicodeString body;
+	if (!known)
+		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B \x0431\x043E\x043B\x0435\x0435 \x0441\x0442\x0430\x0440\x0430\x044F.\n\n\x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0435\x0433\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443: t.me/nmteg", NMTEG_VERSION);
+	else if (order < 0)
+		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B %hs.\n\n\x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0435\x0433\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443: \x043F\x0440\x0438 \x0437\x0430\x043F\x0443\x0441\x043A\x0435 \x043E\x043D\x0430 \x043F\x0440\x0435\x0434\x043B\x043E\x0436\x0438\x0442 \x044D\x0442\x043E \x0441\x0430\x043C\x0430.", NMTEG_VERSION, hostVersion);
+	else if (order == 0)
+		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0432\x0435\x0440\x0441\x0438\x044F \x0443 \x0432\x0430\x0441 \x043E\x0434\x043D\x0430, %hs, \x043D\x043E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B \x043E\x0442\x043B\x0438\x0447\x0430\x044E\x0442\x0441\x044F. \x041E\x0431\x044B\x0447\x043D\x043E \x044D\x0442\x043E \x043C\x043E\x0434 \x0438\x043B\x0438 \x0438\x0437\x043C\x0435\x043D\x0451\x043D\x043D\x044B\x0439 \x0444\x0430\x0439\x043B \x0443 \x043A\x043E\x0433\x043E-\x0442\x043E \x0438\x0437 \x0432\x0430\x0441.\n\n\x0423\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x0432\x0435\x0440\x0441\x0438\x044E %hs \x0437\x0430\x043D\x043E\x0432\x043E.", NMTEG_VERSION, NMTEG_VERSION);
+	else
+	{
+		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B %hs.\n\n", NMTEG_VERSION, hostVersion);
+		if (isEnabled())
+		{
+			body.concat(L"\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0432\x0430\x0448\x0443 \x0438\x0433\x0440\x0443 \x0441\x0435\x0439\x0447\x0430\x0441?");
+			s_mismatchBox = MessageBoxYesNo(title, body, beginDownload, nullptr);
+			return;
+		}
+		body.concat(L"\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x0435 \x0441\x0432\x043E\x044E \x0438\x0433\x0440\x0443: t.me/nmteg");
+	}
+	s_mismatchBox = MessageBoxOk(title, body, nullptr);
+}
+
+//-------------------------------------------------------------------------------------------------
+UnicodeString describeRefusedPlayer(const UnicodeString &name, const char *version)
+{
+	Int parts[3];
+	const Bool known = parseVersion(version, parts);
+	const Int order = known ? compareVersions(version, NMTEG_VERSION) : -1;
+	UnicodeString text;
+	if (!known)
+		text.format(L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0431\x043E\x043B\x0435\x0435 \x0441\x0442\x0430\x0440\x0430\x044F \x0432\x0435\x0440\x0441\x0438\x044F, \x0443 \x0432\x0430\x0441 %hs. \x042D\x0442\x043E\x043C\x0443 \x0438\x0433\x0440\x043E\x043A\x0443 \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443.", name.str(), NMTEG_VERSION);
+	else if (order == 0)
+		text.format(L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0432\x0435\x0440\x0441\x0438\x044F \x0442\x0430 \x0436\x0435, %hs, \x043D\x043E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B \x043E\x0442\x043B\x0438\x0447\x0430\x044E\x0442\x0441\x044F (\x043C\x043E\x0434?).", name.str(), NMTEG_VERSION);
+	else
+		text.format(order < 0 ? L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs. \x042D\x0442\x043E\x043C\x0443 \x0438\x0433\x0440\x043E\x043A\x0443 \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443."
+			: L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs. \x0412\x0430\x043C \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443.", name.str(), version, NMTEG_VERSION);
+	return text;
+}
+}

@@ -20,6 +20,7 @@
 
 #include "Common/CrashRecord.h"
 #include "Common/MatchLog.h"
+#include "Common/NmtegVersion.h"
 #include "gitinfo.h"
 
 #include <windows.h>
@@ -113,6 +114,7 @@ namespace
 		size_t used = 0;
 		addField(used, "state", s_state);
 		addField(used, "version", GitShortSHA1);
+		addField(used, "release", NMTEG_VERSION);
 		snprintf(number, sizeof(number), "%lu", GetCurrentProcessId());
 		addField(used, "pid", number);
 		addField(used, "start", s_start);

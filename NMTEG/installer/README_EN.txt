@@ -52,6 +52,11 @@ Epic Online Services: Epic receives a random number of your computer, the room
 code and your internet address; the player name is not sent there. Friends in a
 room connect directly, so they may see each other's addresses.
 
+Updates: at the start the game looks on GitHub for a newer version and asks
+whether to install it. Nothing is downloaded or changed unless you press "Yes".
+GitHub only sees your internet address, as with any web page. When the versions
+of two players differ, the game says who has to update.
+
 Return to a match: after a crash or a lost connection start the game again,
 the main menu offers to go back. After No, the button for the return stays at the
 bottom of the main menu. The army waits for the player for 5 minutes.

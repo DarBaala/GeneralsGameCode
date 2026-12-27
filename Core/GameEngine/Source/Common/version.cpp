@@ -31,6 +31,8 @@
 #include "GameClient/GameText.h"
 #include "Common/version.h"
 
+#include "Common/NmtegVersion.h"
+
 #include "gitinfo.h"
 
 Version *TheVersion = nullptr;	///< The Version singleton
@@ -318,7 +320,8 @@ UnicodeString Version::getUnicodeProductTitle() const
 
 UnicodeString Version::getUnicodeProductVersion() const
 {
-	return getUnicodeGitVersion();
+	// TheSuperHackers @tweak The release number: that is what players compare. The git version is in the logs.
+	return UnicodeString(L"" NMTEG_VERSION);
 }
 
 UnicodeString Version::getUnicodeProductAuthor() const

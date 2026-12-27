@@ -5,6 +5,8 @@
 - `rooms/`: `NMTEGRooms.exe`, a separate program for "NMTEG rooms" (play over the internet with a room code). It uses the Epic Online Services SDK, which is closed and not included here; the game itself does not link it. The product keys are settings in `NMTEGRooms.ini` and are not part of the source.
 - `installer/THIRD_PARTY.txt`: everything that is used, with authors and licenses.
 
+Every release needs `update.txt` beside the setup (`installer/build.cmd` writes it): the game reads it from the newest release to offer the update. The version is `NMTEG_VERSION` in `Core/GameEngine/Include/Common/NmtegVersion.h`, the tag `nmteg-<version>`.
+
 Game build used for the setup: CMake preset `win64` with `-DRTS_BUILD_OPTION_RETAIL_COMPATIBLE_GAME=OFF -DRTS_AUDIO_BACKEND=miniaudio -DRTS_BUILD_GENERALS=OFF`, configuration Release, target `z_generals`.
 
 License: GNU GPL v3 with the additional terms of Electronic Arts, see [LICENSE.md](../LICENSE.md).
