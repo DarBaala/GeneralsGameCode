@@ -8,6 +8,7 @@
 #include <ws2tcpip.h>
 #include <mstcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <mmsystem.h>
 #include <wincred.h>
 #ifndef SIO_UDP_CONNRESET
@@ -30,6 +31,7 @@
 #include "eos_p2p.h"
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "winmm.lib")
+#pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "advapi32.lib")
 using namespace std;
 
@@ -45,6 +47,7 @@ static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "cl
 
 // options
 static string o_config, o_log, o_identityFile;
+static double o_loseAt = 0, o_loseFor = 0; static bool o_loseSilent = false;
 static bool o_identityNew = false, o_testTransport = false, o_relay = false;
 static bool o_testSearch = false; // test only: "testsearch <code>" shows what a search finds
 static bool o_missJoin = false, o_dropFirstTry = false; // test only: planted faults for the two repairs
@@ -271,8 +274,11 @@ static void fail(const char* word, const char* text)
 }
 
 // ---------------------------------------------------------------- transport (EOS P2P or the loopback test transport)
+static double g_loseFrom = 0; // --test-lose-network A:S: A s after the first link nothing comes or goes for S s, the new address comes 4 s before the end
+static bool testLost() { return g_loseFrom && now() >= g_loseFrom && now() < g_loseFrom + o_loseFor; }
 static void transportSend(const string& to, uint8_t channel, const uint8_t* data, uint32_t len)
 {
+	if (testLost()) return;
 	if (o_testTransport) {
 		auto it = g_memberTestPort.find(to); if (it == g_memberTestPort.end()) return;
 		uint8_t b[1300]; size_t idl = g_meStr.size(); if (idl > 64 || 2 + idl + len > sizeof b) return;
@@ -410,6 +416,7 @@ static void pumpTransport()
 		EOS_P2P_ReceivePacketOptions r = {}; r.ApiVersion = EOS_P2P_RECEIVEPACKET_API_LATEST; r.LocalUserId = g_me; r.MaxDataSizeBytes = sizeof b;
 		EOS_ProductUserId from = nullptr; EOS_P2P_SocketId si = {}; uint8_t ch = 0; uint32_t n = 0;
 		if (EOS_P2P_ReceivePacket(N, &r, &from, &si, &ch, b, &n) != EOS_EResult::EOS_Success) break;
+		if (testLost()) continue;
 		fromPeer(idStr(from), ch, b, n);
 	}
 }
@@ -443,6 +450,47 @@ static void resetPeerLink(int n)
 	if (g_peer[n].conn == 1 || g_peer[n].conn == 2) setConn(n, 3);
 	g_peer[n].retryAt = now() + 0.5;
 	LOG("p2p link to %d renewed", n);
+}
+// The own network came back (a new address): a link that is down is opened again at once instead of at the end of its try. The
+// lower number of a pair does that itself; for the others a new session value makes them renew their link to this player.
+static HANDLE g_addrEvent = nullptr; static OVERLAPPED g_addrOv = {}; static set<uint32_t> g_addrs; static double g_addrAt = 0;
+static set<uint32_t> ownAddresses()
+{
+	set<uint32_t> r; ULONG size = 0; GetIpAddrTable(nullptr, &size, FALSE); vector<uint8_t> b(size + 512); size = (ULONG)b.size();
+	MIB_IPADDRTABLE* t = (MIB_IPADDRTABLE*)b.data();
+	if (GetIpAddrTable(t, &size, FALSE) == NO_ERROR) for (DWORD i = 0; i < t->dwNumEntries; i++) {
+		const uint32_t a = ntohl(t->table[i].dwAddr);
+		if (a && (a >> 24) != 127 && (a >> 16) != 0xA9FE) r.insert(a);
+	}
+	return r;
+}
+static void watchAddresses()
+{
+	if (!g_addrEvent) { g_addrEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr); g_addrs = ownAddresses(); }
+	HANDLE h = nullptr; g_addrOv = {}; g_addrOv.hEvent = g_addrEvent; NotifyAddrChange(&h, &g_addrOv);
+}
+static void newSession() { unsigned a = 0, b = 0; rand_s(&a); rand_s(&b); char t[20]; snprintf(t, sizeof t, "%08x%08x", a, b); g_session = t; }
+static void tickAddresses()
+{
+	if (o_loseFor && !g_loseFrom) for (int n = 1; n <= 8; n++) if (linkUp(n)) { g_loseFrom = now() + o_loseAt; break; }
+	static bool s_back = false;
+	if (g_loseFrom && !s_back && now() > g_loseFrom + o_loseFor - 4) { s_back = true; LOG("test: the network is back"); if (!o_loseSilent) g_addrAt = now(); }
+	if (g_addrEvent && WaitForSingleObject(g_addrEvent, 0) == WAIT_OBJECT_0) { g_addrAt = now(); watchAddresses(); }
+	if (!g_addrAt || now() - g_addrAt < 1) return; // the changes come in groups
+	g_addrAt = 0;
+	const set<uint32_t> old = g_addrs; g_addrs = ownAddresses();
+	bool more = g_loseFrom && now() > g_loseFrom + o_loseFor - 4; for (uint32_t a : g_addrs) if (!old.count(a)) more = true;
+	if (!more || !g_myNum || o_testTransport) return;
+	bool ask = false; int down = 0;
+	for (int n = 1; n <= 8; n++) if (n != g_myNum && !g_tab[n].empty() && !linkUp(n)) { down++; if (initiator(n)) { closePeer(n); g_peer[n].retryAt = 0; } else ask = true; }
+	if (down) say("note the network of this computer is back, %d links are opened again", down);
+	if (ask) { newSession(); g_lobbyDirty = true; }
+}
+
+static void EOS_CALL onNatType(const EOS_P2P_OnQueryNATTypeCompleteInfo* d)
+{
+	if (d->ResultCode != EOS_EResult::EOS_Success) { say("note router type: no answer (%s)", rs(d->ResultCode)); return; }
+	say("note router type: %s", d->NATType == EOS_ENATType::EOS_NAT_Open ? "open" : d->NATType == EOS_ENATType::EOS_NAT_Moderate ? "moderate" : d->NATType == EOS_ENATType::EOS_NAT_Strict ? "strict" : "unknown");
 }
 static void EOS_CALL onP2PRequest(const EOS_P2P_OnIncomingConnectionRequestInfo* d)
 {
@@ -1058,6 +1106,8 @@ static void afterLogin(EOS_ProductUserId u)
 			EOS_P2P_AddNotifyPeerConnectionInterrupted(N, &a3, nullptr, onP2PInterrupted);
 			EOS_P2P_AddNotifyPeerConnectionClosedOptions a4 = {}; a4.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONCLOSED_API_LATEST; a4.LocalUserId = g_me; a4.SocketId = &g_sock;
 			EOS_P2P_AddNotifyPeerConnectionClosed(N, &a4, nullptr, onP2PClosed);
+			EOS_P2P_QueryNATTypeOptions nq = {}; nq.ApiVersion = EOS_P2P_QUERYNATTYPE_API_LATEST; EOS_P2P_QueryNATType(N, &nq, nullptr, onNatType);
+			watchAddresses();
 		}
 	}
 	if (g_op != Op::None) beginOp();
@@ -1177,6 +1227,7 @@ static void timers()
 		if (!D) startRejoin(); else EOS_LobbyDetails_Release(D);
 	}
 	tickRejoin();
+	tickAddresses();
 	for (int n = 1; n <= 8; n++) {
 		Peer& p = g_peer[n];
 		if (!p.sesChangedAt || t - p.sesChangedAt < 4) continue;
@@ -1195,8 +1246,11 @@ static void timers()
 			if (o_testTransport || p.accepted) transportSend(g_tab[n], 1, ping, 6);
 			if (o_testTransport && p.conn && p.conn != 3 && t - p.lastPing > 5) setConn(n, 3);
 			// an attempt that brings no keepalive both ways within 10 s is closed and made again after 2 s
-			if (!o_testTransport && initiator(n) && p.accepted && !linkUp(n) && t - max(p.attemptAt, p.upAt) > 10) {
-				LOG("link to %d: no answer both ways in 10 s, trying again", n);
+			// A player never reached yet gets longer every second time: a slow way over Epic's relay may need more than 10 s.
+			const double limit = p.upAt < 0 && p.tries % 2 == 0 ? 25 : 10;
+			if (!o_testTransport && initiator(n) && p.accepted && !linkUp(n) && t - max(p.attemptAt, p.upAt) > limit) {
+				LOG("link to %d: no answer both ways in %.0f s, trying again", n, limit);
+				say("note no link to player %d in %.0f s, try %d", n, limit, p.tries);
 				closePeer(n); p.retryAt = t + 2;
 				if (p.conn == 1 || p.conn == 2) setConn(n, 3);
 			}
@@ -1255,7 +1309,7 @@ int main(int argc, char** argv)
 		ps.ControlMask = 0x4 /* PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION */; ps.StateMask = 0;
 		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &ps, sizeof ps);
 	}
-	{ unsigned a = 0, b = 0; rand_s(&a); rand_s(&b); char t[20]; snprintf(t, sizeof t, "%08x%08x", a, b); g_session = t; }
+	newSession();
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 	// switches: the command line, then NMTEGROOMS_ARGS if --allow-env-args is given (tests switch things on through the game)
 	vector<string> args(argv + 1, argv + argc);
@@ -1282,6 +1336,7 @@ int main(int argc, char** argv)
 		else if (a == "--identity-file" && more) o_identityFile = args[++i];
 		else if (a == "--test-transport") o_testTransport = true;
 		else if (a == "--relay") o_relay = true;
+		else if ((a == "--test-lose-network" || a == "--test-lose-network-silent") && more) { sscanf_s(args[++i].c_str(), "%lf:%lf", &o_loseAt, &o_loseFor); o_loseSilent = a.back() == 't'; } // silent: the new address goes unseen
 		else if (a == "--test-miss-join") o_missJoin = true;
 		else if (a == "--test-drop-first-try") o_dropFirstTry = true;
 		else if (a == "--test-search") o_testSearch = true;

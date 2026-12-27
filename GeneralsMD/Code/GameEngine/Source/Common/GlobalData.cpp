@@ -1296,7 +1296,18 @@ Int GlobalData::getDefaultRenderFpsLimit() const
 		return RenderFpsPreset::UncappedFpsValue; // Also stays uncapped if a script switches the limit back on.
 	if (m_renderFpsLimit > 0)
 		return m_renderFpsLimit;
-	return m_framesPerSecondLimit;
+	if (m_headless)
+		return m_framesPerSecondLimit;
+	// The game speed does not depend on the render fps, so matches without a network and loaded games are drawn as often as the
+	// screen shows pictures, and not only FramesPerSecondLimit (30) times per second. Network matches have no limit.
+	const Int MIN_DEFAULT_FPS = 60, MAX_DEFAULT_FPS = 240;
+	Int screenFps = 0;
+	DEVMODEA mode;
+	memset(&mode, 0, sizeof(mode));
+	mode.dmSize = sizeof(mode);
+	if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &mode))
+		screenFps = (Int)mode.dmDisplayFrequency;	// 0 and 1 mean the default of the hardware
+	return max(m_framesPerSecondLimit, clamp(MIN_DEFAULT_FPS, screenFps, MAX_DEFAULT_FPS));
 }
 
 void GlobalData::applyRenderFpsLimitOption()

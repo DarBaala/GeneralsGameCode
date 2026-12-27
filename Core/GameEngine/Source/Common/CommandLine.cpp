@@ -1433,18 +1433,6 @@ Int parseTestHang(char *args[], int num)
 	return 1;
 }
 
-// TheSuperHackers @feature Test only: a lost computer presses Reconnect by itself every S seconds (-autoReconnect S).
-UnsignedInt TheTestAutoReconnect = 0;
-Int parseTestAutoReconnect(char *args[], int num)
-{
-	if (num > 1)
-	{
-		TheTestAutoReconnect = (UnsignedInt)atoi(args[1]);
-		return 2;
-	}
-	return 1;
-}
-
 // TheSuperHackers @test -rejoin: with -lanTest, the copy starts from its return file instead of a new match (see MatchReturn).
 Bool TheTestRejoin = FALSE;
 Int parseTestRejoin(char *args[], int num)
@@ -2113,7 +2101,6 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testLogicFps", parseTestLogicFps },
 	{ "-logDelay", parseLogDelay },
 	{ "-testHang", parseTestHang },
-	{ "-autoReconnect", parseTestAutoReconnect },
 	{ "-rejoin", parseTestRejoin },
 	{ "-lanLobby", parseTestLanLobby },
 	{ "-returnAsk", parseTestReturnAsk },

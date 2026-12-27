@@ -37,6 +37,7 @@ namespace
 	const UnsignedInt READY_TIMEOUT = 20 * 1000;			// the helper says ready (no network needed for that)
 	const UnsignedInt REQUEST_TIMEOUT = 60 * 1000;				// create or join: the helper answers itself before, this is the last guard
 	const UnsignedInt STOP_WAIT = 1500;								// stop: the helper may take this long to leave the room
+	const UnsignedInt OWNER_LINK_HINT = 40 * 1000;		// a guest without a link to the owner is told what to try after this
 	const Int MAX_LINE = 512;
 	const Int BUFFER_SIZE = 64 * 1024;
 	const Int MAX_SOCKETS = 8;
@@ -386,6 +387,12 @@ namespace
 
 	void handleLine(char *line)
 	{
+		// something for the log only: the type of the router, why a link is missing
+		if (strncmp(line, "note ", 5) == 0)
+		{
+			MatchLog::event("rooms: %s", line + 5);
+			return;
+		}
 		char *words[4] = { nullptr, nullptr, nullptr, nullptr };
 		Int count = 0;
 		char *p = line;
@@ -957,6 +964,16 @@ UnicodeString getStatusText()
 		{
 			UnicodeString code;
 			code.translate(s_code);
+			// TheSuperHackers @tweak DarBaala 27/12/2026 In the room but without a link to its owner the screen seemed to do nothing.
+			const PeerState owner = s_peers[s_ownerNumber];
+			if (s_ownerNumber != s_myNumber && owner != PEER_DIRECT && owner != PEER_RELAY)
+			{
+				if (timeGetTime() - s_stateTime < OWNER_LINK_HINT)
+					text.format(L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 %ls. \x0421\x043E\x0435\x0434\x0438\x043D\x044F\x044E\x0441\x044C \x0441 \x0445\x043E\x0437\x044F\x0438\x043D\x043E\x043C...", code.str());
+				else
+					text = L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0445\x043E\x0437\x044F\x0438\x043D\x043E\x043C. \x0412\x044B\x043A\x043B\x044E\x0447\x0438\x0442\x0435 VPN \x0438\x043B\x0438 \x0438\x0433\x0440\x0430\x0439\x0442\x0435 \x0447\x0435\x0440\x0435\x0437 Radmin.";
+				break;
+			}
 			text.format(L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 %ls", code.str());
 			break;
 		}
