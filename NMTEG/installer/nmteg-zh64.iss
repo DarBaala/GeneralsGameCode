@@ -21,7 +21,7 @@
   #define PatchVersion "2.9.0"
 #endif
 #ifndef TexturesBig
-  #define TexturesBig "C:\zh64\textures\pack_ground\!ZH_HD_Textures.big"
+  #define TexturesBig "C:\zh64\textures\pack_300\!ZH_HD_Textures.big"
 #endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
