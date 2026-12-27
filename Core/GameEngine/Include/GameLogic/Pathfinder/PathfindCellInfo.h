@@ -33,6 +33,7 @@ public:
 
 	static PathfindCellInfo * getACellInfo(PathfindCell *cell, const ICoord2D &pos);
 	static void releaseACellInfo(PathfindCellInfo *theInfo);
+	static Bool hasFreeCellInfo() { return s_firstFree != nullptr; }
 
 protected:
 	static PathfindCellInfo *s_infoArray;

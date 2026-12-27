@@ -187,6 +187,10 @@ void Pathfinder::reset()
 
 	m_ignoreObstacleID = INVALID_ID;
 	m_isTunneling = false;
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	m_ranOutOfCellInfos = false;
+	m_isRoughSearchComplete = false;
+#endif
 
 	m_moveAlliesDepth = 0;
 #if !RETAIL_COMPATIBLE_PATHFINDING
@@ -2690,6 +2694,9 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 
 	m_zoneManager.clearPassableFlags();
 	Path *hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	const Bool gotRoughPath = hPat != nullptr;
+#endif
 	if (hPat) {
 		deleteInstance(hPat);
 	}	else {
@@ -2697,6 +2704,24 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 	}
 
 	Path *pat = internalFindPath(obj, locomotorSet, from, rawTo);
+
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	// TheSuperHackers @bugfix A long way round, for example to the other side of a canyon, needs more cells than there are cell
+	// infos. The search then ended without a path and the units waited at the edge for the rest of the match. The hierarchical
+	// search does find such a way, if it may leave a block at any of its cells, and the cells along it are few enough.
+	if (pat == nullptr && m_ranOutOfCellInfos && !gotRoughPath) {
+		m_zoneManager.clearPassableFlags();
+		m_isRoughSearchComplete = true;
+		hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
+		m_isRoughSearchComplete = false;
+		if (hPat) {
+			deleteInstance(hPat);
+			pat = internalFindPath(obj, locomotorSet, from, rawTo);
+		}	else {
+			m_zoneManager.setAllPassable();
+		}
+	}
+#endif
 	if (pat!=nullptr) {
 		return pat;
 	}
@@ -2718,6 +2743,10 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 #ifdef DEBUG_LOGGING
 	Int startTimeMS = ::GetTickCount();
 #endif
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	m_ranOutOfCellInfos = false;
+#endif
+
 	Bool centerInCell = true;
 	Int radius = 0;
 	if (obj) {
@@ -2923,6 +2952,9 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 	}
 
 	// failure - goal cannot be reached
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	m_ranOutOfCellInfos = !PathfindCellInfo::hasFreeCellInfo();
+#endif
 #if defined(RTS_DEBUG)
 #ifdef INTENSE_DEBUG
 	DEBUG_LOG(("internal find path FAILURE..."));
@@ -3704,12 +3736,17 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 		if (newCell->hasInfo() && (newCell->getOpen() || newCell->getClosed())) return; // already looked at this one.
 #else
+#if RETAIL_COMPATIBLE_PATHFINDING
 		if( !newCell->hasInfo() )
 		{
  			return;
 		}
+#else
+		if (!newCell->hasInfo() && !m_isRoughSearchComplete)
+			return;
+#endif
 
-		if( newCell->getOpen() || newCell->getClosed() )
+		if( newCell->hasInfo() && (newCell->getOpen() || newCell->getClosed()) )
 			return; // already looked at this one.
 #endif
 
@@ -3749,6 +3786,8 @@ void Pathfinder::processHierarchicalCell( const ICoord2D &scanCell, const ICoord
 		// TheSuperHackers @bugfix Caball009 14/09/2026 Check newCell->m_info before accessing it to prevent a possible crash.
 		// The Zero Hour / non-retail compatible pathfinding code performs this check earlier in the function.
 		if (newCell->allocateInfo(scanCell) && !newCell->getOpen() && !newCell->getClosed())
+#elif !RETAIL_COMPATIBLE_PATHFINDING
+		if (newCell->allocateInfo(scanCell))
 #endif
 		{
 			newCell->putOnClosedList(m_closedList);
