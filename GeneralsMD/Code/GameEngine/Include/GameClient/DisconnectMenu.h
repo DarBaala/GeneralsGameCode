@@ -45,6 +45,7 @@ public:
 	Bool isScreenVisible() { return m_menuState == DISCONNECTMENUSTATETYPE_SCREENON; }
 
 	void setWaitText(const UnicodeString &text);	///< the one text of the strip: who is waited for and how long
+	Bool isQuitClicked();													///< while the game loop is held (repair of a match) the button gets no messages: ask here
 	void showChat(UnicodeString text);
 
 	void quitGame();

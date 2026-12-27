@@ -275,6 +275,10 @@ protected:
 	UnsignedInt m_resyncStartTime;
 	UnsignedInt m_resyncLastDraw;
 	UnsignedInt m_resyncLastNotice;
+	UnsignedInt m_resyncLastText;
+	Bool m_resyncStrip;								///< The waiting strip is shown for the repair and hidden again after it.
+	Int m_resyncReturnSlot;						///< Who comes back into the match in this hold, -1: a repair, -2: this computer.
+	void updateResyncStrip(UnsignedInt now, UnsignedInt waited);
 	void leaveAfterResync();
 	Bool writeResyncFile(const AsciiString &path);
 
@@ -388,6 +392,9 @@ Network::Network()
 	m_resyncStartTime = 0;
 	m_resyncLastDraw = 0;
 	m_resyncLastNotice = 0;
+	m_resyncLastText = 0;
+	m_resyncStrip = FALSE;
+	m_resyncReturnSlot = -1;
 	m_resyncBytes = 0;
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
@@ -555,6 +562,7 @@ namespace
 		RESYNC_LOAD_RESERVE = 12 * 1000,				// kept for unpacking and loading the save after a transfer: 0.25 s measured, a slow PC late in a match perhaps 10 s
 		RESYNC_NOTICE_TIME = 5 * 1000,
 		RESYNC_DRAW_TIME = 100,
+		RESYNC_STRIP_TIME = 2 * 1000,					// most repairs are over before: no strip for them
 		RESYNC_SILENCE_TIMEOUT = 45 * 1000,			// a computer sends nothing for a while when it loads the map
 		SPOT_LOAD_FAILED = 300,									// file progress of a computer whose spot repair did not work
 		SPOT_SILENCE_TIMEOUT = 30 * 1000,				// nobody loads a map in the spot repair; a computer that hangs for 20 s must still count
@@ -789,20 +797,18 @@ Bool Network::serviceResync()
 	const UnsignedInt waited = now - m_resyncStartTime;
 	if (m_resyncAbandoned)
 		return FALSE;
-	extern HWND ApplicationHWnd;
-	const Bool escape = !TheGlobalData->m_headless && ApplicationHWnd != nullptr && GetForegroundWindow() == ApplicationHWnd
-		&& (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
-	if (waited > RESYNC_HARD_LIMIT || escape)
+	// TheSuperHackers @tweak DarBaala 27/12/2026 Esc no longer leaves the match here: it was pressed without knowing that. The strip has a button.
+	const Bool leave = m_resyncDrawAllowed && TheDisconnectMenu != nullptr && TheDisconnectMenu->isQuitClicked();
+	if (waited > RESYNC_HARD_LIMIT || leave)
 	{
 		m_resyncAbandoned = TRUE;
-		MatchLog::event("repair given up after %u ms: %s", waited, escape ? "the player left with Esc" : "hard limit");
-		if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: repair given up after %u ms (%s)\n", now, waited, escape ? "Esc" : "hard limit"); fflush(stdout); }
+		MatchLog::event("repair given up after %u ms: %s", waited, leave ? "the player pressed the leave button" : "hard limit");
+		if (FrameShots::getLanTestSlot() >= 0) { printf("RS %u: repair given up after %u ms (%s)\n", now, waited, leave ? "button" : "hard limit"); fflush(stdout); }
 		return FALSE;
 	}
 	if (now - m_resyncLastNotice >= RESYNC_NOTICE_TIME && waited >= RESYNC_NOTICE_TIME)
 	{
 		m_resyncLastNotice = now;
-		UnicodeString silent;
 		char logText[200];
 		Int used = snprintf(logText, sizeof(logText), "repair waits %u s", waited / 1000);
 		for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -812,25 +818,12 @@ Bool Network::serviceResync()
 			const UnsignedInt last = m_conMgr->getLastPacketTime(i);
 			if (last != 0 && now - last < 5000)
 				continue;
-			const GameSlot *slot = TheGameInfo ? TheGameInfo->getConstSlot(i) : nullptr;
-			if (!silent.isEmpty())
-				silent.concat(L", ");
-			silent.concat(slot ? slot->getName() : UnicodeString(L"?"));
 			if (used > 0 && used < (Int)sizeof(logText))
 				used += snprintf(logText + used, sizeof(logText) - used, "; slot %d silent for %.1f s", i, last ? (now - last) / 1000.0f : -1.0f);
 		}
 		MatchLog::event("%s", logText);
-		UnicodeString line;
-		line.format(L"\x0412\x043E\x0441\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435: %u \x0441 \x0438\x0437 %u. Esc \x2014 \x0432\x044B\x0439\x0442\x0438 / Repairing: %u s of %u. Esc leaves the match.",
-			waited / 1000, (UnsignedInt)RESYNC_HARD_LIMIT / 1000, waited / 1000, (UnsignedInt)RESYNC_HARD_LIMIT / 1000);
-		TheInGameUI->message(line);
-		if (!silent.isEmpty())
-		{
-			UnicodeString who;
-			who.format(L"\x041C\x043E\x043B\x0447\x0430\x0442 / Silent: %ls", silent.str());
-			TheInGameUI->message(who);
-		}
 	}
+	updateResyncStrip(now, waited);
 	if (m_resyncDrawAllowed && !TheGlobalData->m_headless && now - m_resyncLastDraw >= RESYNC_DRAW_TIME)
 	{
 		m_resyncLastDraw = now;
@@ -838,6 +831,47 @@ Bool Network::serviceResync()
 	}
 #endif
 	return TRUE;
+}
+
+// TheSuperHackers @feature DarBaala 27/12/2026 The same strip as for a lost connection: what is going on, who is missing, and the button to leave.
+void Network::updateResyncStrip(UnsignedInt now, UnsignedInt waited)
+{
+	if (TheDisconnectMenu == nullptr || TheGlobalData->m_headless || !m_resyncDrawAllowed || waited < RESYNC_STRIP_TIME)
+		return;
+	if (!m_resyncStrip)
+	{
+		if (TheDisconnectMenu->isScreenVisible())
+			return;	// the strip of the lost connection is there already, with its own text
+		TheDisconnectMenu->showScreen();
+		m_resyncStrip = TRUE;
+		m_resyncLastText = now - 1000;
+	}
+	if (now - m_resyncLastText < 1000)
+		return;
+	m_resyncLastText = now;
+
+	UnicodeString silent;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (i == (Int)getLocalPlayerID() || !m_conMgr->isPlayerConnected(i))
+			continue;
+		const UnsignedInt last = m_conMgr->getLastPacketTime(i);
+		if (last != 0 && now - last < 5000)
+			continue;
+		if (!silent.isEmpty())
+			silent.concat(L", ");
+		silent.concat(m_conMgr->getPlayerName(i));
+	}
+	UnicodeString text;
+	if (m_resyncReturnSlot >= 0)
+		text.format(L"\x00AB%ls\x00BB \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x0442\x0441\x044F \x0432 \x0431\x043E\x0439, \x0436\x0434\x0451\x043C: %u \x0441", m_conMgr->getPlayerName(m_resyncReturnSlot).str(), waited / 1000);
+	else if (m_resyncReturnSlot == -2)
+		text.format(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x043C\x0441\x044F \x0432 \x0431\x043E\x0439. \x0416\x0434\x0451\x043C: %u \x0441", waited / 1000);
+	else if (!silent.isEmpty())
+		text.format(L"\x0412\x043E\x0441\x0441\x0442\x0430\x043D\x0430\x0432\x043B\x0438\x0432\x0430\x0435\x043C \x0431\x043E\x0439. \x041D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442: %ls. \x0416\x0434\x0451\x043C: %u \x0441", silent.str(), waited / 1000);
+	else
+		text.format(L"\x0418\x0433\x0440\x044B \x0440\x0430\x0437\x043E\x0448\x043B\x0438\x0441\x044C. \x0412\x043E\x0441\x0441\x0442\x0430\x043D\x0430\x0432\x043B\x0438\x0432\x0430\x0435\x043C \x0431\x043E\x0439, \x043E\x043D \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x0442\x0441\x044F \x0441\x0430\x043C. \x0416\x0434\x0451\x043C: %u \x0441", waited / 1000);
+	TheDisconnectMenu->setWaitText(text);
 }
 
 // TheSuperHackers @feature The repair took too long or the player left it: this computer leaves the match the normal way.
@@ -1633,12 +1667,17 @@ Bool Network::performResync()
 		}
 	}
 	Bool result;
+	m_resyncStrip = FALSE;
+	m_resyncReturnSlot = m_returnLoadRequested ? -2 : (m_returnRequested ? m_returnSlot : -1);
 	if (m_returnLoadRequested)
 		result = performReturnAsReturner();
 	else if (m_returnRequested)
 		result = performReturn();
 	else
 		result = performResyncSteps();
+	if (m_resyncStrip && TheDisconnectMenu != nullptr)
+		TheDisconnectMenu->hideScreen();
+	m_resyncStrip = FALSE;
 	TheFramePacer->setWaitingForPlayers(FALSE);
 	return result;
 }

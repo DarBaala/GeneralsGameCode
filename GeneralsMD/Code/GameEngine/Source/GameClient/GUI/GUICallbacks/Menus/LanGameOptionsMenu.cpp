@@ -936,6 +936,14 @@ void DeinitLanGameGadgets()
 //-------------------------------------------------------------------------------------------------
 void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 {
+	// TheSuperHackers @bugfix DarBaala 27/12/2026 A crash after the score screen: when the room (or the network) was lost, the LAN game
+	// is gone by then, and this screen has nothing to show. Back to the screen before it, as after any other match.
+	if (TheLAN == nullptr || TheLAN->GetMyGame() == nullptr)
+	{
+		MatchLog::event("ui: no LAN game any more, the game options screen is left at once");
+		TheShell->popImmediate();
+		return;
+	}
 	if (TheLAN->GetMyGame() && TheLAN->GetMyGame()->isGameInProgress())
 	{
 		// If we init while the game is in progress, we are really returning to the menu
