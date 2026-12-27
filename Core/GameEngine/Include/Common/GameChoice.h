@@ -1,0 +1,54 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2026 TheSuperHackers
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// TheSuperHackers @feature DarBaala 27/12/2026 One program, two games: the original Zero Hour and the mod Contra.
+// The player chooses in a small window at every start, before anything of the game is loaded.
+// Contra lies in the folder Contra beside the program. Its archives are called *.ctr, because the original game loads every
+// *.big it finds below its folder. It keeps its saves, replays, maps and its unfinished match apart from the original game;
+// the options (screen, sound, keys) are common.
+
+#pragma once
+
+#include "Lib/BaseType.h"
+
+struct HINSTANCE__;
+
+namespace GameChoice
+{
+	Bool isContra();
+
+	/// -game contra|original: the game without the window.
+	Bool setFromCommandLine(const char *name);
+
+	/// Shows the window when a player starts the game. FALSE: the window was closed, the game does not start.
+	Bool choose(HINSTANCE__ *instance);
+
+	/// Points the program to the files and the folder of the chosen game. Call once, before the archives are opened.
+	void apply();
+
+	/// The folder for the options, the logs and the crash reports of both games, with a closing backslash.
+	const char *getCommonUserDataDir();
+
+	/// The picture shown while the game loads, nullptr for the one of the original game.
+	const char *getSplashFile();
+
+	/// The version told to other players. The one of Contra has a zero more in its last number ("2.9.00"): it compares as equal,
+	/// also in older versions, and shows which game it is.
+	const char *getWireVersion();
+	Bool isContraVersion(const char *version);
+}

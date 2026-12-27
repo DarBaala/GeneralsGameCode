@@ -411,6 +411,9 @@ void BIGFileSystem::loadMods()
 	if (TheGlobalData->m_modDir.isNotEmpty())
 	{
 		MAYBE_UNUSED Bool ret = loadArchiveFilesFromDirectory(TheGlobalData->m_modDir, "*.big", TRUE);
+		// Our Contra lies below the game folder, where every *.big belongs to the original game.
+		if (loadArchiveFilesFromDirectory(TheGlobalData->m_modDir, "*.ctr", TRUE))
+			ret = TRUE;
 		(void)ret;
 		DEBUG_ASSERTLOG(ret, ("loadArchiveFilesFromDirectory(%s) returned FALSE!", TheGlobalData->m_modDir.str()));
 	}

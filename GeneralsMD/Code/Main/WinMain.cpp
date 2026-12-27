@@ -69,6 +69,7 @@
 #include "MiniDumper/MiniDumper.h"
 #endif
 #include "Common/CrashRecord.h"
+#include "Common/GameChoice.h"
 #include "Common/MatchLog.h"
 #include <exception>
 #include <signal.h>
@@ -957,6 +958,11 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 		CommandLine::parseCommandLineForStartup();
 
+		// TheSuperHackers @feature DarBaala 27/12/2026 The player chooses between the original game and Contra at every start.
+		if (!GameChoice::choose(hInstance))
+			return exitcode;
+		GameChoice::apply();
+
 
 		#ifdef RTS_DEBUG
 			// Turn on Memory heap tracking
@@ -995,12 +1001,14 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// in release, the file only ever lives in the root dir
 		// TheSuperHackers @feature A folder shared with Generals keeps one splash picture per game.
 		const char *splashFile = (GetFileAttributes("Install_Final_ZeroHour.bmp") != INVALID_FILE_ATTRIBUTES) ? "Install_Final_ZeroHour.bmp" : "Install_Final.bmp";
+		if (GameChoice::getSplashFile() != nullptr)
+			splashFile = GameChoice::getSplashFile();
 		gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, splashFile, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
 #endif
 
 #ifdef RTS_ENABLE_CRASHDUMP
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup
-		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'Z');
+		MiniDumper::initMiniDumper(GameChoice::getCommonUserDataDir(), 'Z');
 #endif
 		// TheSuperHackers @feature A limit for test copies on one computer.
 		if (!rts::ClientInstance::claimTestSlot())
@@ -1011,8 +1019,8 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		}
 
 		// TheSuperHackers @feature The match log of this run, written to the disk by its own thread; the record of the run uses it too.
-		MatchLog::init(TheGlobalData->getPath_UserData().str());
-		CrashRecord::init(TheGlobalData->getPath_UserData().str());
+		MatchLog::init(GameChoice::getCommonUserDataDir());
+		CrashRecord::init(GameChoice::getCommonUserDataDir());
 		CrashRecord::startWatchdog();
 
 		// register windows class and create application window

@@ -32,6 +32,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameChoice.h"
 #include "Common/GameEngine.h"
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
@@ -669,7 +670,7 @@ namespace
 	{
 		static Bool s_checkedSize = FALSE;
 		AsciiString path;
-		path.format("%sSpotRepair.log", TheGlobalData->getPath_UserData().str());
+		path.format("%sSpotRepair.log", GameChoice::getCommonUserDataDir());
 		const char *mode = "a";
 		if (!s_checkedSize)
 		{

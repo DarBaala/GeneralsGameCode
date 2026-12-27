@@ -36,6 +36,7 @@
 //-----------------------------------------------------------------------------
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+#include "Common/GameChoice.h"
 #include "Common/GameSpyMiscPreferences.h"
 #include "Common/UserPreferences.h"
 #include "Common/LadderPreferences.h"
@@ -120,7 +121,8 @@ Bool UserPreferences::load(AsciiString fname)
 //	if (strstr(fname.str(), "\\"))
 //		throw INI_INVALID_DATA;	// must be a leaf name
 
-	m_filename = TheGlobalData->getPath_UserData();
+	// TheSuperHackers @feature Contra has a folder of its own, but the options are common to both games.
+	m_filename = fname.startsWithNoCase("Options") ? GameChoice::getCommonUserDataDir() : TheGlobalData->getPath_UserData().str();
 	m_filename.concat(fname);
 
 	FILE *fp = fopen(m_filename.str(), "r");

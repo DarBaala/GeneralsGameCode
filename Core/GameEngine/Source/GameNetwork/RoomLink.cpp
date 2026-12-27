@@ -22,6 +22,7 @@
 
 #include "GameNetwork/RoomLink.h"
 #include "GameNetwork/udp.h"
+#include "Common/GameChoice.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
@@ -783,7 +784,7 @@ Bool start()
 	}
 	MatchLog::event("rooms: the helper was started");
 	setState(STATE_STARTING);
-	sendLine("hello 1 %u %08X%08X %s", (unsigned)gamePort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC, NMTEG_VERSION);
+	sendLine("hello 1 %u %08X%08X %s", (unsigned)gamePort, TheGlobalData->m_exeCRC, TheGlobalData->m_iniCRC, GameChoice::getWireVersion());
 	return TRUE;
 }
 

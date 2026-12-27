@@ -22,6 +22,7 @@
 
 #include "Common/CommandLine.h"
 #include "Common/crc.h"
+#include "Common/GameChoice.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "GameClient/MapUtil.h"
@@ -111,8 +112,10 @@ namespace
 	}
 
 	/// <-userDataDir>\MatchReturn.dat, else %LOCALAPPDATA%\NMTEG\MatchReturn.dat. Not the Documents folder: it may be synchronized.
-	Bool getPath(wchar_t *path, size_t size)
+	/// The match of Contra has a file of its own, MatchReturnContra.dat.
+	Bool getPath(wchar_t *path, size_t size, Bool contra = GameChoice::isContra())
 	{
+		const wchar_t *const leaf = contra ? L"MatchReturnContra.dat" : L"MatchReturn.dat";
 		const char *overrideDir = CommandLine::getUserDataDirOverride();
 		if (overrideDir != nullptr)
 		{
@@ -120,12 +123,12 @@ namespace
 			if (MultiByteToWideChar(CP_ACP, 0, overrideDir, -1, dir, MAX_PATH) == 0)
 				return FALSE;
 			const size_t length = wcslen(dir);
-			return swprintf_s(path, size, (length > 0 && (dir[length - 1] == L'\\' || dir[length - 1] == L'/')) ? L"%sMatchReturn.dat" : L"%s\\MatchReturn.dat", dir) > 0;
+			return swprintf_s(path, size, (length > 0 && (dir[length - 1] == L'\\' || dir[length - 1] == L'/')) ? L"%s%s" : L"%s\\%s", dir, leaf) > 0;
 		}
 		wchar_t *local = nullptr;
 		if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) || local == nullptr)
 			return FALSE;
-		const Bool ok = swprintf_s(path, size, L"%s\\NMTEG\\MatchReturn.dat", local) > 0;
+		const Bool ok = swprintf_s(path, size, L"%s\\NMTEG\\%s", local, leaf) > 0;
 		CoTaskMemFree(local);
 		return ok;
 	}
@@ -143,10 +146,10 @@ namespace
 	enum LoadResult { LOAD_OK, LOAD_NO_FILE, LOAD_DAMAGED };
 
 	/// The file is untrusted input: every size, slot and the checksum are checked.
-	LoadResult load(Loaded *out)
+	LoadResult load(Loaded *out, Bool contra = GameChoice::isContra())
 	{
 		wchar_t path[MAX_PATH];
-		if (!getPath(path, MAX_PATH))
+		if (!getPath(path, MAX_PATH, contra))
 			return LOAD_NO_FILE;
 		HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (file == INVALID_HANDLE_VALUE)
@@ -272,6 +275,15 @@ void forget()
 		memcpy(s_forgottenToken, s_lastToken, TOKEN_SIZE);
 		s_hasForgotten = TRUE;
 	}
+}
+
+Bool isUnfinished(Bool contra)
+{
+	Loaded loaded;
+	if (load(&loaded, contra) != LOAD_OK)
+		return FALSE;
+	const Int64 age = nowUtc() - loaded.header.writtenUtc;
+	return age >= 0 && age <= MAX_AGE;
 }
 
 Bool isOffered(UnicodeString *why)

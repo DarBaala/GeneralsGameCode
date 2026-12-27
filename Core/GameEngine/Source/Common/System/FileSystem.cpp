@@ -214,7 +214,11 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	const Char* key = getFileExistKey(keyBuffer, ARRAY_SIZE(keyBuffer), filename);
 #endif
 
-	if ( TheLocalFileSystem != nullptr )
+	// TheSuperHackers @bugfix The game folder holds the original skirmish scripts as loose files. They must not
+	// replace the scripts of a mod, or its computer players sell everything they own and never build.
+	const Bool useModFile = TheArchiveFileSystem != nullptr && (access & File::WRITE) == 0 && TheArchiveFileSystem->isModFile(filename);
+
+	if ( TheLocalFileSystem != nullptr && !useModFile )
 	{
 		if (instance != 0)
 		{
@@ -283,7 +287,7 @@ Bool FileSystem::doesFileExist(const Char *filename, FileInstance instance) cons
 	}
 #endif
 
-	if (TheLocalFileSystem->doesFileExist(filename))
+	if (!TheArchiveFileSystem->isModFile(filename) && TheLocalFileSystem->doesFileExist(filename))
 	{
 		if (instance == 0)
 		{
@@ -345,7 +349,7 @@ Bool FileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, Fi
 	}
 	memset(fileInfo, 0, sizeof(*fileInfo));
 
-	if (TheLocalFileSystem->getFileInfo(filename, fileInfo)) {
+	if (!TheArchiveFileSystem->isModFile(filename.str()) && TheLocalFileSystem->getFileInfo(filename, fileInfo)) {
 		if (instance == 0) {
 			return TRUE;
 		}

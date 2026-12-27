@@ -145,6 +145,9 @@ public:
 
 	virtual void loadMods() = 0;
 
+	/// TheSuperHackers @bugfix Is this one of the files the running mod brings? Such a file wins over a loose file in the game folder.
+	Bool isModFile(const Char *filename) const;
+
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 
 	/// TheSuperHackers @feature The file names of all loaded archives, as they were opened (for FileCacheWarmer).
@@ -170,6 +173,7 @@ protected:
 	virtual void loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool overwrite = FALSE);	///< load the archive file's header information and apply it to the global archive directory tree.
 
 	ArchiveFileMap m_archiveFileMap;
+	std::set<AsciiString> m_modFiles; ///< Lower case paths of all files that came from the archives of a mod
 	ArchivedDirectoryInfo m_rootDirectory;
 };
 

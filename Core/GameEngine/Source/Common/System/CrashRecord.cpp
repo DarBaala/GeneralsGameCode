@@ -19,6 +19,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/CrashRecord.h"
+#include "Common/GameChoice.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
 #include "gitinfo.h"
@@ -115,6 +116,7 @@ namespace
 		addField(used, "state", s_state);
 		addField(used, "version", GitShortSHA1);
 		addField(used, "release", NMTEG_VERSION);
+		addField(used, "game", GameChoice::isContra() ? "Contra" : "Zero Hour");
 		snprintf(number, sizeof(number), "%lu", GetCurrentProcessId());
 		addField(used, "pid", number);
 		addField(used, "start", s_start);

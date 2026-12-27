@@ -30,6 +30,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Pathfinder/PathfindCellList.h"
 #include "Common/CRCDebug.h"
+#include "Common/GameChoice.h"
 #include "Common/FrameRateLimit.h"
 #include "Common/FrameProfile.h"
 #include "Common/FrameShots.h"
@@ -407,6 +408,12 @@ Int parseStateTrace(char *[], int)
 Int parseStateTraceCalls(char *[], int num)
 {
 	return num > 1 ? 2 : 1;
+}
+
+// TheSuperHackers @feature -game contra|original: start that game without the choice window.
+Int parseGame(char *args[], int num)
+{
+	return (num > 1 && GameChoice::setFromCommandLine(args[1])) ? 2 : 1;
 }
 
 Int parseUserDataDir(char *args[], int num)
@@ -1998,6 +2005,7 @@ static CommandLineParam paramsForStartup[] =
 	{ "-hitchTest", parseHitchTest },
 	{ "-muteOutput", parseMuteOutput },
 	{ "-multiInstance", parseMultiInstance },
+	{ "-game", parseGame },
 
 	// TheSuperHackers @feature 2026 Use another user data folder (settings, replays, saves, logs).
 	{ "-userDataDir", parseUserDataDir },

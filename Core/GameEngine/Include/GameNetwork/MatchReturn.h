@@ -56,6 +56,9 @@ namespace MatchReturn
 	/// The match is over for this copy (end, leave, refused for good, too old): the file goes.
 	void forget();
 
+	/// For the choice between the games, before anything is loaded: is there a match to return to in that game?
+	Bool isUnfinished(Bool contra);
+
 	/// The LAN lobby: TRUE when the file allows a return now. Otherwise *why tells the reason (may be null).
 	Bool isOffered(UnicodeString *why);
 	/// Starts the match from the file, without a lobby; the copy then asks the others to take it back. FALSE with a text.

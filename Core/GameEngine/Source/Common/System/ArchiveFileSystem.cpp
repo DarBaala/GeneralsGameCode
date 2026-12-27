@@ -168,6 +168,13 @@ void ArchiveFileSystem::loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool ove
 
 		dirInfo->m_files.insert(fileIt, std::make_pair(token, archiveFile));
 
+		// Only the archives of mods are loaded with overwrite.
+		if (overwrite)
+		{
+			path.concat(token);
+			m_modFiles.insert(path);
+		}
+
 #if defined(DEBUG_LOGGING) && ENABLE_FILESYSTEM_LOGGING
 		{
 			const stl::const_range<ArchivedFileLocationMap> range = stl::get_range(dirInfo->m_files, token, 0);
@@ -208,6 +215,23 @@ void ArchiveFileSystem::loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool ove
 
 		it++;
 	}
+}
+
+Bool ArchiveFileSystem::isModFile(const Char *filename) const
+{
+	if (m_modFiles.empty())
+		return FALSE;
+
+	Char path[_MAX_PATH];
+	Int i = 0;
+	for (; filename[i] != 0; ++i)
+	{
+		if (i == ARRAY_SIZE(path) - 1)
+			return FALSE;
+		path[i] = filename[i] == '/' ? '\\' : (Char)tolower((UnsignedByte)filename[i]);
+	}
+	path[i] = 0;
+	return m_modFiles.find(path) != m_modFiles.end();
 }
 
 Bool ArchiveFileSystem::doesFileExist(const Char *filename, FileInstance instance) const

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameChoice.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
 #include "gitinfo.h"
@@ -422,7 +423,7 @@ void init(const char *userDataDir)
 	s_wake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
 	s_thread = CreateThread(nullptr, 256 * 1024, writerThread, nullptr, 0, nullptr);
 
-	event("run starts: version %s (%s), pid %lu, %04u-%02u-%02u", GitShortSHA1, NMTEG_VERSION, GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay);
+	event("run starts: version %s (%s), %s, pid %lu, %04u-%02u-%02u", GitShortSHA1, NMTEG_VERSION, GameChoice::isContra() ? "Contra" : "Zero Hour", GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay);
 }
 
 void shutdown()
