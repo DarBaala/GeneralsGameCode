@@ -43,6 +43,7 @@
 #include "Common/ArchiveFile.h"
 #include "Common/Debug.h"
 #include "Common/file.h"
+#include "Common/ArchiveFileSystem.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/MapObject.h"
@@ -139,6 +140,38 @@ static GameFileType getFileType( char const *filename )
 	return FILE_TYPE_COMPLETELY_UNKNOWN;  // MBL FILE_TYPE_UNKNOWN change due to compile error
 }
 
+/** TheSuperHackers @bugfix The loader asks for the .dds file first and takes the .tga only when there is none. A mod that
+	brings a picture as .tga must not get the .dds of the game folder instead: its control bars and menus have another layout. */
+static Bool isHiddenByModPicture( char const *filename )
+{
+	if( TheArchiveFileSystem == nullptr )
+		return FALSE;
+
+	char name[_MAX_PATH];
+	if( strlcpy( name, filename, ARRAY_SIZE(name) ) >= ARRAY_SIZE(name) )
+		return FALSE;
+	char *extension = strrchr( name, '.' );
+	if( extension == nullptr )
+		return FALSE;
+
+	char localized[_MAX_PATH];
+	snprintf( localized, ARRAY_SIZE(localized), "Data/%s/Art/Textures/", GetRegistryLanguage().str() );
+	const char *folders[] = { localized, TGA_DIR_PATH };
+
+	Bool modHasTga = FALSE;
+	for( const char *folder : folders )
+	{
+		char path[_MAX_PATH];
+		if( snprintf( path, ARRAY_SIZE(path), "%s%s", folder, name ) >= (int)ARRAY_SIZE(path) )
+			return FALSE;
+		if( TheArchiveFileSystem->isModFile( path ) )
+			return FALSE;	// the mod has this .dds itself
+		strcpy( strrchr( path, '.' ), ".tga" );
+		modHasTga = modHasTga || TheArchiveFileSystem->isModFile( path );
+	}
+	return modHasTga;
+}
+
 //-------------------------------------------------------------------------------------------------
 /**
 	Sets the file name, and finds the GDI asset if present.
@@ -167,6 +200,13 @@ char const * GameFileClass::Set_Name( char const *filename )
 	strlcpy( m_filename, filename, _MAX_PATH );
 
 	GameFileType fileType = getFileType(filename);
+
+	if( fileType == FILE_TYPE_DDS && isHiddenByModPicture( filename ) )
+	{
+		m_filePath[ 0 ] = 0;
+		m_fileExists = FALSE;
+		return m_filename;
+	}
 
 	// We need to be able to grab w3d's from a localization dir, since Germany hates exploding people units.
 	if( fileType == FILE_TYPE_W3D )
