@@ -16,6 +16,7 @@ What is installed:
   a separate program for the "NMTEG rooms". The game starts it only when you
   open the rooms;
 - into the game folder: !ZH_HD_Textures.big - light HD textures;
+- into NMTEG64\Contra: the big mod Contra 009 Final (Patch 3), about 1.8 GB;
 - the Siberian Studio Russian localisation if it is not there yet (an existing
   one is neither replaced nor removed).
 
@@ -29,6 +30,13 @@ found, the setup offers to remove it with its own uninstaller.
 
 Start: the "Zero Hour 64 (NMTEG)" shortcut on the desktop or in the Start menu.
 The "Play" button in Steam starts the original game, not this version.
+
+Zero Hour or Contra: the game asks at every start which one to play. Rooms, the
+local network, the return to a match and the repair of a mismatch work in both.
+Only players who chose the same game can play together. Contra has its own
+saves, replays and maps (folder Contra beside the usual ones); the options are
+common. Author of the mod: Andrey [Creator] Pestryakov and the Contra team,
+https://www.moddb.com/mods/contra
 
 The setup has no digital signature, so Windows may warn about an "unknown
 publisher". That does not mean the file is harmful, but whether to trust it

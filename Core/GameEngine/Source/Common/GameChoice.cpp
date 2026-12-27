@@ -375,6 +375,19 @@ const char *getSplashFile()
 	return isContra() ? s_contraSplash : nullptr;
 }
 
+AsciiString getFontFile(const char *name)
+{
+	AsciiString path = name;
+	if (isContra())
+	{
+		AsciiString own = s_contraDir;
+		own.concat(name);
+		if (GetFileAttributesA(own.str()) != INVALID_FILE_ATTRIBUTES)
+			path = own;
+	}
+	return path;
+}
+
 const char *getWireVersion()
 {
 	static char s_version[16] = "";

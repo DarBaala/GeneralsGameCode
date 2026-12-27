@@ -53,6 +53,7 @@
 #include "PreRTS.h"
 
 #include "Common/AddonCompat.h"
+#include "Common/GameChoice.h"
 #include "Common/INI.h"
 #include "Common/Registry.h"
 #include "Common/FileSystem.h"
@@ -141,7 +142,7 @@ GlobalLanguage::~GlobalLanguage()
 	while( it != m_localFonts.end())
 	{
 		AsciiString font = *it;
-		RemoveFontResource(font.str());
+		RemoveFontResourceEx(GameChoice::getFontFile(font.str()).str(), GameChoice::isContra() ? FR_PRIVATE : 0, nullptr);
 		//SendMessage( HWND_BROADCAST, WM_FONTCHANGE, 0, 0);
 		++it;
 	}
@@ -161,7 +162,8 @@ void GlobalLanguage::init()
 	while( it != m_localFonts.end())
 	{
 		AsciiString font = *it;
-		if(AddFontResource(font.str()) == 0)
+		// The fonts of Contra lie in its own folder and are for this program only.
+		if(AddFontResourceEx(GameChoice::getFontFile(font.str()).str(), GameChoice::isContra() ? FR_PRIVATE : 0, nullptr) == 0)
 		{
 			DEBUG_CRASH(("GlobalLanguage::init Failed to add font %s", font.str()));
 		}

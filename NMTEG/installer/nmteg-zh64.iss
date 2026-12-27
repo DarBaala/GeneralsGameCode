@@ -39,6 +39,11 @@
     #define RussianBik RussianDir + "\Russian_VS_small.bik"
   #endif
 #endif
+#ifdef ContraDir
+  #define ContraFile FileOpen(AddBackslash(ContraDir) + "contra.ver")
+  #define ContraVersion Trim(FileRead(ContraFile))
+  #expr FileClose(ContraFile)
+#endif
 #define ExeName "zh_nmteg64.exe"
 #define GameSub "NMTEG64"
 #define DataDir "NMTEG64"
@@ -171,6 +176,23 @@ Source: "README_RU.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "README_EN.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 Source: "THIRD_PARTY.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
+#ifdef ContraDir
+; The mod Contra beside the program. Its archives are called *.ctr: the original game loads every *.big below its folder.
+; A block of its own in the setup, so that an update that finds the same files here skips it (ContraWanted). contra.ver comes last:
+; it is there only when everything before it was copied.
+#define FindHandle
+#define FindResult
+#define ContraBreak " solidbreak"
+#sub EmitContraFile
+  #define ContraName FindGetFileName(FindHandle)
+  #if ContraName != "contra.ver"
+Source: "{#ContraDir}\{#ContraName}"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion{#ContraBreak}; Check: ContraWanted('{#ContraName}', {#Str(FileSize(AddBackslash(ContraDir) + ContraName))})
+    #define ContraBreak ""
+  #endif
+#endsub
+#for {FindHandle = FindResult = FindFirst(AddBackslash(ContraDir) + "*", 0); FindResult; FindResult = FindNext(FindHandle)} EmitContraFile
+Source: "{#ContraDir}\contra.ver"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion
+#endif
 #ifdef RussianDir
 ; Siberian Studio localisation, as in the old script: an existing one is neither replaced nor removed.
 ; Missing() is checked when the file is copied, i.e. after an old patch was removed in PrepareToInstall.
@@ -263,6 +285,21 @@ begin
   else
     Result := Key;
 end;
+
+#ifdef ContraDir
+{ FALSE: this file of Contra is here already, from the same edition of the mod. }
+function ContraWanted(const Name: String; Size: Integer): Boolean;
+var
+  Dir: String;
+  Mark: AnsiString;
+  Here: Integer;
+begin
+  Result := True;
+  Dir := ExpandConstant('{app}\{#GameSub}\Contra\');
+  if LoadStringFromFile(Dir + 'contra.ver', Mark) and (Trim(String(Mark)) = '{#ContraVersion}') then
+    Result := not (FileSize(Dir + Name, Here) and (Here = Size));
+end;
+#endif
 
 function GetSystemMetrics(Index: Integer): Integer;
 external 'GetSystemMetrics@user32.dll stdcall';

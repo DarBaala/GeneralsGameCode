@@ -250,3 +250,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+Contra 009 Final, Patch 3 (mod for Zero Hour)
+==============================================================================
+
+(c) Andrey [Creator] Pestryakov and the Contra team. Freeware modification.
+https://www.moddb.com/mods/contra
+The archives of the mod are included unchanged, only their file names differ.
+All rights stay with the authors; the GNU GPL of this program does not cover
+them. The credits of the mod are in NMTEG64\Contra\Readme_Contra.txt.

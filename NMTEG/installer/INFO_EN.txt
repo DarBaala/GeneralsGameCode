@@ -6,6 +6,8 @@ https://t.me/nmteg
 - Installed: the 64-bit game into the NMTEG64 folder, light HD textures,
   crash reports (sent only when you press the button) and the Russian
   localisation if it is not there yet.
+- The mod Contra 009 Final (Patch 3), about 1.8 GB on the disk. The game asks
+  at every start: Zero Hour or Contra.
 - "NMTEG rooms": play over the internet with a room code through Epic Online
   Services (separate program NMTEGRooms.exe, details in README_EN.txt).
 - Replaced files are kept and put back on uninstall. Saves, replays and
@@ -15,6 +17,7 @@ https://t.me/nmteg
 - The setup is not signed: Windows may warn about an unknown publisher.
 
 Russian localisation: Siberian Studio (who own its rights).
+Mod Contra: Andrey [Creator] Pestryakov and the Contra team (their rights).
 Based on GeneralsGameCode by TheSuperHackers and contributors.
 Source code: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
 GNU GPL v3 with terms from Electronic Arts, no warranty.

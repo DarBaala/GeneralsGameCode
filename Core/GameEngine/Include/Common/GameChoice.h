@@ -25,6 +25,7 @@
 #pragma once
 
 #include "Lib/BaseType.h"
+#include "Common/AsciiString.h"
 
 struct HINSTANCE__;
 
@@ -46,6 +47,9 @@ namespace GameChoice
 
 	/// The picture shown while the game loads, nullptr for the one of the original game.
 	const char *getSplashFile();
+
+	/// Where a font of the chosen game lies: Contra brings its own beside its archives.
+	AsciiString getFontFile(const char *name);
 
 	/// The version told to other players. The one of Contra has a zero more in its last number ("2.9.00"): it compares as equal,
 	/// also in older versions, and shows which game it is.
