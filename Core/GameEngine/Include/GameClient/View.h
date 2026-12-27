@@ -85,8 +85,7 @@ public:
 	// TheSuperHackers @feature The user can zoom out this many times farther than the default height of the map, which stays
 	// the height at the start and after a camera reset.
 	static constexpr const Real UserMaxHeightScale = 1.75f;
-	// But not farther than this, which is that much above the 310 of the original game. A mod may start from a higher limit.
-	static constexpr const Real UserMaxHeight = 310.0f * UserMaxHeightScale;
+	static constexpr const Real UserMaxHeightScaleContra = 2.0f;
 	// The normal terrain draw size covers the view up to about this height, and LOW_ANGLE_DRAW_WIDTH up to twice of it.
 	static constexpr const Real NormalTerrainMaxHeight = 350.0f;
 

@@ -28,6 +28,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameChoice.h"
 #include "Common/GameEngine.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -199,9 +200,10 @@ void View::setPitchToDefault()
 
 Real View::getUserMaxHeightAboveGround() const
 {
-	// The terrain draw size reaches to the edges of the view up to NormalTerrainMaxHeight * 2, so this is on the safe side.
-	const Real highest = TheGlobalData->m_drawEntireTerrain ? 1000.0f : UserMaxHeight;
-	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * UserMaxHeightScale, highest));
+	const Real scale = GameChoice::isContra() ? UserMaxHeightScaleContra : UserMaxHeightScale;
+	// Beyond this height the terrain draw size does not reach to the edges of the view.
+	const Real maxTerrainHeight = TheGlobalData->m_drawEntireTerrain ? 1000.0f : NormalTerrainMaxHeight * 2;
+	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * scale, maxTerrainHeight));
 }
 
 void View::setHeightAboveGround(Real z)
