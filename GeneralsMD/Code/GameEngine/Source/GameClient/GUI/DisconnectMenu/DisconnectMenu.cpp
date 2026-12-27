@@ -72,6 +72,10 @@ void DisconnectMenu::setWaitText(const UnicodeString &text) {
 	SetDisconnectWindowText(text);
 }
 
+Bool DisconnectMenu::isQuitClicked() {
+	return isScreenVisible() && IsDisconnectQuitClicked();
+}
+
 void DisconnectMenu::showChat(UnicodeString text) {
 	TheInGameUI->messageNoFormat(text);
 }

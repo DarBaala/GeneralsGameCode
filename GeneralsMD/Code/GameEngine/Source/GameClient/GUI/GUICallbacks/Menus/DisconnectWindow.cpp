@@ -55,6 +55,7 @@ static GameWindow *stripWindow = nullptr;
 static GameWindow *stripTextWindow = nullptr;
 static GameWindow *buttonQuitWindow = nullptr;
 static UnicodeString stripText;
+static Bool stripMouseWasDown = TRUE;
 
 static void DisconnectStripDraw(GameWindow *window, WinInstanceData *instData)
 {
@@ -139,6 +140,7 @@ void ShowDisconnectWindow()
 	SetDisconnectWindowText(UnicodeString::TheEmptyString);
 	LayoutDisconnectStrip();
 	disconnectMenuLayout->hide(FALSE);
+	stripMouseWasDown = TRUE;	// a button held since before does not count as a click
 	if (buttonQuitWindow != nullptr)
 		buttonQuitWindow->winEnable(TRUE);
 	disconnectMenuLayout->bringForward();
@@ -150,6 +152,31 @@ void SetDisconnectWindowText(const UnicodeString &text)
 		return;
 	stripText = text;
 	GadgetStaticTextSetText(stripTextWindow, text);
+}
+
+// TheSuperHackers @feature DarBaala 27/12/2026 A repair holds the game loop, so the Quit button gets no messages there. A press that
+// begins on the button of the visible strip, with the game in front, counts as its click.
+Bool IsDisconnectQuitClicked()
+{
+	extern HWND ApplicationHWnd;
+	if (TheGlobalData->m_headless || buttonQuitWindow == nullptr || ApplicationHWnd == nullptr)
+		return FALSE;
+	const Bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+	const Bool pressed = down && !stripMouseWasDown;
+	stripMouseWasDown = down;
+	if (!pressed || GetForegroundWindow() != ApplicationHWnd)
+		return FALSE;
+
+	POINT p;
+	RECT client;
+	if (!GetCursorPos(&p) || !ScreenToClient(ApplicationHWnd, &p) || !GetClientRect(ApplicationHWnd, &client) || client.right <= 0 || client.bottom <= 0)
+		return FALSE;
+	const Int mouseX = p.x * TheDisplay->getWidth() / client.right;
+	const Int mouseY = p.y * TheDisplay->getHeight() / client.bottom;
+	Int x = 0, y = 0, width = 0, height = 0;
+	buttonQuitWindow->winGetScreenPosition(&x, &y);
+	buttonQuitWindow->winGetSize(&width, &height);
+	return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
 }
 
 //------------------------------------------------------

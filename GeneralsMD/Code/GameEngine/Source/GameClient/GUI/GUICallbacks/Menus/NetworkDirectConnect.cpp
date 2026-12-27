@@ -354,6 +354,9 @@ static void roomsShowState()
 		buttonJoin->winEnable(ready && s_roomsReturnCode.isEmpty());
 
 	// a new error once in a message box: the line on the screen is too short for most of them
+	// (never over a running match: the room is entered again by itself, and the match does not need the lobby)
+	if (TheNetwork != nullptr)
+		return;
 	const UnicodeString error = RoomLink::getErrorText();
 	if (!error.isEmpty() && error.compare(s_roomsShownError) != 0)
 	{
