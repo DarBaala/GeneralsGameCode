@@ -199,9 +199,9 @@ void View::setPitchToDefault()
 
 Real View::getUserMaxHeightAboveGround() const
 {
-	// Beyond this height the terrain draw size does not reach to the edges of the view.
-	const Real maxTerrainHeight = TheGlobalData->m_drawEntireTerrain ? 1000.0f : NormalTerrainMaxHeight * 2;
-	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * UserMaxHeightScale, maxTerrainHeight));
+	// The terrain draw size reaches to the edges of the view up to NormalTerrainMaxHeight * 2, so this is on the safe side.
+	const Real highest = TheGlobalData->m_drawEntireTerrain ? 1000.0f : UserMaxHeight;
+	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * UserMaxHeightScale, highest));
 }
 
 void View::setHeightAboveGround(Real z)
