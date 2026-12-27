@@ -1597,8 +1597,10 @@ Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3
 				return ThePartitionManager->getShroudStatusForPlayer( obj->getControllingPlayer()->getPlayerIndex(), loc ) != CELLSHROUD_SHROUDED;
 #else
 				const ThingTemplate* referenceThing = mod->getReferenceThingTemplate();
+				// NMTEG @bugfix A mod can create the tunnel from a unit that names no reference object (Contra's
+				// command trucks). The order was dropped silently then. Use the rule of the original game instead.
 				if (!referenceThing)
-					return FALSE;
+					return ThePartitionManager->getShroudStatusForPlayer( obj->getControllingPlayer()->getPlayerIndex(), loc ) != CELLSHROUD_SHROUDED;
 
 				const Real angle = referenceThing->getPlacementViewAngle();
 
