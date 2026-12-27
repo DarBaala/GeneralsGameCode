@@ -46,7 +46,7 @@ namespace
 	const char *const RELEASES = "https://github.com/DarBaala/GeneralsGameCode/releases";
 	const WideChar *const GAME_SUBFOLDER = L"NMTEG64";
 	const UnsignedInt MIN_SETUP_SIZE = 1024 * 1024;
-	const UnsignedInt MAX_SETUP_SIZE = 1024 * 1024 * 1024;
+	const UnsignedInt MAX_SETUP_SIZE = 2047u * 1024 * 1024;	///< GitHub takes files below 2 GB; up to 2.8.1 the limit was 1 GB
 	const Int DOWNLOAD_TRIES = 6;	// each goes on where the last one stopped
 
 	enum Result

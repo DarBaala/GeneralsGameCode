@@ -18,7 +18,7 @@
   #error Pass the 64-bit game exe: ISCC /DGameExe="<path>\generalszh.exe" nmteg-zh64.iss
 #endif
 #ifndef PatchVersion
-  #define PatchVersion "2.8.1"
+  #define PatchVersion "2.9.0"
 #endif
 #ifndef TexturesBig
   #define TexturesBig "C:\zh64\textures\pack_ground\!ZH_HD_Textures.big"
@@ -199,6 +199,11 @@ Source: "{#ContraDir}\contra.ver"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ig
 Source: "{#RussianDir}\00RussianZH.big"; DestDir: "{app}"; Check: Missing('00RussianZH.big')
 Source: "{#RussianBik}"; DestName: "Russian_VS_small.bik"; DestDir: "{app}\Data\Movies"; Check: Missing('Data\Movies\Russian_VS_small.bik')
 #endif
+
+[UninstallDelete]
+; what a setup ended by force left and no later setup removed
+Type: files; Name: "{app}\{#GameSub}\is-*.tmp"
+Type: files; Name: "{app}\{#GameSub}\Contra\is-*.tmp"
 
 [Icons]
 ; in /TestMode the shortcuts go to /TestDesktop and /TestPrograms, never to the user's desktop or Start menu
@@ -1107,13 +1112,32 @@ begin
     Exec(ExpandConstant('{win}\explorer.exe'), '"' + Link + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
+{ A setup that was ended by force (power cut, Task Manager) leaves its unfinished copies is-*.tmp, of Contra up to 900 MB. }
+procedure RemoveUnfinished;
+#ifdef ContraDir
+var
+  Mark: AnsiString;
+#endif
+begin
+  DelTree(GameRoot + '{#GameSub}\is-*.tmp', False, True, False);
+  DelTree(GameRoot + '{#GameSub}\Contra\is-*.tmp', False, True, False);
+#ifdef ContraDir
+  { another edition of Contra: without contra.ver the game does not offer the mod until all of it is copied }
+  if LoadStringFromFile(GameRoot + '{#GameSub}\Contra\contra.ver', Mark) and (Trim(String(Mark)) <> '{#ContraVersion}') then
+    DeleteFile(GameRoot + '{#GameSub}\Contra\contra.ver');
+#endif
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Names: TStringList;
   I: Integer;
 begin
   if CurStep = ssInstall then
+  begin
     CopyStarted := True;
+    RemoveUnfinished;
+  end;
   if (CurStep = ssDone) and Updating then
     ReopenGame;
   if CurStep = ssPostInstall then

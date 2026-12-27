@@ -68,14 +68,12 @@ namespace
 		if (leaf == nullptr)
 			return;
 		leaf[1] = '\0';
-		char mask[_MAX_PATH];
-		if (snprintf(mask, sizeof(mask), "%sContra\\*.ctr", dir) >= (int)sizeof(mask))
+		// The setup writes contra.ver last: without it the copy of the mod was interrupted and is not complete.
+		char mark[_MAX_PATH];
+		if (snprintf(mark, sizeof(mark), "%sContra\\contra.ver", dir) >= (int)sizeof(mark))
 			return;
-		WIN32_FIND_DATAA found;
-		HANDLE search = FindFirstFileA(mask, &found);
-		if (search == INVALID_HANDLE_VALUE)
+		if (GetFileAttributesA(mark) == INVALID_FILE_ATTRIBUTES)
 			return;
-		FindClose(search);
 		snprintf(s_contraDir, sizeof(s_contraDir), "%sContra\\", dir);
 		snprintf(s_contraSplash, sizeof(s_contraSplash), "%sInstall_Final_Contra.bmp", s_contraDir);
 	}

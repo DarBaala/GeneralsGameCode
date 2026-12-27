@@ -257,6 +257,7 @@ Contra 009 Final, Patch 3 (mod for Zero Hour)
 
 (c) Andrey [Creator] Pestryakov and the Contra team. Freeware modification.
 https://www.moddb.com/mods/contra
-The archives of the mod are included unchanged, only their file names differ.
+Included are 009 Final, Patches 1-3 and Hotfixes 1-4. The files are unchanged,
+but put together in three archives, without those a newer patch replaces.
 All rights stay with the authors; the GNU GPL of this program does not cover
 them. The credits of the mod are in NMTEG64\Contra\Readme_Contra.txt.
