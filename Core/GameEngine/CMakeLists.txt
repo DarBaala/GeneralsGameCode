@@ -564,6 +564,7 @@ set(GAMEENGINE_SRC
     Include/GameNetwork/LANAPICallbacks.h
     Include/GameNetwork/LANGameInfo.h
     Include/GameNetwork/MatchReturn.h
+    Include/GameNetwork/InternetState.h
     Include/GameNetwork/RoomLink.h
     Include/GameNetwork/LANPlayer.h
     Include/GameNetwork/NAT.h
@@ -1182,6 +1183,7 @@ set(GAMEENGINE_SRC
     Source/GameNetwork/LANAPIhandlers.cpp
     Source/GameNetwork/LANGameInfo.cpp
     Source/GameNetwork/MatchReturn.cpp
+    Source/GameNetwork/InternetState.cpp
     Source/GameNetwork/RoomLink.cpp
     Source/GameNetwork/NAT.cpp
     Source/GameNetwork/NetCommandList.cpp

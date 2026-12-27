@@ -412,6 +412,13 @@ static void roomsUpdate()
 		s_roomsShownChange = RoomLink::getChangeCount();
 		roomsShowState();
 	}
+	else if (RoomLink::isInRoom() && TheNetwork == nullptr && staticLocalIP != nullptr)
+	{
+		// the text of a missing link changes with the time
+		const UnicodeString text = RoomLink::getStatusText();
+		if (text.compare(GadgetStaticTextGetText(staticLocalIP)) != 0)
+			GadgetStaticTextSetText(staticLocalIP, text);
+	}
 	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
 		TheLAN->update();
 

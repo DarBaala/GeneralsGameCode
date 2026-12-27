@@ -44,38 +44,14 @@ public:
 	void hideScreen();
 	Bool isScreenVisible() { return m_menuState == DISCONNECTMENUSTATETYPE_SCREENON; }
 
-	void showPlayerControls(Int slot);
-	void hidePlayerControls(Int slot);
-	void showPacketRouterTimeout();
-	void hidePacketRouterTimeout();
-
-	void setPlayerName(Int playerNum, UnicodeString name);
-	void setPlayerTimeoutTime(Int playerNum, time_t newTime);
-	void setPlayerTimeoutText(Int playerNum, const UnicodeString &text);	///< instead of the seconds, e.g. "busy"
-	void setPacketRouterTimeoutTime(time_t newTime);
-
-	void sendChat(UnicodeString text);
+	void setWaitText(const UnicodeString &text);	///< the one text of the strip: who is waited for and how long
 	void showChat(UnicodeString text);
 
 	void quitGame();
-	void removePlayer(Int slot, UnicodeString playerName);
-	void showStatusText(const UnicodeString &text);	///< a line in the text box of the waiting window
-	void voteForPlayer(Int slot);
-	void showReconnect(Bool show);	///< the button "Reconnect" of a lost computer
-	void reconnect();
-	void updateVotes(Int slot, Int votes);
 
 protected:
 	DisconnectManager *m_disconnectManager;		///< For retrieving status updates from the disconnect manager.
 	DisconnectMenuStateType m_menuState;			///< The current state of the menu screen.
-
-	static const char *const m_playerNameTextControlNames[MAX_SLOTS];	///< names of the player name controls in the window.
-	static const char *const m_playerTimeoutTextControlNames[MAX_SLOTS]; ///< names of the timeout controls in the window.
-	static const char *const m_playerVoteButtonControlNames[MAX_SLOTS];	///< names of the vote button controls in the window.
-	static const char *const m_playerVoteCountControlNames[MAX_SLOTS];	///< names of the vote count static text controls in the window.
-	static const char *const m_packetRouterTimeoutControlName;	///< name of the packet router timeout control window.
-	static const char *const m_packetRouterTimeoutLabelControlName; ///< name of the packet router timeout label control window.
-	static const char *const m_textDisplayControlName;	///< name of the text display listbox control window.
 };
 
 extern DisconnectMenu *TheDisconnectMenu;

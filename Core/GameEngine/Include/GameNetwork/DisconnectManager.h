@@ -63,10 +63,7 @@ public:
 	/// The reason of the last such leave for the menu, once; empty when there is none.
 	static UnicodeString takeMatchEndReason();
 	static void setMatchEndReason(const UnicodeString &reason);
-	/// TRUE once when the player of this lost computer pressed Reconnect. Network asks the others to take it back then.
-	static Bool takeReconnectRequest();
-	static void requestReconnect();
-	Bool isLost() const;	///< this computer heard nobody, was surely removed, and waits for Reconnect or Leave
+	Bool isLost() const;	///< this computer heard nobody, and waits for the link
 	void playerReturned(Int slot, ConnectionManager *conMgr);	///< a removed player is back: its removal state goes
 	void returned(ConnectionManager *conMgr);	///< this lost computer is back in the match
 	void enterLostStateNow() { if (!isLost()) enterLostState(); }	///< a copy started from the return file is lost from the start
@@ -81,7 +78,6 @@ public:
 
 protected:
 	void sendKeepAlive(ConnectionManager *conMgr);
-	void populateDisconnectScreen(ConnectionManager *conMgr);
 	Int translatedSlotPosition(Int slot, Int localSlot);
 	Int untranslatedSlotPosition(Int slot, Int localSlot);
 	void resetPlayerTimeouts(ConnectionManager *conMgr);
@@ -106,7 +102,9 @@ protected:
 	void requestLeave(const char *why, const UnicodeString &text);
 	void describeStall(ConnectionManager *conMgr, time_t stalledTime, char *text, size_t size);
 	void enterLostState();
-	void updateLostState(time_t now);
+	void updateLostState(ConnectionManager *conMgr, time_t now, time_t stalledTime);
+	void updateWaitText(ConnectionManager *conMgr);	///< the text of the waiting strip
+	Int countOthers(ConnectionManager *conMgr);	///< the other players still in the match
 	void leaveLostState(const char *why);
 #endif
 	Bool hasPlayerTimedOut(Int slot); ///< returns true if this player has timed out.
@@ -153,17 +151,15 @@ protected:
 	time_t m_frameWaitStart[MAX_SLOTS - 1];	///< Since when the commands of the translated slot for the current frame are missing, or 0.
 	Bool m_hearsNoOne;
 	Bool m_goneCopy[MAX_SLOTS];	///< The game of the slot was closed and started again, so its silence is no sign that this computer is lost.
-	Bool m_noConnectionShown;
-	Bool m_limitWarningShown;
+	Bool m_noConnectionLogged;
+	time_t m_removalIn;			///< the shortest time until a player is removed, -1 = none
 	Bool m_leaving;
 	Bool m_stallLogged;
 	time_t m_lastStallLog;
 	time_t m_lastStallRecord;
 	time_t m_lastFlowUpdate;		///< when updateStallFlow ran last: after a long frame the packets that came meanwhile are not counted yet
 	Bool m_busy[MAX_SLOTS - 1];		///< translated slot: busy, and the stall is still below the limit for busy players: not removed
-	Bool m_busyShown[MAX_SLOTS - 1];
 	time_t m_lostSince;			///< this computer is lost since then, frozen in the match, 0 = not lost
-	time_t m_lastAutoReconnect;	///< test option -autoReconnect: when Reconnect was pressed by itself
 #endif
 	time_t m_packetRouterTimeout;
 
