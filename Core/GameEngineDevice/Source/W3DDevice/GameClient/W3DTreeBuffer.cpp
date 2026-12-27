@@ -57,6 +57,9 @@ enum
 
 #include "W3DDevice/GameClient/W3DTreeBuffer.h"
 
+#include <algorithm>
+#include <vector>
+
 #include <WW3D2/assetmgr.h>
 #include <WW3D2/texture.h>
 #include "Common/FramePacer.h"
@@ -565,10 +568,12 @@ void W3DTreeBuffer::updateTexture()
 	for (i=0; i<m_numTreeTypes; i++) {
 		char texturePath[ _MAX_PATH ];
 		m_treeTypes[i].m_numTiles = 0;
+		m_treeTypes[i].m_hasTextureHD = false;
 		// TheSuperHackers @feature A larger picture of the tree, when there is one for this map, as for the ground.
 		theFile = WorldHeightMap::openTextureHD(m_treeTypes[i].m_data->m_textureName);
 		if (theFile != nullptr) {
 			m_hasTexturesHD = true;
+			m_treeTypes[i].m_hasTextureHD = true;
 		} else {
 			snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TERRAIN_TGA_DIR_PATH, m_treeTypes[i].m_data->m_textureName.str() );
 			theFile = TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
@@ -623,6 +628,10 @@ void W3DTreeBuffer::updateTexture()
 			m_treeTypes[i].m_tileWidth = 0;
 			m_treeTypes[i].m_numTiles = 0;
 		}
+	}
+
+	for (i=0; i<m_numTreeTypes; i++) {
+		updateDrawMesh(i);
 	}
 
 	Int tmpWidth = 8;
@@ -795,6 +804,138 @@ UnsignedInt W3DTreeBuffer::doLighting(const Vector3 *normal,
 }
 
 //=============================================================================
+/** The bark is plain grey, so the bluish light that some maps have on the shadow side would make it violet. It gets the
+	brightness of the light only, with less difference between the sides, in the warm color of wood. */
+//=============================================================================
+static UnsignedInt shadeBark(UnsignedInt light, Real barkShade)
+{
+	const Real red = (light>>16)&0xff;
+	const Real green = (light>>8)&0xff;
+	const Real blue = light&0xff;
+	const Real brightness = (0.35f*255.0f + 0.65f*(0.3f*red + 0.59f*green + 0.11f*blue)) * barkShade;
+	return REAL_TO_UNSIGNEDINT(brightness*0.76f) | (REAL_TO_INT(brightness*0.87f) << 8) | (REAL_TO_INT(brightness) << 16) | 0xff000000;
+}
+
+//=============================================================================
+// W3DTreeBuffer::updateDrawMesh
+//=============================================================================
+void W3DTreeBuffer::updateDrawMesh(Int type)
+{
+	TreeDrawMesh &mesh = m_drawMeshes[type];
+	mesh = TreeDrawMesh();
+	if (m_treeTypes[type].m_mesh == nullptr) {
+		return;
+	}
+	MeshModelClass *model = m_treeTypes[type].m_mesh->Peek_Model();
+	const Int numVertex = model->Get_Vertex_Count();
+	const Int numTriangles = model->Get_Polygon_Count();
+	const Vector3 *positions = model->Get_Vertex_Array();
+	const Vector2 *uvs = model->Get_UV_Array_By_Index(0);
+	const Vector3 *normals = model->Get_Vertex_Normal_Array();
+	const unsigned *colors = model->Get_Color_Array(0, false);
+	const TriIndex *triangles = model->Get_Polygon_Array();
+
+	mesh.positions.assign(positions, positions + numVertex);
+	mesh.uvs.assign(uvs, uvs + numVertex);
+	if (normals)
+		mesh.normals.assign(normals, normals + numVertex);
+	if (colors)
+		mesh.colors.assign(colors, colors + numVertex);
+	mesh.barkShade.assign(numVertex, -1.0f);
+	mesh.triangles.assign(triangles, triangles + numTriangles);
+	if (!m_treeTypes[type].m_hasTextureHD || normals == nullptr)
+		return;
+
+	// The right part of the picture is the bark. The corners of the trunk lie in rings, one above the other.
+	const Real BarkU = 0.8f;
+	struct Ring { Real z, x, y, radius, shade; Int count; };
+	std::vector<Ring> rings;
+	std::vector<TriIndex> leaves;
+	std::vector<Bool> isTrunk(numVertex, false);
+	Int i, j;
+	for (i=0; i<numTriangles; i++) {
+		const TriIndex &t = triangles[i];
+		if (uvs[t.I].U > BarkU && uvs[t.J].U > BarkU && uvs[t.K].U > BarkU) {
+			isTrunk[t.I] = isTrunk[t.J] = isTrunk[t.K] = true;
+		} else {
+			leaves.push_back(t);
+		}
+	}
+	for (i=0; i<numVertex; i++) {
+		if (!isTrunk[i])
+			continue;
+		size_t r = 0;
+		while (r < rings.size() && fabs(rings[r].z - positions[i].Z) > 0.5f)
+			++r;
+		if (r == rings.size()) {
+			Ring ring = { positions[i].Z, 0.0f, 0.0f, 0.0f, 1.0f, 0 };
+			rings.push_back(ring);
+		}
+		rings[r].x += positions[i].X;
+		rings[r].y += positions[i].Y;
+		++rings[r].count;
+	}
+	if (rings.size() < 2)
+		return;
+	for (size_t r = 0; r < rings.size(); ++r) {
+		rings[r].x /= rings[r].count;
+		rings[r].y /= rings[r].count;
+	}
+	for (i=0; i<numVertex; i++) {
+		for (size_t r = 0; isTrunk[i] && r < rings.size(); ++r) {
+			if (fabs(rings[r].z - positions[i].Z) <= 0.5f)
+				rings[r].radius += Vector2(positions[i].X - rings[r].x, positions[i].Y - rings[r].y).Length() / rings[r].count;
+		}
+	}
+	std::sort(rings.begin(), rings.end(), [](const Ring &a, const Ring &b) { return a.z < b.z; });
+
+	// The root spreads and goes a little into the ground, which is not level everywhere. It is darker there, as in the
+	// shade of the tree.
+	const Real height = rings.back().z - rings.front().z;
+	if (height < 4.0f)
+		return;
+	Ring root = rings[0];
+	Ring stem = rings[0];
+	const Real part = 1.6f / (rings[1].z - rings[0].z);
+	stem.z += 1.6f;
+	stem.x += (rings[1].x - rings[0].x) * part;
+	stem.y += (rings[1].y - rings[0].y) * part;
+	stem.radius *= 0.92f;
+	stem.shade = 0.92f;
+	root.z -= 0.6f;
+	root.radius *= 1.45f;
+	root.shade = 0.5f;
+	rings[0] = stem;
+	rings.insert(rings.begin(), root);
+
+	enum { NUM_SIDES = 8 };
+	const Int first = numVertex;
+	for (size_t r = 0; r < rings.size(); ++r) {
+		for (j=0; j<=NUM_SIDES; j++) {
+			const Real angle = j * (2.0f * WWMATH_PI / NUM_SIDES);
+			const Vector3 normal(cosf(angle), sinf(angle), 0.0f);
+			mesh.positions.push_back(Vector3(rings[r].x + normal.X * rings[r].radius, rings[r].y + normal.Y * rings[r].radius, rings[r].z));
+			mesh.normals.push_back(normal);
+			// Across the bark and back again, so that there is no seam.
+			const Real across = fabs(1.0f - j * (2.0f / NUM_SIDES));
+			mesh.uvs.push_back(Vector2(0.87f + 0.11f * across, 0.98f - 0.96f * (rings[r].z - rings[0].z) / (height + 0.6f)));
+			mesh.barkShade.push_back(rings[r].shade);
+			if (colors)
+				mesh.colors.push_back(0xffffffff);
+		}
+	}
+	for (size_t r = 0; r + 1 < rings.size(); ++r) {
+		for (j=0; j<NUM_SIDES; j++) {
+			const Int a = first + (Int)r * (NUM_SIDES+1) + j;
+			const Int b = a + NUM_SIDES + 1;
+			leaves.push_back(TriIndex(a, a+1, b+1));
+			leaves.push_back(TriIndex(a, b+1, b));
+		}
+	}
+	mesh.triangles.swap(leaves);
+}
+
+//=============================================================================
 // W3DTreeBuffer::loadTreesInVertexAndIndexBuffers
 //=============================================================================
 /** Loads the trees into the vertex buffer for drawing. */
@@ -897,8 +1038,9 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 			m_trees[curTree].firstIndex = startVertex;
 			m_trees[curTree].bufferNdx = bNdx;
 			Int i;
-			Int numVertex = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Count();
-			Vector3 *pVert = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Array();
+			const TreeDrawMesh &mesh = m_drawMeshes[type];
+			Int numVertex = (Int)mesh.positions.size();
+			const Vector3 *pVert = mesh.positions.data();
 
 
 
@@ -906,16 +1048,16 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 			if (m_curNumTreeVertices[bNdx]+numVertex+2>= MAX_TREE_VERTEX) {
 				break;
 			}
-			Int numIndex = m_treeTypes[type].m_mesh->Peek_Model()->Get_Polygon_Count();
-			const TriIndex *pPoly = m_treeTypes[type].m_mesh->Peek_Model()->Get_Polygon_Array();
+			Int numIndex = (Int)mesh.triangles.size();
+			const TriIndex *pPoly = mesh.triangles.data();
 			if (m_curNumTreeIndices[bNdx]+3*numIndex+6 >= MAX_TREE_INDEX) {
 				break;
 			}
 
-			const Vector2*uvs=m_treeTypes[type].m_mesh->Peek_Model()->Get_UV_Array_By_Index(0);
+			const Vector2*uvs=mesh.uvs.data();
 
-			const Vector3*normals = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Normal_Array();
-			const unsigned *vecDiffuse = m_treeTypes[type].m_mesh->Peek_Model()->Get_Color_Array(0, false);
+			const Vector3*normals = mesh.normals.empty() ? nullptr : mesh.normals.data();
+			const unsigned *vecDiffuse = mesh.colors.empty() ? nullptr : mesh.colors.data();
 
 			Int diffuse = 0;
 			if (normals == nullptr) {
@@ -1000,6 +1142,9 @@ void W3DTreeBuffer::loadTreesInVertexAndIndexBuffers(RefRenderObjListIterator *p
 				} else {
 					curVb->diffuse = diffuse;
 				}
+				if (mesh.barkShade[i] >= 0.0f) {
+					curVb->diffuse = shadeBark(curVb->diffuse, mesh.barkShade[i]);
+				}
 				curVb++;
 				m_curNumTreeVertices[bNdx]++;
 			}
@@ -1065,8 +1210,9 @@ void W3DTreeBuffer::updateVertexBuffer()
 			Int startVertex = m_trees[curTree].firstIndex;
 			curVb = vb+startVertex;
 			Int i;
-			Int numVertex = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Count();
-			Vector3 *pVert = m_treeTypes[type].m_mesh->Peek_Model()->Get_Vertex_Array();
+			const TreeDrawMesh &mesh = m_drawMeshes[type];
+			Int numVertex = (Int)mesh.positions.size();
+			const Vector3 *pVert = mesh.positions.data();
 
 			for (i=0; i<numVertex; i++) {
 				Real x = pVert[i].X;
@@ -1425,6 +1571,8 @@ Int W3DTreeBuffer::addTreeType(const W3DTreeDrawModuleData *data)
 	m_treeTypes[m_numTreeTypes].m_offset = offset;
 	m_treeTypes[m_numTreeTypes].m_shadowSize = (box.Extent.X + box.Extent.Y); // Average extent * 2. jba.
 	m_treeTypes[m_numTreeTypes].m_doShadow = data->m_doShadow;
+	m_treeTypes[m_numTreeTypes].m_hasTextureHD = false;
+	updateDrawMesh(m_numTreeTypes);
 	m_numTreeTypes++;
 	return m_numTreeTypes-1;
 }

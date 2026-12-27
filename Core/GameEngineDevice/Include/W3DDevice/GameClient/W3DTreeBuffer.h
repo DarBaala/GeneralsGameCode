@@ -48,11 +48,13 @@
 //           Includes
 //-----------------------------------------------------------------------------
 #include "WWLib/always.h"
+#include <vector>
 #include "WW3D2/rendobj.h"
 #include "WW3D2/w3d_file.h"
 #include "WW3D2/texture.h"
 #include "WW3D2/dx8vertexbuffer.h"
 #include "WW3D2/dx8indexbuffer.h"
+#include "WW3D2/meshgeometry.h"
 #include "WW3D2/shader.h"
 #include "WW3D2/vertmaterial.h"
 #include "Lib/BaseType.h"
@@ -135,8 +137,21 @@ typedef struct {
 	Vector3			m_offset;
 	Real				m_shadowSize; ///< Shadow radius.
 	Bool				m_doShadow; ///< Draw shadow.
+	Bool				m_hasTextureHD; ///< The picture of this tree is a larger one for this map.
 
 } TTreeType;
+
+/// TheSuperHackers @feature What is drawn of a tree type: the model, and for a tree with a larger picture a round trunk instead of
+/// the one with three or four flat sides.
+struct TreeDrawMesh
+{
+	std::vector<Vector3> positions;
+	std::vector<Vector3> normals;		///< Empty if the model has none.
+	std::vector<Vector2> uvs;
+	std::vector<unsigned> colors;		///< Empty if the model has none.
+	std::vector<Real> barkShade;		///< Below 0 for leaves, else how bright the bark is at this place.
+	std::vector<TriIndex> triangles;
+};
 
 //
 // W3DTreeBuffer: Draw buffer for the trees.
@@ -246,6 +261,7 @@ private:
 	Bool		m_hasTexturesHD;	///< True if the current texture has a larger picture of a tree.
 	TTreeType m_treeTypes[MAX_TYPES];	///< Info about a kind of tree.
 	Int			m_numTreeTypes;						///< Number of entries in m_treeTypes.
+	TreeDrawMesh	m_drawMeshes[MAX_TYPES];	///< What is drawn of each entry in m_treeTypes.
 
 	Int			m_numTiles;
 	TileData			*m_sourceTiles[MAX_TILES];	///< Tiles for m_textureClasses
@@ -278,6 +294,7 @@ protected:
 	void sort( Int iterations );								 ///< Performs partial bubble sort.
 #endif
 	void updateTexture();
+	void updateDrawMesh(Int type); ///< Builds m_drawMeshes from the model of the type.
 
 	Int  getPartitionBucket(const Coord3D &pos) const;
 
