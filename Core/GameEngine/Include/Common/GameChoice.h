@@ -51,7 +51,7 @@ namespace GameChoice
 	/// Where a font of the chosen game lies: Contra brings its own beside its archives.
 	AsciiString getFontFile(const char *name);
 
-	/// The version told to other players. The one of Contra has a zero more in its last number ("2.9.00"): it compares as equal,
+	/// The version told to other players. The one of Contra has a zero more in its last number ("3.0.00"): it compares as equal,
 	/// also in older versions, and shows which game it is.
 	const char *getWireVersion();
 	Bool isContraVersion(const char *version);
