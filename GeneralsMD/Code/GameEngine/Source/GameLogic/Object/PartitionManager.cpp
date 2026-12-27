@@ -1628,7 +1628,7 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 		else if( shroudedCells == m_coiInUseCount )
 		{	m_shroudedness[playerIndex] = OBJECTSHROUD_SHROUDED;				// every cell I use is shrouded
 			m_everSeenByPlayer[playerIndex] = false; //force object as never seen by the player
-			if (m_ghostObject && m_shroudednessPrevious[playerIndex] == OBJECTSHROUD_FOGGED)
+			if (m_ghostObject)
 			{
 				//we are shrouding an area that used to be fogged so release our memory of what was there.
 				m_ghostObject->freeSnapShot(playerIndex);
@@ -1672,10 +1672,11 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 			//Record that this object was seen by the player.  This info will be used to show fogged enemy faction buildings.
 			m_everSeenByPlayer[playerIndex] = true;
 			m_shroudedness[playerIndex] = OBJECTSHROUD_CLEAR;
-			if (m_ghostObject && m_shroudednessPrevious[playerIndex] == OBJECTSHROUD_FOGGED)
+			if (m_ghostObject)
 			{
-				//object was previously fogged but now is visible so we no longer
-				//need a ghost object.
+				//object is visible now so we no longer need a ghost object. This does not depend on the
+				//previous status: a building that was captured by an enemy inside the fog went from
+				//fogged to shrouded and still has the ghost object of the time before.
 				m_ghostObject->freeSnapShot(playerIndex);
 			}
 		}
@@ -1684,10 +1685,11 @@ ObjectShroudStatus PartitionData::getShroudedStatus(Int playerIndex)
 			//Record that this object was seen by the player.  This info will be used to show fogged enemy faction buildings.
 			m_everSeenByPlayer[playerIndex] = true;
 			m_shroudedness[playerIndex] = OBJECTSHROUD_PARTIAL_CLEAR;		// I am at least partially clear otherwise
-			if (m_ghostObject && m_shroudednessPrevious[playerIndex] == OBJECTSHROUD_FOGGED)
+			if (m_ghostObject)
 			{
-				//object was previously fogged but now is visible so we no longer
-				//need a ghost object.
+				//object is visible now so we no longer need a ghost object. This does not depend on the
+				//previous status: a building that was captured by an enemy inside the fog went from
+				//fogged to shrouded and still has the ghost object of the time before.
 				m_ghostObject->freeSnapShot(playerIndex);
 			}
 		}
