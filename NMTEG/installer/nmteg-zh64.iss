@@ -12,6 +12,9 @@
 ; nothing is copied, setup shows a message and ends with an error (code 7 when silent). If the copying fails or is cancelled
 ; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
 ; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd".
+; A light setup (NMTEG-ZH64-Update-<version>.exe, /DNeeded="|<file name>|<file name>|") leaves out big files that are the same as in
+; the last release. PrepareToInstall looks at each of them (size and SHA-256) before anything is changed and stops if one is
+; missing or different; then the full setup is needed. release_files.ps1 finds out which files these are, build.cmd makes both.
 ; An old 32-bit "NMTEG Patch" (AppId 6B0C1C4E-...) is offered for removal with its own uninstaller before the files are copied.
 
 #ifndef GameExe
@@ -44,12 +47,24 @@
   #define ContraVersion Trim(FileRead(ContraFile))
   #expr FileClose(ContraFile)
 #endif
+#define TexturesName "!ZH_HD_Textures.big"
+#ifdef Needed
+  #define IsNeeded(str Name) Pos("|" + Name + "|", Needed) > 0
+#else
+  #define IsNeeded(str Name) 0
+#endif
+; the line in NeededProblem ([Code]) for one of them
+#define NeededLine(str Path, str Source) "  if (Result = '') and not IsRight(Dir + '" + Path + "', " + Str(FileSize(Source)) + ", '" + GetSHA256OfFile(Source) + "') then Result := '" + Path + "';"
 #define ExeName "zh_nmteg64.exe"
 #define GameSub "NMTEG64"
 #define DataDir "NMTEG64"
 #define OldAppKey "{6B0C1C4E-3C1B-4E0B-9A57-7F2C52A0D6E1}_is1"
 #ifndef OutName
-  #define OutName "NMTEG-ZH64-Setup-" + PatchVersion
+  #ifdef Needed
+    #define OutName "NMTEG-ZH64-Update-" + PatchVersion
+  #else
+    #define OutName "NMTEG-ZH64-Setup-" + PatchVersion
+  #endif
 #endif
 #define GameMutex "685EAFF2-3216-4265-B047-251C5F4B82F3"
 
@@ -128,6 +143,12 @@ ru.NoWrite=Нет прав на запись в папку игры. Запус�
 en.NoWrite=No permission to write into the game folder. Run the setup as administrator.
 ru.BackupFail=Не удалось сохранить копию файла %1. Установка остановлена, игра не изменена.
 en.BackupFail=Could not save a copy of %1. Setup stopped, the game was not changed.
+ru.NeedFull=Это быстрое обновление, в нём только изменившиеся файлы. Ему нужен файл из прошлой версии, а он отсутствует или отличается: %1%n%nИгра не изменена. Нужен полный установщик NMTEG-ZH64-Setup-{#PatchVersion}.exe, ссылка есть на t.me/nmteg
+en.NeedFull=This is a quick update, it only holds the files that changed. It needs a file of the last version, and that one is missing or different: %1%n%nThe game was not changed. You need the full setup NMTEG-ZH64-Setup-{#PatchVersion}.exe, the link is at t.me/nmteg
+ru.NeedFullUpdate=Быстрое обновление не подошло: файл игры отсутствует или отличается: %1%n%nИгра не изменена. Сейчас она откроется снова и предложит полное обновление.
+en.NeedFullUpdate=The quick update does not suit this game: a file is missing or different: %1%n%nThe game was not changed. It opens again now and offers the full update.
+ru.Looking=Проверяю файлы игры...%nОбычно это меньше минуты.
+en.Looking=Checking the game files...%nThis usually takes less than a minute.
 ru.CopyFail=Установка не завершилась. Все заменённые файлы возвращены, игра в прежнем состоянии.
 en.CopyFail=Setup did not finish. All replaced files were put back, the game is as it was before.
 ru.UndoFail=Установка не завершилась, и файл %1 вернуть не удалось. Его копия лежит в %2.
@@ -163,7 +184,9 @@ Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags
 Source: "{#CrtDir}\vcruntime140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\vcruntime140_1.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 ; light HD textures
-Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "!ZH_HD_Textures.big"; Flags: ignoreversion overwritereadonly uninsremovereadonly
+#if !IsNeeded(TexturesName)
+Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "{#TexturesName}"; Flags: ignoreversion overwritereadonly uninsremovereadonly
+#endif
 ; crash reporter (the ini holds the report address; nothing is sent without the player's press)
 Source: "{#ReporterDir}\NMTEGReport.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#ReporterDir}\NMTEGReport.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
@@ -179,20 +202,29 @@ Source: "THIRD_PARTY.txt"; DestDir: "{app}\{#DataDir}"; Flags: ignoreversion
 #ifdef ContraDir
 ; The mod Contra beside the program. Its archives are called *.ctr: the original game loads every *.big below its folder.
 ; A block of its own in the setup, so that an update that finds the same files here skips it (ContraWanted). contra.ver comes last:
-; it is there only when everything before it was copied.
+; it is there only when everything before it was copied (SaveAll takes the old one away first).
 ; Contra4_Icons.ctr is small and ours: it changes more often than the mod, so it is always copied and has its own block.
 #define FindHandle
 #define FindResult
 #define ContraBreak " solidbreak"
+#if !IsNeeded("Contra4_Icons.ctr")
 Source: "{#ContraDir}\Contra4_Icons.ctr"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion solidbreak
+#endif
 #sub EmitContraFile
   #define ContraName FindGetFileName(FindHandle)
-  #if ContraName != "contra.ver" && ContraName != "Contra4_Icons.ctr"
-Source: "{#ContraDir}\{#ContraName}"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion{#ContraBreak}; Check: ContraWanted('{#ContraName}', {#Str(FileSize(AddBackslash(ContraDir) + ContraName))})
+  #if ContraName != "contra.ver" && ContraName != "Contra4_Icons.ctr" && !IsNeeded(ContraName)
+Source: "{#ContraDir}\{#ContraName}"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion{#ContraBreak}; Check: ContraWanted('{#ContraName}', {#Str(FileSize(AddBackslash(ContraDir) + ContraName))}, '{#GetSHA256OfFile(AddBackslash(ContraDir) + ContraName)}')
     #define ContraBreak ""
   #endif
 #endsub
 #for {FindHandle = FindResult = FindFirst(AddBackslash(ContraDir) + "*", 0); FindResult; FindResult = FindNext(FindHandle)} EmitContraFile
+; the archives and the mark, for the code below
+#define public ContraNames ""
+#sub AddContraName
+  #define public ContraNames ContraNames + GameSub + "\Contra\" + FindGetFileName(FindHandle) + "|"
+#endsub
+#for {FindHandle = FindResult = FindFirst(AddBackslash(ContraDir) + "*.ctr", 0); FindResult; FindResult = FindNext(FindHandle)} AddContraName
+#define public ContraNames ContraNames + GameSub + "\Contra\contra.ver"
 Source: "{#ContraDir}\contra.ver"; DestDir: "{app}\{#GameSub}\Contra"; Flags: ignoreversion
 #endif
 #ifdef RussianDir
@@ -227,6 +259,18 @@ const
   SearchTimeLimit = 60000;
   { every file Keep() may save; uninstall walks this list }
   KeptFiles = '{#GameSub}\{#ExeName}|{#GameSub}\msvcp140.dll|{#GameSub}\msvcp140_atomic_wait.dll|{#GameSub}\vcruntime140.dll|{#GameSub}\vcruntime140_1.dll|!ZH_HD_Textures.big|{#GameSub}\NMTEGReport.exe|{#GameSub}\NMTEGReport.ini|{#GameSub}\NMTEGRooms.exe|{#GameSub}\EOSSDK-Win64-Shipping.dll|{#GameSub}\NMTEGRooms.ini';
+  { the big files of Contra are only ours, so nothing of them is ever kept for uninstall; they only go into backup\run }
+#ifdef ContraDir
+  ContraFiles = '{#ContraNames}';
+#else
+  ContraFiles = '';
+#endif
+  { not saved by a light setup, because it does not copy it }
+#if IsNeeded(TexturesName)
+  NotSaved = '{#TexturesName}|';
+#else
+  NotSaved = '';
+#endif
 
 var
   FoundDir: String;
@@ -237,7 +281,9 @@ var
   Restarting: Boolean;
   { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
   MovedNames, MovedTo, MarksMade: TStringList;
-  CopyStarted, CopyDone: Boolean;
+  Prepared, SameContra, CopyStarted, CopyDone: Boolean;
+  { files that were read to the end in this run: path -> right or not }
+  LookedAt, LookedRight: TStringList;
 
 { Test switches (for TESTPLAN.md; harmless in normal use):
   /TestMode=1          test run: registry only from HKCU\Software\NMTEGTest\<usual path>, Steam only from /SteamRoot,
@@ -294,21 +340,6 @@ begin
     Result := Key;
 end;
 
-#ifdef ContraDir
-{ FALSE: this file of Contra is here already, from the same edition of the mod. }
-function ContraWanted(const Name: String; Size: Integer): Boolean;
-var
-  Dir: String;
-  Mark: AnsiString;
-  Here: Integer;
-begin
-  Result := True;
-  Dir := ExpandConstant('{app}\{#GameSub}\Contra\');
-  if LoadStringFromFile(Dir + 'contra.ver', Mark) and (Trim(String(Mark)) = '{#ContraVersion}') then
-    Result := not (FileSize(Dir + Name, Here) and (Here = Size));
-end;
-#endif
-
 function GetSystemMetrics(Index: Integer): Integer;
 external 'GetSystemMetrics@user32.dll stdcall';
 
@@ -360,6 +391,123 @@ begin
   finally
     FindClose(Find);
   end;
+end;
+
+{ A small window for waits before the wizard shows anything itself; none in a test and with /VERYSILENT. }
+function ShowWait(const Message: String): TSetupForm;
+var
+  Text: TNewStaticText;
+begin
+  Result := nil;
+  if TestMode or (Pos('/verysilent', Lowercase(GetCmdTail)) > 0) then
+    exit;
+  Result := CreateCustomForm(ScaleX(380), ScaleY(70), False, False);
+  Result.Caption := 'NMTEG Zero Hour 64';
+  Result.Position := poScreenCenter;
+  Text := TNewStaticText.Create(Result);
+  Text.Parent := Result;
+  Text.Left := ScaleX(16);
+  Text.Top := ScaleY(16);
+  Text.Caption := CustomMessage(Message);
+  Result.Show;
+  Result.Update;
+end;
+
+{ TRUE: the file has exactly this content. It is read only once per run. }
+function IsRight(const Name: String; Size: Integer; const Sum: String): Boolean;
+var
+  Here: Integer;
+  I: Integer;
+  Start: DWORD;
+  Form: TSetupForm;
+begin
+  Result := FileSize(Name, Here) and (Here = Size);
+  if not Result then
+    exit;
+  if LookedAt = nil then
+  begin
+    LookedAt := TStringList.Create;
+    LookedRight := TStringList.Create;
+  end;
+  I := LookedAt.IndexOf(Name);
+  if I >= 0 then
+  begin
+    Result := LookedRight[I] = '1';
+    exit;
+  end;
+  Form := ShowWait('Looking');
+  Start := GetTickCount;
+  try
+    Result := CompareText(GetSHA256OfFile(Name), Sum) = 0;
+  except
+    Result := False;
+    Log(GetExceptionMessage);
+  end;
+  if Form <> nil then
+    Form.Free;
+  LookedAt.Add(Name);
+  LookedRight.Add(IntToStr(Ord(Result)));
+  Log('Read ' + Name + ' in ' + IntToStr(GetTickCount - Start) + ' ms, as expected: ' + IntToStr(Ord(Result)));
+end;
+
+#ifdef ContraDir
+function ReadSameContra: Boolean;
+var
+  Mark: AnsiString;
+begin
+  Result := LoadStringFromFile(ExpandConstant('{app}\{#GameSub}\Contra\contra.ver'), Mark) and (Trim(String(Mark)) = '{#ContraVersion}');
+end;
+
+{ FALSE: this file of Contra is here already, from the same edition of the mod. Setup also asks before the installation starts,
+  to add up the sizes; then the size of the file is enough. From PrepareToInstall on the content counts. }
+function ContraWanted(const Name: String; Size: Integer; const Sum: String): Boolean;
+var
+  Path: String;
+  Here: Integer;
+begin
+  Path := ExpandConstant('{app}\{#GameSub}\Contra\') + Name;
+  if Prepared then
+    Result := not (SameContra and IsRight(Path, Size, Sum))
+  else
+    Result := not (ReadSameContra and FileSize(Path, Here) and (Here = Size));
+end;
+#endif
+
+{ Light setup: the first of the big files left out that is missing or different in the game folder; '' = all are right. }
+function NeededProblem(const Dir: String): String;
+begin
+  Result := '';
+#if IsNeeded(TexturesName)
+  #emit NeededLine(TexturesName, TexturesBig)
+#endif
+#ifdef ContraDir
+#sub EmitNeeded
+  #define NeededName FindGetFileName(FindHandle)
+  #if IsNeeded(NeededName)
+    #emit NeededLine(GameSub + "\Contra\" + NeededName, AddBackslash(ContraDir) + NeededName)
+  #endif
+#endsub
+#for {FindHandle = FindResult = FindFirst(AddBackslash(ContraDir) + "*.ctr", 0); FindResult; FindResult = FindNext(FindHandle)} EmitNeeded
+#endif
+end;
+
+{ What this setup is going to write into the folder of Contra: archives and the mark contra.ver. }
+function ContraToCopy: String;
+begin
+  Result := '';
+#ifdef ContraDir
+#sub EmitToCopy
+  #define CopyName FindGetFileName(FindHandle)
+  #if CopyName == "Contra4_Icons.ctr" && !IsNeeded(CopyName)
+  Result := Result + '|{#GameSub}\Contra\{#CopyName}';
+  #elif !IsNeeded(CopyName)
+  if ContraWanted('{#CopyName}', {#Str(FileSize(AddBackslash(ContraDir) + CopyName))}, '{#GetSHA256OfFile(AddBackslash(ContraDir) + CopyName)}') then
+    Result := Result + '|{#GameSub}\Contra\{#CopyName}';
+  #endif
+#endsub
+#for {FindHandle = FindResult = FindFirst(AddBackslash(ContraDir) + "*.ctr", 0); FindResult; FindResult = FindNext(FindHandle)} EmitToCopy
+  Result := Result + '|{#GameSub}\Contra\contra.ver';
+#endif
 end;
 
 { Library path from a libraryfolders.vdf line. New format:  "path"  "D:\\SteamLibrary"
@@ -545,7 +693,6 @@ end;
 procedure FindOnDrives;
 var
   Form: TSetupForm;
-  Text: TNewStaticText;
   Level, Next: TStringList;
   Find: TFindRec;
   Drive, Dir: String;
@@ -566,18 +713,7 @@ begin
           Level.Add(Drive);
       end;
     if not WizardSilent then
-    begin
-      Form := CreateCustomForm(ScaleX(380), ScaleY(70), False, False);
-      Form.Caption := 'NMTEG Zero Hour 64';
-      Form.Position := poScreenCenter;
-      Text := TNewStaticText.Create(Form);
-      Text.Parent := Form;
-      Text.Left := ScaleX(16);
-      Text.Top := ScaleY(16);
-      Text.Caption := CustomMessage('Searching');
-      Form.Show;
-      Form.Update;
-    end;
+      Form := ShowWait('Searching');
     Start := GetTickCount;
     for Depth := 0 to SearchDepth do
     begin
@@ -909,6 +1045,7 @@ begin
   MarksMade.Clear;
   DelTree(BackupDir + 'run', True, True, True);
   { only empty folders go }
+  RemoveDir(GameRoot + '{#GameSub}\Contra');
   RemoveDir(BackupDir + '{#GameSub}');
   RemoveDir(BackupDir);
   RemoveDir(GameRoot + '{#GameSub}');
@@ -917,6 +1054,7 @@ end;
 { Before the first file is copied: move every file this setup replaces out of the way and check it. The first install
   moves into backup\ (the original, used by uninstall; "<name>.none" = there was no file); a reinstall or update keeps that
   first copy, so our own file is never taken for the original, and moves the current file into backup\run\ (only for the undo).
+  The same for what is copied of Contra: Contra4_Icons.ctr holds game data and must always be the one of the program beside it.
   Returns '' or the name that failed; on a failure everything is already put back. }
 function SaveAll: String;
 var
@@ -933,13 +1071,16 @@ begin
     MovedTo := TStringList.Create;
     MarksMade := TStringList.Create;
   end;
-  Names := SplitNames(KeptFiles);
+  Name := KeptFiles;
+  if NotSaved <> '' then
+    StringChangeEx(Name, NotSaved, '', True);
+  Names := SplitNames(Name + ContraToCopy);
   try
     for I := 0 to Names.Count - 1 do
     begin
       Name := Names[I];
       Target := GameRoot + Name;
-      if FileExists(BackupDir + Name) or FileExists(BackupDir + Name + '.none') then
+      if (Pos('{#GameSub}\Contra\', Name) = 1) or FileExists(BackupDir + Name) or FileExists(BackupDir + Name + '.none') then
         Saved := BackupDir + 'run\' + Name
       else
         Saved := BackupDir + Name;
@@ -997,6 +1138,24 @@ begin
   end;
 end;
 
+{ A setup that was ended by force (power cut, Task Manager) could not put back what it had moved into backup\run. }
+procedure FinishOldUndo;
+var
+  Names: TStringList;
+  I: Integer;
+begin
+  if not DirExists(BackupDir + 'run') then
+    exit;
+  Names := SplitNames(KeptFiles + '|' + ContraFiles);
+  try
+    for I := 0 to Names.Count - 1 do
+      if FileExists(BackupDir + 'run\' + Names[I]) and not FileExists(GameRoot + Names[I]) then
+        Log('An earlier setup did not finish, put back ' + Names[I] + ': ' + IntToStr(Ord(RenameFile(BackupDir + 'run\' + Names[I], GameRoot + Names[I]))));
+  finally
+    Names.Free;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Failed: String;
@@ -1013,6 +1172,21 @@ begin
       Result := CustomMessage('TestAdmin')
     else
       Result := CustomMessage('NoWrite');
+    exit;
+  end;
+  Prepared := True;
+  FinishOldUndo;
+#ifdef ContraDir
+  SameContra := ReadSameContra;
+#endif
+  Failed := NeededProblem(GameRoot);
+  if Failed <> '' then
+  begin
+    if Updating then
+      Result := FmtMessage(CustomMessage('NeedFullUpdate'), [Failed])
+    else
+      Result := FmtMessage(CustomMessage('NeedFull'), [Failed]);
+    Log('Light setup refused, nothing was changed: ' + Failed);
     exit;
   end;
   { old patch first, so that its files are gone before Missing() and SaveAll look at the folder }
@@ -1106,6 +1280,8 @@ var
   Exe, Link: String;
 begin
   Exe := ExpandConstant('{app}\{#GameSub}\{#ExeName}');
+  if not FileExists(Exe) then
+    exit;
   Link := ProgramsDir('') + '\' + CustomMessage('Shortcut') + '.lnk';
   if TestMode then
     Log('Update: would open the game again, admin ' + IntToStr(Ord(IsAdmin)) + ', shortcut there ' + IntToStr(Ord(FileExists(Link))))
@@ -1117,18 +1293,9 @@ end;
 
 { A setup that was ended by force (power cut, Task Manager) leaves its unfinished copies is-*.tmp, of Contra up to 900 MB. }
 procedure RemoveUnfinished;
-#ifdef ContraDir
-var
-  Mark: AnsiString;
-#endif
 begin
   DelTree(GameRoot + '{#GameSub}\is-*.tmp', False, True, False);
   DelTree(GameRoot + '{#GameSub}\Contra\is-*.tmp', False, True, False);
-#ifdef ContraDir
-  { another edition of Contra: without contra.ver the game does not offer the mod until all of it is copied }
-  if LoadStringFromFile(GameRoot + '{#GameSub}\Contra\contra.ver', Mark) and (Trim(String(Mark)) <> '{#ContraVersion}') then
-    DeleteFile(GameRoot + '{#GameSub}\Contra\contra.ver');
-#endif
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -1183,6 +1350,11 @@ begin
     UndoAll;
     SuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
   end;
+#ifdef Needed
+  { the game knows that it had started this light setup: it offers the full one now }
+  if Updating and Prepared and not CopyDone then
+    ReopenGame;
+#endif
 end;
 
 { Uninstall: Inno has removed our files; now the saved originals go back, then the backup folder is removed. }

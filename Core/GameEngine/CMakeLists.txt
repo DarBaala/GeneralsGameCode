@@ -217,6 +217,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/MapUtil.h
     Include/GameClient/MessageBox.h
     Include/GameClient/UpdateCheck.h
+    Include/GameClient/UpdateLogic.h
     Include/GameClient/MetaEvent.h
     Include/GameClient/Module/AnimatedParticleSysBoneClientUpdate.h
     Include/GameClient/Module/BeaconClientUpdate.h
