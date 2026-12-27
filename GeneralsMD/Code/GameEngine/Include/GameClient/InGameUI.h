@@ -847,7 +847,7 @@ protected:
 			UnicodeString name[MAX_PLAYER_COUNT];
 		};
 
-		DisplayString *labels[LabelType_Count];
+		DisplayString *labels[LabelType_Count][MAX_PLAYER_COUNT]; ///< One for each row, so that none has to be placed again in every frame.
 		DisplayString *values[ValueType_Count][MAX_PLAYER_COUNT];
 		LastValues lastValues;
 	};

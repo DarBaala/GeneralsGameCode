@@ -36,6 +36,7 @@
 #include "Common/GameType.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
+#include "WWMath/plane.h"
 
 
 // Adjust the triangles to make cliff sides most attractive.  jba.
@@ -104,6 +105,22 @@ protected:
 	Int m_numVertexBufferTiles;	///<number of vertex buffers needed to store this heightmap
 	Int	m_numBlockColumnsInLastVB;///<a VB tile may be partially filled, this indicates how many 2x2 vertex blocks are filled.
 	Int	m_numBlockRowsInLastVB;///<a VB tile may be partially filled, this indicates how many 2x2 vertex blocks are filled.
+
+	// NMTEG @performance 28/12/2026 Everything the center of the drawn terrain depends on, and the center found.
+	struct CenterInput
+	{
+		const WorldHeightMap *map;
+		UnsignedInt heightChanges;
+		Int area[4];
+		Matrix3D camera;
+		Vector2 view[4];
+		PlaneClass planes[6];
+	};
+	CenterInput m_centerInput;
+	Int m_centerX;
+	Int m_centerY;
+	Bool m_centerValid = false;
+	void getCenterInput(CameraClass *camera, CenterInput &input) const;
 
 	DX8VertexBufferClass *getVertexBufferTile(Int x, Int y);
 	VERTEX_FORMAT *getVertexBufferBackup(Int x, Int y);

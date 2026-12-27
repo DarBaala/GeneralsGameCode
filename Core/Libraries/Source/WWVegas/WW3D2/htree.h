@@ -118,6 +118,7 @@ public:
 	void					Release_Bone(int boneindex);
 	bool					Is_Bone_Captured(int boneindex) const;
 	void					Control_Bone(int boneindex,const Matrix3D & relative_tm,bool world_space_translation = false);
+	bool					Is_Bone_Controlled_By(int boneindex,const Matrix3D & relative_tm,bool world_space_translation) const;
 	void					Get_Bone_Control(int boneindex, Matrix3D & relative_tm) const;
 
 

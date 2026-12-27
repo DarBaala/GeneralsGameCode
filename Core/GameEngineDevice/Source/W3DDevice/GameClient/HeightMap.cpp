@@ -1631,6 +1631,27 @@ static void calcVis(const FrustumClass & frustum, WorldHeightMap *pMap, Int minX
 
 
 
+void HeightMapRenderObjClass::getCenterInput(CameraClass *camera, CenterInput &input) const
+{
+	// Compared with memcmp.
+	memset(static_cast<void*>(&input), 0, sizeof(input));
+
+	input.map = m_map;
+	input.heightChanges = m_map->getHeightChanges();
+	input.area[0] = m_map->getDrawOrgX();
+	input.area[1] = m_map->getDrawOrgY();
+	input.area[2] = m_x;
+	input.area[3] = m_y;
+	input.camera = camera->Get_Transform();
+	camera->Get_View_Plane(input.view[0], input.view[1]);
+	input.view[2] = camera->Get_Viewport().Min;
+	input.view[3] = camera->Get_Viewport().Max;
+
+	const FrustumClass &frustum = camera->Get_Frustum();
+	for (Int i = 0; i < ARRAY_SIZE(input.planes); ++i)
+		input.planes[i] = frustum.Planes[i];
+}
+
 //=============================================================================
 // HeightMapRenderObjClass::updateCenter
 //=============================================================================
@@ -1670,7 +1691,16 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 	Int newOrgX;
 	Int newOrgY;
 
-	if (cameraPitch > ViewDefaultLowPitchRadians)
+	// NMTEG @performance 28/12/2026 The search below is only done again when the camera or the terrain changed.
+	CenterInput centerInput;
+	getCenterInput(camera, centerInput);
+
+	if (m_centerValid && !m_needFullUpdate && memcmp(&centerInput, &m_centerInput, sizeof(CenterInput)) == 0)
+	{
+		newOrgX = m_centerX;
+		newOrgY = m_centerY;
+	}
+	else if (cameraPitch > ViewDefaultLowPitchRadians)
 	{
 		// TheSuperHackers @info This is the original code to determine the center position for the visible terrain area.
 		// It is relatively expensive and breaks when the frustum planes can no longer intersect with the terrain at low camera
@@ -1764,6 +1794,11 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 
 		newOrgX = (visMaxX+visMinX)/2 - m_x/2;
 		newOrgY = (visMaxY+visMinY)/2 - m_y/2;
+
+		memcpy(static_cast<void*>(&m_centerInput), &centerInput, sizeof(CenterInput));
+		m_centerX = newOrgX;
+		m_centerY = newOrgY;
+		m_centerValid = true;
 	}
 	else
 	{

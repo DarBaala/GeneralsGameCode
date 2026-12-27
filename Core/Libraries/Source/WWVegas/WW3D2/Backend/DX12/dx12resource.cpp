@@ -21,6 +21,7 @@
 #include "WWDebug/wwdebug.h"
 
 #include <d3d12.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -254,11 +255,11 @@ void Build_Buffer_Desc(D3D12_RESOURCE_DESC & desc, unsigned size)
 	desc.Flags = D3D12_RESOURCE_FLAG_NONE;
 }
 
-ID3D12Resource * Create_Upload_Buffer(ID3D12Device * device, unsigned long long size)
+ID3D12Resource * Create_Upload_Buffer(ID3D12Device * device, unsigned long long size, bool video_memory = false)
 {
 	D3D12_HEAP_PROPERTIES heap;
 	memset(&heap, 0, sizeof(heap));
-	heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+	heap.Type = video_memory ? (D3D12_HEAP_TYPE)DX12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE_UPLOAD;
 	heap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
 	heap.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
 	heap.CreationNodeMask = 1;
@@ -271,10 +272,36 @@ ID3D12Resource * Create_Upload_Buffer(ID3D12Device * device, unsigned long long 
 	HRESULT hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
 		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, __uuidof(ID3D12Resource), (void **)&resource);
 	if (FAILED(hr)) {
+		if (video_memory) {
+			return nullptr;
+		}
 		WWDEBUG_SAY(("DX12: failed to create upload buffer of %u bytes (0x%08X)", (unsigned)size, (unsigned)hr));
 		return nullptr;
 	}
 	return resource;
+}
+
+// Memory for vertices and indices that stay the same for many frames. The graphics card reads them in every pass, so they
+// lie in its own memory where the processor can write to it (resizable BAR), otherwise in system memory as before.
+ID3D12Resource * Get_Geometry_Buffer(ID3D12Device * device, unsigned long long size, bool pooled, bool & video_memory)
+{
+	static std::atomic<bool> supported(true);
+	const unsigned long long rounded = pooled ? DX12Device::Round_Upload_Size(size) : size;
+
+	video_memory = supported.load();
+	if (video_memory) {
+		ID3D12Resource * resource = pooled ? DX12Device::Acquire_Upload_Buffer(size, true) : nullptr;
+		if (resource == nullptr) {
+			resource = Create_Upload_Buffer(device, rounded, true);
+		}
+		if (resource) {
+			return resource;
+		}
+		video_memory = false;
+		supported = false;
+	}
+	ID3D12Resource * resource = pooled ? DX12Device::Acquire_Upload_Buffer(size) : nullptr;
+	return resource ? resource : Create_Upload_Buffer(device, rounded);
 }
 
 } // namespace
@@ -774,7 +801,13 @@ DX12BufferClass::DX12BufferClass(unsigned size, bool dynamic) :
 
 	ID3D12Device * device = DX12Device::Get_D3D12_Device();
 	if (device) {
-		Resource = Create_Upload_Buffer(device, alloc_size ? alloc_size : 4);
+		bool video_memory = false;
+		Resource = Get_Geometry_Buffer(device, alloc_size ? alloc_size : 4, false, video_memory);
+		if (video_memory) {
+			// Reading from there is very slow, so locks work with a copy.
+			Shadow = new unsigned char[alloc_size ? alloc_size : 4];
+			memset(Shadow, 0, alloc_size ? alloc_size : 4);
+		}
 	}
 	if (Resource) {
 		D3D12_RANGE read_range = { 0, 0 };
@@ -883,10 +916,8 @@ bool DX12BufferClass::Move_To_Rest_Memory() const
 	if (device == nullptr || Shadow == nullptr || alloc_size == 0) {
 		return false;
 	}
-	ID3D12Resource * rest = DX12Device::Acquire_Upload_Buffer(alloc_size);
-	if (rest == nullptr) {
-		rest = Create_Upload_Buffer(device, DX12Device::Round_Upload_Size(alloc_size));
-	}
+	bool video_memory = false;
+	ID3D12Resource * rest = Get_Geometry_Buffer(device, alloc_size, true, video_memory);
 	unsigned char * cpu = nullptr;
 	D3D12_RANGE read_range = { 0, 0 };
 	if (rest == nullptr || FAILED(rest->Map(0, &read_range, (void **)&cpu)) || cpu == nullptr) {
@@ -927,10 +958,8 @@ void DX12BufferClass::Move_To_Idle_Memory()
 		return;
 	}
 	const unsigned alloc_size = Size ? (Size + 3) & ~3u : 4;
-	ID3D12Resource * fresh = DX12Device::Acquire_Upload_Buffer(alloc_size);
-	if (fresh == nullptr) {
-		fresh = Create_Upload_Buffer(device, DX12Device::Round_Upload_Size(alloc_size));
-	}
+	bool video_memory = false;
+	ID3D12Resource * fresh = Get_Geometry_Buffer(device, alloc_size, true, video_memory);
 	unsigned char * cpu = nullptr;
 	D3D12_RANGE read_range = { 0, 0 };
 	if (fresh == nullptr || FAILED(fresh->Map(0, &read_range, (void **)&cpu)) || cpu == nullptr) {

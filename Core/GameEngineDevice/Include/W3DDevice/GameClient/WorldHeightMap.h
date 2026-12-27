@@ -347,8 +347,15 @@ public:  // Flat tile texture info.
 public:  // modify height value
 	void setRawHeight(Int xIndex, Int yIndex, UnsignedByte height) {
 		Int ndx = (yIndex*m_width)+xIndex;
-		if ((ndx>=0) && (ndx<m_dataSize) && m_data) m_data[ndx]=height;
+		if ((ndx>=0) && (ndx<m_dataSize) && m_data && m_data[ndx]!=height) {
+			m_data[ndx]=height;
+			++m_heightChanges;
+		}
 	};
+	UnsignedInt getHeightChanges() const { return m_heightChanges; } ///< Goes up with every changed height.
+protected:
+	UnsignedInt m_heightChanges = 0;
+
 public: // Read tile utilities. jba [7/9/2003]
 	static Bool readTiles(InputStream *pStrm, TileData **tiles, Int numRows);
 	static Bool readTilesHD(InputStream *pStrm, TileData **tiles, Int numRows); ///< Adds the same picture in twice the resolution.

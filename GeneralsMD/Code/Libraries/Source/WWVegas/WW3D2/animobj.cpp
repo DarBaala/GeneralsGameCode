@@ -340,8 +340,27 @@ void Animatable3DObjClass::Special_Render(SpecialRenderInfoClass & rinfo)
  *=============================================================================================*/
 void Animatable3DObjClass::Set_Transform(const Matrix3D &m)
 {
+	// NMTEG @performance 28/12/2026 The game sets the transform of every object in every frame. The bones and
+	// sub-objects of one that did not move are kept instead of being calculated again.
+	const bool up_to_date = Is_Transform_Up_To_Date(m);
+
 	CompositeRenderObjClass::Set_Transform(m);
-	Set_Hierarchy_Valid(false);
+
+	if (!up_to_date) {
+		Set_Hierarchy_Valid(false);
+	}
+}
+
+bool Animatable3DObjClass::Is_Transform_Up_To_Date(const Matrix3D &m) const
+{
+	if (!Is_Hierarchy_Valid() || (Bits & SUBOBJ_TRANSFORMS_DIRTY) != 0) {
+		return false;
+	}
+
+	// Other animations go on without a call of Set_Animation.
+	const bool is_still = CurMotionMode == BASE_POSE || (CurMotionMode == SINGLE_ANIM && ModeAnim.AnimMode == ANIM_MODE_MANUAL);
+
+	return is_still && memcmp(&Transform, &m, sizeof(Matrix3D)) == 0;
 }
 
 
@@ -683,8 +702,9 @@ const Matrix3D &	Animatable3DObjClass::Get_Bone_Transform(int boneindex)
  *=============================================================================================*/
 void Animatable3DObjClass::Capture_Bone(int boneindex)
 {
-	if (HTree) {
+	if (HTree && !HTree->Is_Bone_Captured(boneindex)) {
 		HTree->Capture_Bone(boneindex);
+		Set_Hierarchy_Valid(false);
 	}
 }
 
@@ -705,6 +725,7 @@ void Animatable3DObjClass::Release_Bone(int boneindex)
 {
 	if (HTree) {
 		HTree->Release_Bone(boneindex);
+		Set_Hierarchy_Valid(false);
 	}
 }
 
@@ -753,7 +774,8 @@ void Animatable3DObjClass::Control_Bone(int bindex,const Matrix3D & objtm,bool w
 	}
 #endif
 
-	if (HTree) {
+	// NMTEG @performance 28/12/2026 A turret that did not turn does not make the bones invalid.
+	if (HTree && !HTree->Is_Bone_Controlled_By(bindex,objtm,world_space_translation)) {
 		HTree->Control_Bone(bindex,objtm,world_space_translation);
 		Set_Hierarchy_Valid(false);
 	}

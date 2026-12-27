@@ -950,7 +950,10 @@ namespace
 //-------------------------------------------------------------------------------------------------
 InGameUI::PlayerInfoList::PlayerInfoList()
 {
-	std::fill(labels, labels + ARRAY_SIZE(labels), static_cast<DisplayString*>(nullptr));
+	for (Int label = 0; label < ARRAY_SIZE(labels); ++label)
+	{
+		std::fill(labels[label], labels[label] + ARRAY_SIZE(labels[label]), static_cast<DisplayString*>(nullptr));
+	}
 	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
 	{
 		std::fill(values[column], values[column] + ARRAY_SIZE(values[column]), static_cast<DisplayString*>(nullptr));
@@ -965,11 +968,14 @@ void InGameUI::PlayerInfoList::init(const AsciiString &fontName, Int pointSize, 
 
 	for (i = 0; i < ARRAY_SIZE(labels); ++i)
 	{
-		if (!labels[i])
+		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
 		{
-			labels[i] = TheDisplayStringManager->newDisplayString();
+			if (!labels[i][j])
+			{
+				labels[i][j] = TheDisplayStringManager->newDisplayString();
+			}
+			labels[i][j]->setFont(listFont);
 		}
-		labels[i]->setFont(listFont);
 	}
 
 	for (i = 0; i < ARRAY_SIZE(values); ++i)
@@ -986,11 +992,14 @@ void InGameUI::PlayerInfoList::init(const AsciiString &fontName, Int pointSize, 
 
 	lastValues = LastValues();
 
-	labels[LabelType_Team]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelTeam", L"T"));
-	labels[LabelType_Money]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoney", L"$"));
-	labels[LabelType_MoneyPerMinute]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoneyPerMinute", L"+"));
-	labels[LabelType_Rank]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelRank", L"*"));
-	labels[LabelType_Xp]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelXp", L"XP"));
+	for (i = 0; i < MAX_PLAYER_COUNT; ++i)
+	{
+		labels[LabelType_Team][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelTeam", L"T"));
+		labels[LabelType_Money][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoney", L"$"));
+		labels[LabelType_MoneyPerMinute][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoneyPerMinute", L"+"));
+		labels[LabelType_Rank][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelRank", L"*"));
+		labels[LabelType_Xp][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelXp", L"XP"));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1000,8 +1009,11 @@ void InGameUI::PlayerInfoList::clear()
 
 	for (i = 0; i < ARRAY_SIZE(labels); ++i)
 	{
-		TheDisplayStringManager->freeDisplayString(labels[i]);
-		labels[i] = nullptr;
+		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
+		{
+			TheDisplayStringManager->freeDisplayString(labels[i][j]);
+			labels[i][j] = nullptr;
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(values); ++i)
@@ -6356,7 +6368,7 @@ void InGameUI::drawPlayerInfoList()
 {
 	const Int baseX = (Int)(m_playerInfoListPosition.x * TheDisplay->getWidth());
 	const Int baseY = (Int)(m_playerInfoListPosition.y * TheDisplay->getHeight());
-	const Int lineH = m_playerInfoList.labels[PlayerInfoList::LabelType_Team]->getFont()->height;
+	const Int lineH = m_playerInfoList.labels[PlayerInfoList::LabelType_Team][0]->getFont()->height;
 	const Int columnGap = static_cast<Int>(lineH * (6.0f / 12.0f) + 0.5f);
 
 	UnicodeString playerInfoListValue;
@@ -6437,7 +6449,7 @@ void InGameUI::drawPlayerInfoList()
 		if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
 			continue;
 
-		labelWidths[column] = m_playerInfoList.labels[column]->getWidth();
+		labelWidths[column] = m_playerInfoList.labels[column][0]->getWidth();
 		columnLabelX[column] = labelX;
 		labelX += labelWidths[column] + maxValueWidths[column] + columnGap;
 	}
@@ -6452,7 +6464,7 @@ void InGameUI::drawPlayerInfoList()
 			if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
 				continue;
 
-			m_playerInfoList.labels[column]->draw(columnLabelX[column], drawY, m_playerInfoListLabelColor, m_playerInfoListDropColor);
+			m_playerInfoList.labels[column][row]->draw(columnLabelX[column], drawY, m_playerInfoListLabelColor, m_playerInfoListDropColor);
 			m_playerInfoList.values[column][row]->draw(columnLabelX[column] + labelWidths[column], drawY, m_playerInfoListValueColor, m_playerInfoListDropColor);
 		}
 

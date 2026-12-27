@@ -288,6 +288,8 @@ struct DX12DrawDesc
 };
 
 struct DX12SceneLook;
+// D3D12_HEAP_TYPE_GPU_UPLOAD, newer than our SDK: memory of the graphics card the processor can write to.
+const int DX12_HEAP_TYPE_GPU_UPLOAD = 5;
 class DX12Device
 {
 public:
@@ -371,6 +373,8 @@ public:
 	// Shading, light and color over the 3D picture drawn so far on the back buffer. Does nothing while
 	// a texture is the target. Main thread only.
 	static void Apply_Scene_Look(const DX12SceneLook & look);
+	// -dx12stats: the time the graphics card needs from here to the next mark is counted under this name (a literal).
+	static void Mark_GPU_Time(const char * name);
 	// Called when only the ground is drawn: the scene look treats it differently from what stands on it.
 	static void Keep_Ground_Depth();
 	// Called before the trees are drawn: leaves are left out of the shading.
@@ -398,7 +402,7 @@ public:
 	// An upload buffer of at least size bytes, or null when a new one has to be created. Round_Upload_Size
 	// gives the size to create it with.
 	static unsigned long long Round_Upload_Size(unsigned long long size);
-	static ID3D12Resource * Acquire_Upload_Buffer(unsigned long long size);
+	static ID3D12Resource * Acquire_Upload_Buffer(unsigned long long size, bool video_memory = false);
 	static void Recycle_Upload_Buffer(ID3D12Resource * resource);
 	// A single level A4R4G4B4 texture (the format of rendered text) with the state it was left in, or
 	// null. Its old texels are still there.

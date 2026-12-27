@@ -128,6 +128,10 @@ protected:
 	// Update the sub-object transforms according to the current anim state and root transform.
 	virtual	void					Update_Sub_Object_Transforms() override;
 
+	// NMTEG @performance 28/12/2026 True when a transform equal to this one was already worked out for every
+	// bone and sub-object, and nothing but Set_Transform or Set_Animation could change the result.
+	bool								Is_Transform_Up_To_Date(const Matrix3D &m) const;
+
 	// Update the transforms using the base pose only
 	void								Base_Update(const Matrix3D & root);
 

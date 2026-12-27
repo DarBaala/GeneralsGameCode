@@ -1989,6 +1989,7 @@ void W3DView::draw()
 	{
 		applySceneLook( m_3DCamera );
 	}
+	DX12Device::Mark_GPU_Time("interface");
 
 	if( TheGlobalData->m_debugAI )
 	{

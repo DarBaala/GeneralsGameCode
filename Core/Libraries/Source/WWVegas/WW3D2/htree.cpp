@@ -1055,6 +1055,23 @@ void HTreeClass::Control_Bone(int boneindex,const Matrix3D & relative_tm,bool wo
 #endif
 }
 
+bool HTreeClass::Is_Bone_Controlled_By(int boneindex,const Matrix3D & relative_tm,bool world_space_translation) const
+{
+	assert(boneindex >= 0);
+	assert(boneindex < NumPivots);
+
+	const PivotClass & pivot = Pivot[boneindex];
+	if (!pivot.Is_Captured() || pivot.WorldSpaceTranslation != world_space_translation) {
+		return false;
+	}
+#ifdef LAZY_CAP_MTX_ALLOC
+	const Matrix3D & current = pivot.CapTransformPtr->Mat;
+#else
+	const Matrix3D & current = pivot.CapTransform;
+#endif
+	return memcmp(&current,&relative_tm,sizeof(Matrix3D)) == 0;
+}
+
 void HTreeClass::Get_Bone_Control(int boneindex, Matrix3D & relative_tm) const
 {
 	assert(boneindex >= 0);

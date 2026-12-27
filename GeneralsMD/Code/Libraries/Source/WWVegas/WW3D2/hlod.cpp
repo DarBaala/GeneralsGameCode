@@ -2294,8 +2294,13 @@ void HLodClass::Special_Render(SpecialRenderInfoClass & rinfo)
  *=============================================================================================*/
 void HLodClass::Set_Transform(const Matrix3D &m)
 {
+	const bool up_to_date = Is_Transform_Up_To_Date(m);
+
 	Animatable3DObjClass::Set_Transform(m);
-	Set_Sub_Object_Transforms_Dirty(true);
+
+	if (!up_to_date) {
+		Set_Sub_Object_Transforms_Dirty(true);
+	}
 }
 
 

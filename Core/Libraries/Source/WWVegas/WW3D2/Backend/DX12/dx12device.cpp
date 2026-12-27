@@ -390,6 +390,7 @@ const UINT64 POOLED_UPLOAD_MIN_SIZE = 64 * 1024;	// a committed resource takes a
 const UINT64 POOLED_UPLOAD_MAX_SIZE = 2 * 1024 * 1024;	// the trees need a little more than 1 MB
 const unsigned POOLED_TEXT_TEXTURE_MAX_SIZE = 512;
 const UINT64 POOL_KEY_TEXTURE = 1ull << 63;
+const UINT64 POOL_KEY_VIDEO_MEMORY = 1ull << 62;
 std::vector<PendingUpload> PendingUploads;
 UINT64 PendingUploadBytes = 0;
 std::atomic<bool> HasPendingUploads(false);
@@ -2679,6 +2680,104 @@ void Close_Stats_Log()
 	}
 }
 
+// -dx12stats: timestamps of the parts of a frame (DX12Device::Mark_GPU_Time).
+enum { GPU_MARKS = 32 };
+struct GPUTimeFrame
+{
+	const char * Names[GPU_MARKS];
+	unsigned Count;
+};
+GPUTimeFrame GPUTimeFrames[FRAME_COUNT];
+ComPtr<ID3D12QueryHeap> GPUTimeHeap;
+ComPtr<ID3D12Resource> GPUTimeResults;
+std::map<std::string, UINT64> GPUTimeSums;
+unsigned GPUTimeSumFrames = 0;
+
+void Prepare_GPU_Times()
+{
+	if (!DX12Device_Stats)
+	{
+		return;
+	}
+	if (!GPUTimeResults)
+	{
+		D3D12_QUERY_HEAP_DESC desc = { D3D12_QUERY_HEAP_TYPE_TIMESTAMP, FRAME_COUNT * GPU_MARKS, 0 };
+		D3D12_HEAP_PROPERTIES heap;
+		memset(&heap, 0, sizeof(heap));
+		heap.Type = D3D12_HEAP_TYPE_READBACK;
+		D3D12_RESOURCE_DESC buffer;
+		memset(&buffer, 0, sizeof(buffer));
+		buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		buffer.Width = desc.Count * sizeof(UINT64);
+		buffer.Height = 1;
+		buffer.DepthOrArraySize = 1;
+		buffer.MipLevels = 1;
+		buffer.SampleDesc.Count = 1;
+		buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		if (FAILED(D3D->CreateQueryHeap(&desc, IID_PPV_ARGS(&GPUTimeHeap)))
+			|| FAILED(D3D->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST,
+				nullptr, IID_PPV_ARGS(&GPUTimeResults))))
+		{
+			GPUTimeHeap.Reset();
+			GPUTimeResults.Reset();
+			return;
+		}
+	}
+
+	// The fence of this slot has passed, so the results of its last frame are there.
+	GPUTimeFrame & frame = GPUTimeFrames[FrameIndex];
+	if (frame.Count > 1)
+	{
+		const D3D12_RANGE range = { FrameIndex * GPU_MARKS * sizeof(UINT64), (FrameIndex * GPU_MARKS + frame.Count) * sizeof(UINT64) };
+		const D3D12_RANGE nothing = { 0, 0 };
+		UINT64 * data = nullptr;
+		if (SUCCEEDED(GPUTimeResults->Map(0, &range, (void **)&data)))
+		{
+			const UINT64 * times = data + FrameIndex * GPU_MARKS;
+			for (unsigned i = 0; i + 1 < frame.Count; ++i)
+			{
+				GPUTimeSums[frame.Names[i]] += times[i + 1] > times[i] ? times[i + 1] - times[i] : 0;
+			}
+			++GPUTimeSumFrames;
+			GPUTimeResults->Unmap(0, &nothing);
+		}
+	}
+	frame.Count = 0;
+}
+
+void Finish_GPU_Times()
+{
+	GPUTimeFrame & frame = GPUTimeFrames[FrameIndex];
+	if (GPUTimeResults && frame.Count != 0)
+	{
+		const unsigned first = FrameIndex * GPU_MARKS;
+		CommandList->ResolveQueryData(GPUTimeHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, first, frame.Count, GPUTimeResults.Get(), first * sizeof(UINT64));
+	}
+}
+
+// Appends the averages of the period.
+int Write_GPU_Times(char * line, int size)
+{
+	UINT64 frequency = 0;
+	int length = 0;
+	if (GPUTimeSumFrames != 0 && SUCCEEDED(Queue->GetTimestampFrequency(&frequency)) && frequency != 0)
+	{
+		UINT64 total = 0;
+		for (std::map<std::string, UINT64>::const_iterator it = GPUTimeSums.begin(); it != GPUTimeSums.end() && length < size; ++it)
+		{
+			total += it->second;
+			length += snprintf(line + length, size - length, " gpu_%s_ms=%.3f", it->first.c_str(), it->second * 1000.0 / frequency / GPUTimeSumFrames);
+		}
+		if (length < size)
+		{
+			length += snprintf(line + length, size - length, " gpu_ms=%.3f", total * 1000.0 / frequency / GPUTimeSumFrames);
+		}
+	}
+	GPUTimeSums.clear();
+	GPUTimeSumFrames = 0;
+	return length;
+}
+
 // Writes one line with the per-frame averages of the period (times in milliseconds, with the largest
 // single frame as _max) to dx12debug.log and starts a new period. Only with -dx12debug.
 void Write_Counters(const char * label, unsigned long long frame_number)
@@ -2720,6 +2819,10 @@ void Write_Counters(const char * label, unsigned long long frame_number)
 			site_names[site], s.FenceWaits[site] / frames,
 			site_names[site], s.FenceWaitTicks[site] * ms_per_tick / frames,
 			site_names[site], period.Max.FenceWaitTicks[site] * ms_per_tick);
+	}
+	if (length > 0 && length < (int)sizeof(line))
+	{
+		length += Write_GPU_Times(line + length, (int)sizeof(line) - length);
 	}
 	if (length > 0 && length < (int)sizeof(line))
 	{
@@ -3877,6 +3980,9 @@ void Release_All()
 	DSVHeap.Reset();
 	SRVHeap.Reset();
 	SamplerHeap.Reset();
+	GPUTimeHeap.Reset();
+	GPUTimeResults.Reset();
+	memset(GPUTimeFrames, 0, sizeof(GPUTimeFrames));
 
 	Queue.Reset();
 	Fence.Reset();
@@ -4490,6 +4596,8 @@ void DX12Device::Begin_Frame()
 		return;
 	}
 	Recording = true;
+	Prepare_GPU_Times();
+	Mark_GPU_Time("ground");
 
 	if (SwapChain)
 	{
@@ -4561,6 +4669,8 @@ void DX12Device::Submit_Frame(bool present)
 		Transition(CommandList.Get(), BackBuffers[BackBufferIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 	}
 
+	Mark_GPU_Time("end");
+	Finish_GPU_Times();
 	HRESULT hr = CommandList->Close();
 	Recording = false;
 	FrameHasRenderTarget = false;
@@ -5450,7 +5560,22 @@ bool DX12Device::Copy_Target_To_Texture(DX12TextureClass * dest, const tagRECT *
 
 void DX12Device::Apply_Scene_Look(const DX12SceneLook & look)
 {
+	Mark_GPU_Time("look");
 	Draw_Look(look);
+}
+
+void DX12Device::Mark_GPU_Time(const char * name)
+{
+	if (!DX12Device_Stats || !Recording || !GPUTimeResults)
+	{
+		return;
+	}
+	GPUTimeFrame & frame = GPUTimeFrames[FrameIndex];
+	if (frame.Count < GPU_MARKS)
+	{
+		CommandList->EndQuery(GPUTimeHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, FrameIndex * GPU_MARKS + frame.Count);
+		frame.Names[frame.Count++] = name;
+	}
 }
 
 void DX12Device::Keep_Ground_Depth()
@@ -5705,16 +5830,19 @@ unsigned long long DX12Device::Round_Upload_Size(unsigned long long size)
 	return rounded;
 }
 
-ID3D12Resource * DX12Device::Acquire_Upload_Buffer(unsigned long long size)
+ID3D12Resource * DX12Device::Acquire_Upload_Buffer(unsigned long long size, bool video_memory)
 {
-	return size > POOLED_UPLOAD_MAX_SIZE ? nullptr : Take_From_Pool(Round_Upload_Size(size), nullptr);
+	return size > POOLED_UPLOAD_MAX_SIZE ? nullptr : Take_From_Pool(Round_Upload_Size(size) | (video_memory ? POOL_KEY_VIDEO_MEMORY : 0), nullptr);
 }
 
 void DX12Device::Recycle_Upload_Buffer(ID3D12Resource * resource)
 {
 	const UINT64 size = resource ? resource->GetDesc().Width : 0;
 	const bool pooled = size >= POOLED_UPLOAD_MIN_SIZE && size <= POOLED_UPLOAD_MAX_SIZE && Round_Upload_Size(size) == size;
-	Defer_Resource(resource, pooled ? size : 0, size, 0);
+	D3D12_HEAP_PROPERTIES heap;
+	memset(&heap, 0, sizeof(heap));
+	const bool video_memory = pooled && SUCCEEDED(resource->GetHeapProperties(&heap, nullptr)) && heap.Type == (D3D12_HEAP_TYPE)DX12_HEAP_TYPE_GPU_UPLOAD;
+	Defer_Resource(resource, pooled ? size | (video_memory ? POOL_KEY_VIDEO_MEMORY : 0) : 0, size, 0);
 }
 
 static UINT64 Text_Texture_Key(unsigned width, unsigned height)
