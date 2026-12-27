@@ -124,6 +124,7 @@ public:
 	Int m_renderFpsLimit;
 	Bool m_newLight; ///< TheSuperHackers @feature Options.ini NewLight: the light over the battle picture. See W3DView.
 	Bool m_cameraWASD; ///< TheSuperHackers @feature Options.ini CameraWASD: W, A, S and D move the camera. See CameraKeyTranslator.
+	Bool m_cameraDrag; ///< TheSuperHackers @feature Options.ini CameraDrag: the held wheel button drags the view. See LookAtTranslator.
 	Int getDefaultRenderFpsLimit() const; ///< What the render fps limit is reset to: the Options.ini value if set, else m_framesPerSecondLimit.
 	void applyRenderFpsLimitOption(); ///< Applies the Options.ini RenderFpsLimit to m_useFpsLimit, when it is set.
 	Int	m_chipSetType;	///<See W3DShaderManager::ChipsetType for options

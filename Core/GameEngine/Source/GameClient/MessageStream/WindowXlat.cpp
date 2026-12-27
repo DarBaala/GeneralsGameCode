@@ -55,6 +55,7 @@
 #include "GameClient/WindowXlat.h"
 #include "GameClient/Shell.h"
 #include "GameClient/Display.h"
+#include "GameClient/LookAtXlat.h"
 
 
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -193,6 +194,14 @@ GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage 
 		{
 			return KEEP_MESSAGE;
 		}
+	}
+
+	// TheSuperHackers @bugfix The view kept rotating after the wheel button was released over the control bar, because
+	// the control bar took the message.
+	if (TheLookAtTranslator != nullptr && TheLookAtTranslator->isMiddleButtonMoving())
+	{
+		const GameMessage::Type type = msg->getType();
+		forceKeepMessage = type == GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_UP || type == GameMessage::MSG_RAW_MOUSE_POSITION;
 	}
 
 	switch( msg->getType() )

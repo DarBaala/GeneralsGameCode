@@ -73,6 +73,7 @@ public:
 	Bool hasMouseMovedRecently();
 	void setCurrentPos( const ICoord2D& pos );
 	void setScreenEdgeScrollMode(ScreenEdgeScrollMode mode);
+	Bool isMiddleButtonMoving() const { return m_isRotating || m_isDragging; } ///< The held wheel button moves the view.
 	void setTestForceScreenEdge(Bool force) { m_testForceScreenEdge = force; } ///< Test input (-testInput edge): scroll at the screen edge although the cursor is not captured.
 
 	void resetModes(); //Used when disabling input, so when we reenable it we aren't stuck in a mode.
@@ -92,9 +93,11 @@ private:
 	ICoord2D m_anchor;
 	ICoord2D m_originalAnchor;
 	ICoord2D m_currentPos;
+	ICoord2D m_dragPos;				// where the cursor was when the view was dragged last
 	Real m_anchorAngle;
 	Bool m_isScrolling;				// set to true if we are in the act of RMB scrolling
 	Bool m_isRotating;					// set to true if we are in the act of MMB rotating
+	Bool m_isDragging;					// set to true if we are in the act of MMB dragging the view
 	Bool m_isPitching;					// set to true if we are in the act of pitch rotation
 	Bool m_isPitchingToDefault; // set to true if we are in the act of default pitch rotation
 	Bool m_isChangingFOV;			// set to true if we are in the act of changing the field of view
@@ -108,6 +111,7 @@ private:
 
 	void setScrolling( ScrollType scrollType );
 	void stopScrolling();
+	void dragView();
 	Bool canScrollAtScreenEdge() const;
 };
 

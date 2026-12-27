@@ -187,6 +187,7 @@ W3DView::W3DView()
 	m_cameraAreaConstraints.zero();
 	m_recalcCamera = false;
 	m_clipPlanesIncludeSkyBox = false;
+	m_highTerrainDrawSize = false;
 
 }
 
@@ -632,7 +633,7 @@ Bool W3DView::isWithinCameraAreaConstraints() const
 Bool W3DView::isWithinCameraHeightConstraints() const
 {
 	const Bool isAboveMinHeight = m_currentHeightAboveGround >= m_minHeightAboveGround;
-	const Bool isBelowMaxHeight = m_currentHeightAboveGround <= m_maxHeightAboveGround;
+	const Bool isBelowMaxHeight = m_currentHeightAboveGround <= getUserMaxHeightAboveGround();
 	return isAboveMinHeight && (isBelowMaxHeight || !TheGlobalData->m_enforceMaxCameraHeight);
 }
 
@@ -2229,6 +2230,40 @@ void W3DView::scrollBy( const Coord2D *delta )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Shift the view so that the ground at one screen point comes to the other. */
+//-------------------------------------------------------------------------------------------------
+void W3DView::dragBy( const ICoord2D *from, const ICoord2D *to )
+{
+	Coord3D worldFrom, worldTo;
+	if (screenToWorldAtZ( from, &worldFrom, m_pos.z ) != PlaneClass::INSIDE_SEGMENT
+		|| screenToWorldAtZ( to, &worldTo, m_pos.z ) != PlaneClass::INSIDE_SEGMENT)
+	{
+		return; // No ground there, for example above the horizon.
+	}
+
+	Coord2D delta;
+	delta.x = worldFrom.x - worldTo.x;
+	delta.y = worldFrom.y - worldTo.y;
+
+	// Near the horizon a pixel can be a very long way.
+	const Real maxLength = 2.0f * getUserMaxHeightAboveGround();
+	const Real length = delta.length();
+	if (length > maxLength)
+	{
+		delta.x *= maxLength / length;
+		delta.y *= maxLength / length;
+	}
+
+	Coord2D pos = getPosition2D();
+	pos.x += delta.x;
+	pos.y += delta.y;
+	setPosition2D(pos);
+
+	removeScriptedState(Scripted_Rotate);
+	m_recalcCamera = true;
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::forceRedraw()
 {
@@ -3789,7 +3824,7 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 
 	const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
 
-	if (cameraPitch > ViewDefaultLowPitchRadians || !m_isUserControlled)
+	if ((cameraPitch > ViewDefaultLowPitchRadians && !m_highTerrainDrawSize) || !m_isUserControlled)
 	{
 		// TheSuperHackers @info The scripted camera always uses the regular draw sizes
 		// and uses terrain oversize if it needs to enlarge.
@@ -3808,6 +3843,13 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 void W3DView::updateTerrain()
 {
 	DEBUG_ASSERTCRASH(TheTerrainRenderObject != nullptr, ("TheTerrainRenderObject is null"));
+
+	// TheSuperHackers @feature A view from high above needs the larger draw size as well. Changing the size builds new
+	// buffers, so it goes back to the normal size only somewhat below the height that asked for the larger one.
+	if (m_currentHeightAboveGround > NormalTerrainMaxHeight)
+		m_highTerrainDrawSize = true;
+	else if (m_currentHeightAboveGround < NormalTerrainMaxHeight * 0.95f)
+		m_highTerrainDrawSize = false;
 
 	ICoord2D drawSize;
 

@@ -206,6 +206,23 @@ void LookAtTranslator::stopScrolling()
 }
 
 //-----------------------------------------------------------------------------
+/** Moves the view by the way of the cursor since the last call. It is called once per frame and not for every mouse
+	message, because the camera only takes its new place at the end of the frame. */
+//-----------------------------------------------------------------------------
+void LookAtTranslator::dragView()
+{
+	if (!m_isDragging || (m_dragPos.x == m_currentPos.x && m_dragPos.y == m_currentPos.y))
+		return;
+
+	// break any camera locks
+	TheTacticalView->userSetCameraLock( INVALID_ID );
+	TheTacticalView->userSetCameraLockDrawable( nullptr );
+
+	TheTacticalView->userDragBy( &m_dragPos, &m_currentPos );
+	m_dragPos = m_currentPos;
+}
+
+//-----------------------------------------------------------------------------
 Bool LookAtTranslator::canScrollAtScreenEdge() const
 {
 	if (m_testForceScreenEdge)
@@ -232,6 +249,7 @@ Bool LookAtTranslator::canScrollAtScreenEdge() const
 LookAtTranslator::LookAtTranslator() :
 	m_isScrolling(false),
 	m_isRotating(false),
+	m_isDragging(false),
 	m_isPitching(false),
 	m_isPitchingToDefault(false),
 	m_isChangingFOV(false),
@@ -244,6 +262,7 @@ LookAtTranslator::LookAtTranslator() :
 	m_anchor.x = m_anchor.y = 0;
 	m_currentPos.x = m_currentPos.y = 0;
 	m_originalAnchor.x = m_originalAnchor.y = 0;
+	m_dragPos.x = m_dragPos.y = 0;
 
 	OptionPreferences prefs;
 	m_screenEdgeScrollMode = prefs.getScreenEdgeScrollMode();
@@ -385,13 +404,21 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		}
 
 		//-----------------------------------------------------------------------------
+		// TheSuperHackers @feature Option CameraDrag: the held wheel button drags the view over the map instead of rotating
+		// it. Short drags follow each other fast, and then the second press comes as a double click.
+		case GameMessage::MSG_RAW_MOUSE_MIDDLE_DOUBLE_CLICK:
+			if (!TheGlobalData->m_cameraDrag)
+				break;
+			FALLTHROUGH;
 		case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:
 		{
 			const UnsignedInt now = timeGetTime();
 			m_lastMouseMoveTimeMsec = now;
 			m_middleButtonDownTimeMsec = now;
 
-			m_isRotating = true;
+			m_isDragging = TheGlobalData->m_cameraDrag;
+			m_isRotating = !m_isDragging;
+			m_dragPos = msg->getArgument( 0 )->pixel;
 			m_anchor = msg->getArgument( 0 )->pixel;
 			m_anchorAngle = TheTacticalView->getAngle();
 			m_originalAnchor = msg->getArgument( 0 )->pixel;
@@ -409,9 +436,12 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			const UnsignedInt PIXEL_OFFSET = 5;
 
 			m_isRotating = false;
+			dragView();
+			m_isDragging = false;
 			Int dx = m_currentPos.x-m_originalAnchor.x;
 			if (dx<0) dx = -dx;
 			Int dy = m_currentPos.y-m_originalAnchor.y;
+			if (dy<0) dy = -dy;
 			Bool didMove = dx>PIXEL_OFFSET || dy>PIXEL_OFFSET;
 
 			const UnsignedInt elapsedMsec = now - m_middleButtonDownTimeMsec;
@@ -440,13 +470,18 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			UnsignedInt width  = TheDisplay->getWidth();
 
 			if (TheInGameUI->getInputEnabled() == FALSE) {
+				m_isDragging = false;
 				// We don't care how we're scrolling, just stop.
 				if (m_isScrolling)
 					stopScrolling();
 				break;
 			}
 
-			if (canScrollAtScreenEdge())
+			// Dragging to the screen edge must not scroll the view back.
+			if (m_isDragging && m_isScrolling && m_scrollType == SCROLL_SCREENEDGE)
+				stopScrolling();
+
+			if (canScrollAtScreenEdge() && !m_isDragging)
 			{
 				if (m_isScrolling)
 				{
@@ -553,7 +588,10 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				}
 				if (m_isScrolling && m_scrollType == SCROLL_KEY)
 					stopScrolling();
+				m_isDragging = false;
 			}
+
+			dragView();
 
 			if (m_isScrolling && !TheInGameUI->isScrolling())
 			{
@@ -889,6 +927,7 @@ void LookAtTranslator::resetModes()
 {
 	m_isScrolling = FALSE;
 	m_isRotating = FALSE;
+	m_isDragging = FALSE;
 	m_isPitching = FALSE;
 	m_isPitchingToDefault = FALSE;
 	m_isChangingFOV = FALSE;

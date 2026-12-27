@@ -639,6 +639,7 @@ GlobalData::GlobalData()
 	m_framesPerSecondLimit = 0;
 	m_renderFpsLimit = -1;
 	m_cameraWASD = FALSE;
+	m_cameraDrag = FALSE;
 	m_newLight = TRUE;
 	m_chipSetType = 0;
 	m_headless = FALSE;
@@ -1267,6 +1268,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional CameraWASD key of Options.ini.
 	TheWritableGlobalData->m_cameraWASD = optionPref.getCameraWASD();
+
+	// TheSuperHackers @feature Optional CameraDrag key of Options.ini.
+	TheWritableGlobalData->m_cameraDrag = optionPref.getCameraDrag();
 
 	// TheSuperHackers @feature Optional NewLight key of Options.ini, on if absent.
 	TheWritableGlobalData->m_newLight = optionPref.getNewLight();

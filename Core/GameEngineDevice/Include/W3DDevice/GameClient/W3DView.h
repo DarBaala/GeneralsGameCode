@@ -164,6 +164,7 @@ public:
 	virtual void setHeight( Int height ) override;
 	virtual void setOrigin( Int x, Int y) override;			///< Sets location of top-left view corner on display
 
+	virtual void dragBy( const ICoord2D *from, const ICoord2D *to ) override;
 	virtual void scrollBy( const Coord2D *delta ) override;  ///< Shift the view by the given delta
 
 	virtual void forceRedraw() override;
@@ -298,6 +299,7 @@ private:
 	Bool m_cameraAreaConstraintsValid; ///< If false, recalculates the camera area constraints in the next render update
 	Bool m_recalcCameraConstraintsAfterScrolling; ///< Recalculates the camera area constraints after the user has moved the camera
 	Bool m_recalcCamera; ///< Recalculates the camera transform in the next render update
+	Bool m_highTerrainDrawSize; ///< The view is so high that it needs the larger terrain draw size
 	Bool m_clipPlanesIncludeSkyBox; ///< The current far clip plane was placed behind the skybox
 
 	Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
