@@ -128,7 +128,22 @@ static Real beX;
 static Real beY;
 static Real beZ;
 
-static VertexBufferClass *lastActiveVertexBufferDX12=nullptr;	///<Direct3D 12 mode: Direct3D 8 buffer pointers are all null there, so track the engine buffer.
+// The shadow volumes of all meshes of a frame, in world space, so that they are copied once and drawn with
+// a few calls instead of two copies and two calls for every mesh.
+struct ShadowVolumeBatch
+{
+	ShadowVolumeBatch() : vertexBuffer(nullptr), indexBuffer(nullptr) {}
+
+	DX8VertexBufferClass *vertexBuffer;
+	DX8IndexBufferClass *indexBuffer;
+	std::vector<SHADOW_DYNAMIC_VOLUME_VERTEX> vertices;
+	std::vector<UnsignedShort> indices;
+};
+static const size_t SHADOW_BATCH_VERTICES = 32768;
+static const size_t SHADOW_BATCH_INDICES = 65535;	//the buffer class counts with 16 bits
+static std::vector<ShadowVolumeBatch> shadowVolumeBatches;
+static size_t numShadowVolumeBatches = 0;	///<batches filled in this frame
+
 
 /** A simple structure to hold random geometry (vertices, polygons, etc.).  We'll use this
 * to store shadow volumes. */
@@ -1333,14 +1348,48 @@ void W3DVolumetricShadow::RenderVolume(Int meshIndex, Int lightIndex)
 	}
 }
 
+/** Moves a shadow volume to world space and adds it to the batches of this frame. */
+static void appendShadowVolume(const SHADOW_STATIC_VOLUME_VERTEX *source, size_t numVerts, const UnsignedShort *sourceIndex, size_t numIndex, const Matrix3D &m)
+{
+	if (numVerts > SHADOW_BATCH_VERTICES || numIndex > SHADOW_BATCH_INDICES)
+		return;
+
+	if (numShadowVolumeBatches == 0
+		|| shadowVolumeBatches[numShadowVolumeBatches-1].vertices.size() + numVerts > SHADOW_BATCH_VERTICES
+		|| shadowVolumeBatches[numShadowVolumeBatches-1].indices.size() + numIndex > SHADOW_BATCH_INDICES)
+	{
+		if (numShadowVolumeBatches == shadowVolumeBatches.size())
+			shadowVolumeBatches.push_back(ShadowVolumeBatch());
+		shadowVolumeBatches[numShadowVolumeBatches].vertices.clear();
+		shadowVolumeBatches[numShadowVolumeBatches].indices.clear();
+		numShadowVolumeBatches++;
+	}
+	ShadowVolumeBatch &batch = shadowVolumeBatches[numShadowVolumeBatches-1];
+
+	const size_t firstVertex = batch.vertices.size();
+	batch.vertices.resize(firstVertex + numVerts);
+	SHADOW_DYNAMIC_VOLUME_VERTEX *vertex = &batch.vertices[firstVertex];
+	for (size_t i=0; i<numVerts; i++)
+	{
+		const SHADOW_STATIC_VOLUME_VERTEX &v = source[i];
+		vertex[i].x = m[0][0]*v.x + m[0][1]*v.y + m[0][2]*v.z + m[0][3];
+		vertex[i].y = m[1][0]*v.x + m[1][1]*v.y + m[1][2]*v.z + m[1][3];
+		vertex[i].z = m[2][0]*v.x + m[2][1]*v.y + m[2][2]*v.z + m[2][3];
+#ifdef SV_DEBUG
+		vertex[i].diffuse=(rand()%255) | ((rand()%255)<<8) | ((rand()%255)<<16);
+#endif
+	}
+
+	const size_t firstIndex = batch.indices.size();
+	batch.indices.resize(firstIndex + numIndex);
+	UnsignedShort *index = &batch.indices[firstIndex];
+	for (size_t i=0; i<numIndex; i++)
+		index[i] = (UnsignedShort)(sourceIndex[i] + firstVertex);
+}
+
 void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
-	Geometry *geometry;
-	Int numVerts, numPolys, numIndex;
-
-	//Direct3D 12 mode has no Direct3D 8 device; the wrapper calls below draw through DX12Device.
-
-	geometry = m_shadowVolume[lightIndex][ meshIndex ];
+	Geometry *geometry = m_shadowVolume[lightIndex][ meshIndex ];
 
 	//
 	// if our count is out of sync with our geometry data something
@@ -1349,56 +1398,36 @@ void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const 
 	assert( geometry );
 
 	// get geometry requirements
-	numVerts = geometry->GetNumActiveVertex();
-	numPolys = geometry->GetNumActivePolygon();
-	numIndex = numPolys * 3;
+	const Int numVerts = geometry->GetNumActiveVertex();
+	const Int numIndex = geometry->GetNumActivePolygon() * 3;
 
 	// reject shadows with no data
-	if( numVerts == 0 || numPolys == 0 )
+	if( numVerts == 0 || numIndex == 0 )
 		return;
 
-	D3DMATRIX dxmWorld = To_D3DMATRIX(*meshXform);
-	DX8Wrapper::_Set_DX8_Transform(D3DTS_WORLD,dxmWorld);
-
-	W3DBufferManager::W3DVertexBufferSlot *vbSlot=m_shadowVolumeVB[lightIndex][ meshIndex ];
-	if (!vbSlot)
+	const W3DBufferManager::W3DVertexBufferSlot *vbSlot=m_shadowVolumeVB[lightIndex][ meshIndex ];
+	const W3DBufferManager::W3DIndexBufferSlot *ibSlot=m_shadowVolumeIB[lightIndex][ meshIndex ];
+	if (!vbSlot || !ibSlot)
 		return;
-	//Direct3D 12 mode: Get_DX8_Vertex_Buffer() is null for every buffer, so compare the engine buffers.
-	if (vbSlot->m_VB->m_DX8VertexBuffer != lastActiveVertexBufferDX12)
-	{	lastActiveVertexBufferDX12=vbSlot->m_VB->m_DX8VertexBuffer;
-		DX8Wrapper::Set_Stream_Source_Raw(0,vbSlot->m_VB->m_DX8VertexBuffer,
-			vbSlot->m_VB->m_DX8VertexBuffer->FVF_Info().Get_FVF_Size());	//12 bytes per vertex.
-	}
 
 	DEBUG_ASSERTCRASH(vbSlot->m_size >= numVerts,("Overflowing Shadow Vertex Buffer Slot"));
-
-	W3DBufferManager::W3DIndexBufferSlot *ibSlot=m_shadowVolumeIB[lightIndex][ meshIndex ];
-	if (!ibSlot)
-		return;
-
 	DEBUG_ASSERTCRASH(ibSlot->m_size >= numIndex,("Overflowing Shadow Index Buffer Slot"));
 
-	DX8Wrapper::Set_Indices_Raw(ibSlot->m_IB->m_DX8IndexBuffer,vbSlot->m_start);
+	// The buffers of the manager are dynamic, so their contents can be read back from system memory.
+	const DX12BufferClass *vertexBuffer=vbSlot->m_VB->m_DX8VertexBuffer->Get_DX12_Buffer();
+	const DX12BufferClass *indexBuffer=ibSlot->m_IB->m_DX8IndexBuffer->Get_DX12_Buffer();
+	const UnsignedByte *vertices=vertexBuffer ? vertexBuffer->Peek_CPU_Data() : nullptr;
+	const UnsignedByte *indices=indexBuffer ? indexBuffer->Peek_CPU_Data() : nullptr;
+	if (vertices == nullptr || indices == nullptr)
+		return;
 
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
-	{
-		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Draw_Indexed_Primitive_Raw(D3DPT_TRIANGLELIST,0,numVerts,ibSlot->m_start,numPolys);
-	}
-
+	appendShadowVolume((const SHADOW_STATIC_VOLUME_VERTEX *)vertices + vbSlot->m_start, numVerts,
+		(const UnsignedShort *)indices + ibSlot->m_start, numIndex, *meshXform);
 }
 
 void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
 {
-	Geometry *geometry;
-	Int numVerts, numPolys, numIndex;
-	SHADOW_DYNAMIC_VOLUME_VERTEX* pvVertices;
-	UnsignedShort *pvIndices;
-
-	//Direct3D 12 mode has no Direct3D 8 device; the wrapper calls below draw through DX12Device.
-
-
-	geometry = m_shadowVolume[lightIndex][ meshIndex ];
+	Geometry *geometry = m_shadowVolume[lightIndex][ meshIndex ];
 
 	//
 	// if our count is out of sync with our geometry data something
@@ -1407,95 +1436,72 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 	assert( geometry );
 
 	// get geometry requirements
-	numVerts = geometry->GetNumActiveVertex();
-	numPolys = geometry->GetNumActivePolygon();
-	numIndex = numPolys * 3;
+	const size_t numVerts = geometry->GetNumActiveVertex();
+	const size_t numIndex = geometry->GetNumActivePolygon() * 3;
 
 	// reject shadows with no data
-	if( numVerts == 0 || numPolys == 0 )
+	if( numVerts == 0 || numIndex == 0 )
 		return;
 
+	short firstPolygon[3];
+	const UnsignedShort *indices = geometry->GetPolygonIndex(0,firstPolygon);
+	appendShadowVolume((const SHADOW_STATIC_VOLUME_VERTEX *)geometry->GetVertex(0), numVerts, indices, numIndex, *meshXform);
+}
 
-	DX12BufferClass *dx12VertexBuffer=nullptr;
-	DX12BufferClass *dx12IndexBuffer=nullptr;
-	//Direct3D 12 mode: the raw buffers do not exist, so batch into the dynamic engine buffers that
-	//replace them. A discard lock moves a DX12 buffer to fresh frame memory and a plain lock writes
-	//into the current one past the ranges earlier draws read, as D3DLOCK_DISCARD/NOOVERWRITE do.
-	if (shadowVertexBufferDX12 == nullptr || shadowIndexBufferDX12 == nullptr)
-		return;
-	dx12VertexBuffer=shadowVertexBufferDX12->Get_DX12_Buffer();
-	dx12IndexBuffer=shadowIndexBufferDX12->Get_DX12_Buffer();
-	if (dx12VertexBuffer == nullptr || dx12IndexBuffer == nullptr)
-		return;
-	if (numVerts > SHADOW_VERTEX_SIZE || numIndex > SHADOW_INDEX_SIZE)
-		return;	//more than the whole buffer, a Direct3D 8 lock fails here too.
+/** Draws the collected volumes. The first of the two passes also copies them. */
+static void drawShadowVolumeBatches(Bool copy)
+{
+	D3DMATRIX identity = { 0 };
+	identity._11 = identity._22 = identity._33 = identity._44 = 1.0f;
 
-	if (nShadowVertsInBuf > (SHADOW_VERTEX_SIZE-numVerts))	//check if room for model verts
+	for (size_t i=0; i<numShadowVolumeBatches; i++)
 	{
-		pvVertices=(SHADOW_DYNAMIC_VOLUME_VERTEX*)dx12VertexBuffer->Lock(0,numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),true);
-		nShadowVertsInBuf=0;
-		nShadowStartBatchVertex=0;
-	}
-	else
-		pvVertices=(SHADOW_DYNAMIC_VOLUME_VERTEX*)dx12VertexBuffer->Lock(nShadowVertsInBuf*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX),false);
-#ifdef SV_DEBUG
-	srand(0x1345465);
-#endif
-	if(pvVertices)
-	{
-#ifdef SV_DEBUG
-		for (Int i=0; i<numVerts; i++)
+		ShadowVolumeBatch &batch = shadowVolumeBatches[i];
+		if (copy)
 		{
-			(*((Vector3 *)pvVertices))=*geometry->GetVertex(i);	//cast is valid since both start with xyz
-			pvVertices->diffuse=(rand()%255) | ((rand()%255)<<8) | ((rand()%255)<<16);
-			pvVertices++;
+			if (batch.vertexBuffer == nullptr)
+			{
+				batch.vertexBuffer=NEW_REF(DX8VertexBufferClass,(SHADOW_DYNAMIC_VOLUME_FVF,(unsigned short)SHADOW_BATCH_VERTICES,DX8VertexBufferClass::USAGE_DYNAMIC));
+				batch.indexBuffer=NEW_REF(DX8IndexBufferClass,((unsigned short)SHADOW_BATCH_INDICES,DX8IndexBufferClass::USAGE_DYNAMIC));
+			}
+			DX12BufferClass *vertexBuffer=batch.vertexBuffer->Get_DX12_Buffer();
+			DX12BufferClass *indexBuffer=batch.indexBuffer->Get_DX12_Buffer();
+			if (vertexBuffer == nullptr || indexBuffer == nullptr)
+				continue;
+			const unsigned vertexBytes = (unsigned)(batch.vertices.size()*sizeof(batch.vertices[0]));
+			const unsigned indexBytes = (unsigned)(batch.indices.size()*sizeof(batch.indices[0]));
+			if (void *data = vertexBuffer->Lock(0,vertexBytes,true))
+				memcpy(data,&batch.vertices[0],vertexBytes);
+			vertexBuffer->Unlock();
+			if (void *data = indexBuffer->Lock(0,indexBytes,true))
+				memcpy(data,&batch.indices[0],indexBytes);
+			indexBuffer->Unlock();
 		}
-#else
-		memcpy(pvVertices,geometry->GetVertex(0),numVerts*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
-#endif
+		if (batch.vertexBuffer == nullptr || batch.indexBuffer == nullptr)
+			continue;
+
+		DX8Wrapper::_Set_DX8_Transform(D3DTS_WORLD,identity);
+		DX8Wrapper::Set_Indices_Raw(batch.indexBuffer,0);
+		DX8Wrapper::Set_Stream_Source_Raw(0,batch.vertexBuffer,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
+		if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
+		{
+			const Int numPolys = (Int)(batch.indices.size()/3);
+			const Int numVerts = (Int)batch.vertices.size();
+			Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
+			DX8Wrapper::Draw_Indexed_Primitive_Raw(D3DPT_TRIANGLELIST,0,numVerts,0,numPolys);
+		}
 	}
+}
 
-	dx12VertexBuffer->Unlock();
-
-	if (nShadowIndicesInBuf > (SHADOW_INDEX_SIZE-numIndex))	//check if room for model verts
+static void releaseShadowVolumeBatches()
+{
+	for (size_t i=0; i<shadowVolumeBatches.size(); i++)
 	{
-		pvIndices=(UnsignedShort*)dx12IndexBuffer->Lock(0,numIndex*sizeof(short),true);
-		nShadowIndicesInBuf=0;
-		nShadowStartBatchIndex=0;
+		REF_PTR_RELEASE(shadowVolumeBatches[i].vertexBuffer);
+		REF_PTR_RELEASE(shadowVolumeBatches[i].indexBuffer);
 	}
-	else
-		pvIndices=(UnsignedShort*)dx12IndexBuffer->Lock(nShadowIndicesInBuf*sizeof(short),numIndex*sizeof(short),false);
-
-
-	if(pvIndices)
-	{
-		memcpy(pvIndices,geometry->GetPolygonIndex(0,(short *)pvIndices),numPolys*3*sizeof(short));
-	}
-
-	dx12IndexBuffer->Unlock();
-
-	DX8Wrapper::Set_Indices_Raw(shadowIndexBufferDX12,nShadowStartBatchVertex);
-
-	D3DMATRIX dxmWorld = To_D3DMATRIX(*meshXform);
-	DX8Wrapper::_Set_DX8_Transform(D3DTS_WORLD,dxmWorld);
-
-	//Both Direct3D 8 pointers are null in Direct3D 12 mode, so compare the engine buffers.
-	if (shadowVertexBufferDX12 != lastActiveVertexBufferDX12)
-	{	DX8Wrapper::Set_Stream_Source_Raw(0,shadowVertexBufferDX12,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
-		lastActiveVertexBufferDX12 = shadowVertexBufferDX12;
-	}
-
-	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
-	{
-		Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-		DX8Wrapper::Draw_Indexed_Primitive_Raw(D3DPT_TRIANGLELIST,0,numVerts,nShadowStartBatchIndex,numPolys);
-	}
-
-	nShadowVertsInBuf += numVerts;
-	nShadowStartBatchVertex=nShadowVertsInBuf;
-
-	nShadowIndicesInBuf += numIndex;
-	nShadowStartBatchIndex=nShadowIndicesInBuf;
+	shadowVolumeBatches.clear();
+	numShadowVolumeBatches = 0;
 }
 
 // Shadow =====================================================================
@@ -3407,9 +3413,9 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 		//DX8Wrapper::Set_DX8_Render_State_Raw(D3DRS_FILLMODE,D3DFILL_WIREFRAME);
 
 
-		lastActiveVertexBufferDX12=nullptr;	//reset
 
 		m_dynamicShadowVolumesToRender=nullptr;	//clear list of pending dynamic shadows
+		numShadowVolumeBatches=0;
 		W3DVolumetricShadowRenderTask *shadowDynamicTasksStart,*shadowDynamicTask;
 
 		// step through each of our shadows and render
@@ -3423,9 +3429,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 				shadowDynamicTask=m_dynamicShadowVolumesToRender;
 				while (shadowDynamicTask != shadowDynamicTasksStart)
 				{
-					//update() added a dynamic shadow
-					//dynamic shadow columns don't need to wait in queue since they
-					//all use the same vertex buffer.  Flush them ASAP.
+					//update() added a dynamic shadow. Collect it, all of them are drawn together below.
 					shadow->RenderVolume(shadowDynamicTask->m_meshIndex,shadowDynamicTask->m_lightIndex);
 					//move to next dynamic task
 					shadowDynamicTask=(W3DVolumetricShadowRenderTask *)shadowDynamicTask->m_nextTask;
@@ -3434,10 +3438,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 			}
 		}
 
-		// Set vertex format to that used by static shadow volumes
-		DX8Wrapper::Set_Vertex_Shader(W3DBufferManager::getDX8Format(W3DBufferManager::VBM_FVF_XYZ));
-
-		//Empty queue of static shadow volumes to render.
+		//Collect the queue of static shadow volumes too.
 		W3DBufferManager::W3DVertexBuffer *nextVb;
 		W3DVolumetricShadowRenderTask *nextTask;
 		for (nextVb=TheW3DBufferManager->getNextVertexBuffer(nullptr,W3DBufferManager::VBM_FVF_XYZ);nextVb != nullptr; nextVb=TheW3DBufferManager->getNextVertexBuffer(nextVb,W3DBufferManager::VBM_FVF_XYZ))
@@ -3451,6 +3452,8 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 			}
 		}
 
+		drawShadowVolumeBatches(TRUE);
+
 		// change the stencil op to decrement
 		DX8Wrapper::Set_DX8_Render_State_Raw( D3DRS_STENCILPASS,  D3DSTENCILOP_DECRSAT);
 
@@ -3461,26 +3464,7 @@ void W3DVolumetricShadowManager::renderShadows( Bool forceStencilFill )
 
 		DX8Wrapper::Set_DX8_Render_State_Raw(D3DRS_CULLMODE,D3DCULL_CCW);
 
-		for (nextVb=TheW3DBufferManager->getNextVertexBuffer(nullptr,W3DBufferManager::VBM_FVF_XYZ);nextVb != nullptr; nextVb=TheW3DBufferManager->getNextVertexBuffer(nextVb,W3DBufferManager::VBM_FVF_XYZ))
-		{
-			nextTask=(W3DVolumetricShadowRenderTask *)nextVb->m_renderTaskList;
-			while (nextTask)
-			{
-				nextTask->m_parentShadow->RenderVolume(nextTask->m_meshIndex,nextTask->m_lightIndex);
-				nextTask=(W3DVolumetricShadowRenderTask *)nextTask->m_nextTask;
-			}
-		}
-
-		DX8Wrapper::Set_Vertex_Shader(SHADOW_DYNAMIC_VOLUME_FVF);
-		//flush any dynamic shadow volumes
-		shadowDynamicTask=m_dynamicShadowVolumesToRender;
-		while (shadowDynamicTask)
-		{
-			//dynamic shadow columns don't need to wait in queue since they
-			//all use the same vertex buffer.  Flush them ASAP.
-			shadowDynamicTask->m_parentShadow->RenderVolume(shadowDynamicTask->m_meshIndex,shadowDynamicTask->m_lightIndex);
-			shadowDynamicTask=(W3DVolumetricShadowRenderTask *)shadowDynamicTask->m_nextTask;
-		}
+		drawShadowVolumeBatches(FALSE);
 
 		//Reset all render tasks for next frame.
 		for (nextVb=TheW3DBufferManager->getNextVertexBuffer(nullptr,W3DBufferManager::VBM_FVF_XYZ);nextVb != nullptr; nextVb=TheW3DBufferManager->getNextVertexBuffer(nextVb,W3DBufferManager::VBM_FVF_XYZ))
@@ -3625,7 +3609,7 @@ void W3DVolumetricShadowManager::ReleaseResources()
 {
 	REF_PTR_RELEASE(shadowIndexBufferDX12);
 	REF_PTR_RELEASE(shadowVertexBufferDX12);
-	lastActiveVertexBufferDX12=nullptr;
+	releaseShadowVolumeBatches();
 	if (TheW3DBufferManager)
 	{	TheW3DBufferManager->ReleaseResources();
 		invalidateCachedLightPositions();	//vertex buffers need to be refilled.
@@ -3637,7 +3621,7 @@ Bool W3DVolumetricShadowManager::ReAcquireResources()
 {
 	ReleaseResources();
 
-	//Dynamic engine buffers; RenderDynamicMeshVolume fills them.
+	//Dynamic engine buffers; the shadows of W3DProjectedShadow fill them.
 	shadowIndexBufferDX12=NEW_REF(DX8IndexBufferClass,((unsigned short)SHADOW_INDEX_SIZE,DX8IndexBufferClass::USAGE_DYNAMIC));
 	shadowVertexBufferDX12=NEW_REF(DX8VertexBufferClass,(SHADOW_DYNAMIC_VOLUME_FVF,(unsigned short)SHADOW_VERTEX_SIZE,DX8VertexBufferClass::USAGE_DYNAMIC));
 	DEBUG_ASSERTCRASH(shadowVertexBufferDX12->FVF_Info().Get_FVF_Size() == sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX), ("Shadow volume vertex size does not match SHADOW_DYNAMIC_VOLUME_FVF"));

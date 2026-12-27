@@ -191,14 +191,17 @@ protected:
 
 	void Move_To_Frame_Memory(bool copy_shadow) const;
 	void Move_To_Idle_Memory();
+	bool Move_To_Rest_Memory() const;
+	void Leave_Rest_Memory();
 
 	unsigned Size;
 	bool Dynamic;
-	ID3D12Resource * Resource;
+	mutable ID3D12Resource * Resource;	// dynamic: only while the buffer is at rest, see Move_To_Rest_Memory
 	mutable unsigned char * CPUAddress;
 	mutable unsigned long long GPUAddress;
 	mutable unsigned long long FrameNumber;	// dynamic: frame of the memory; static: frame of the last draw since it moved
 	unsigned char * Shadow;		// dynamic buffers, and static ones that were locked while the GPU may have used them
 	unsigned LockOffset;
 	unsigned LockSize;
+	mutable unsigned UnchangedFrames;	// dynamic: frames drawn since the last lock
 };

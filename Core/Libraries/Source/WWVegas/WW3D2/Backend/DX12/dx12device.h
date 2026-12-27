@@ -112,6 +112,8 @@ struct DX12FrameCounters
 unsigned long long DX12Device_Query_Ticks();
 // True on the thread that created the device; false without a device.
 bool DX12Device_Is_Main_Thread();
+// Set while -dx12stats or the debug log wants times. Otherwise the clock is not read, that is thousands of times per frame.
+extern bool DX12Device_Time_Sections;
 
 // Adds the time of a scope on the main thread to a tick counter of DX12Device_Counters. With a depth
 // variable, nested scopes that share it count only the outermost one.
@@ -120,7 +122,7 @@ class DX12StatsScope
 public:
 	explicit DX12StatsScope(unsigned long long & counter, int * depth = nullptr) : Counter(nullptr), Depth(nullptr), Start(0)
 	{
-		if (!DX12Device_Is_Main_Thread())
+		if (!DX12Device_Time_Sections || !DX12Device_Is_Main_Thread())
 		{
 			return;
 		}

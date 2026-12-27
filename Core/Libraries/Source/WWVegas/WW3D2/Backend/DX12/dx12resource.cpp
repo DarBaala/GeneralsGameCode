@@ -749,6 +749,9 @@ void DX12TextureClass::Upload_Level(unsigned level)
 // DX12BufferClass
 // ----------------------------------------------------------------------------
 
+// A dynamic buffer that was not locked for this many drawn frames is taken as unchanging.
+static const unsigned REST_AFTER_FRAMES = 4;
+
 DX12BufferClass::DX12BufferClass(unsigned size, bool dynamic) :
 	Size(size),
 	Dynamic(dynamic),
@@ -758,7 +761,8 @@ DX12BufferClass::DX12BufferClass(unsigned size, bool dynamic) :
 	FrameNumber(~0ull),
 	Shadow(nullptr),
 	LockOffset(0),
-	LockSize(0)
+	LockSize(0),
+	UnchangedFrames(0)
 {
 	const unsigned alloc_size = (Size + 3) & ~3u;
 
@@ -814,6 +818,7 @@ void * DX12BufferClass::Lock(unsigned offset, unsigned size, bool discard)
 	DX12StatsScope stats_scope(DX12Device_Counters.BufferTicks);
 
 	if (Dynamic) {
+		Leave_Rest_Memory();
 		if (discard) {
 			Move_To_Frame_Memory(false);
 		} else if (CPUAddress == nullptr || FrameNumber != DX12Device::Get_Frame_Number()) {
@@ -855,16 +860,63 @@ void DX12BufferClass::Unlock()
 
 unsigned long long DX12BufferClass::Get_GPU_Address() const
 {
-	if (Dynamic && (CPUAddress == nullptr || FrameNumber != DX12Device::Get_Frame_Number())) {
+	if (Dynamic && Resource == nullptr && (CPUAddress == nullptr || FrameNumber != DX12Device::Get_Frame_Number())) {
 		// Drawn in a later frame without being locked again: the memory it pointed at belongs to
 		// an earlier frame and may already be reused or released.
 		DX12StatsScope stats_scope(DX12Device_Counters.BufferTicks);
-		Move_To_Frame_Memory(true);
+		if (++UnchangedFrames < REST_AFTER_FRAMES || !Move_To_Rest_Memory()) {
+			Move_To_Frame_Memory(true);
+		}
 	}
 	if (!Dynamic) {
 		FrameNumber = DX12Device::Get_Frame_Number();
 	}
 	return GPUAddress;
+}
+
+// Dynamic buffers that are drawn unchanged for some frames (the terrain tiles of a whole map) get memory of their own,
+// so their contents are not copied again in every frame. The next lock gives it back.
+bool DX12BufferClass::Move_To_Rest_Memory() const
+{
+	ID3D12Device * device = DX12Device::Get_D3D12_Device();
+	const unsigned alloc_size = (Size + 3) & ~3u;
+	if (device == nullptr || Shadow == nullptr || alloc_size == 0) {
+		return false;
+	}
+	ID3D12Resource * rest = DX12Device::Acquire_Upload_Buffer(alloc_size);
+	if (rest == nullptr) {
+		rest = Create_Upload_Buffer(device, DX12Device::Round_Upload_Size(alloc_size));
+	}
+	unsigned char * cpu = nullptr;
+	D3D12_RANGE read_range = { 0, 0 };
+	if (rest == nullptr || FAILED(rest->Map(0, &read_range, (void **)&cpu)) || cpu == nullptr) {
+		if (rest) {
+			rest->Release();
+		}
+		UnchangedFrames = 0;
+		return false;
+	}
+	memcpy(cpu, Shadow, alloc_size);
+	++DX12Device_Counters.BufferFullCopies;
+	DX12Device_Counters.BufferFullCopyBytes += alloc_size;
+
+	Resource = rest;
+	CPUAddress = cpu;
+	GPUAddress = rest->GetGPUVirtualAddress();
+	return true;
+}
+
+void DX12BufferClass::Leave_Rest_Memory()
+{
+	UnchangedFrames = 0;
+	if (Dynamic && Resource) {
+		// Frames that still draw from it keep it alive.
+		Resource->Unmap(0, nullptr);
+		DX12Device::Recycle_Upload_Buffer(Resource);
+		Resource = nullptr;
+		CPUAddress = nullptr;
+		GPUAddress = 0;
+	}
 }
 
 // Static buffers: leaves the current memory to the frames that may still draw from it.

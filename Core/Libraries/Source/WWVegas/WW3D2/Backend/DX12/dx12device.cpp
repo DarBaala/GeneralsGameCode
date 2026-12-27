@@ -3955,6 +3955,8 @@ unsigned long long DX12Device_Query_Ticks()
 	return Query_Ticks();
 }
 
+bool DX12Device_Time_Sections = false;
+
 bool DX12Device_Is_Main_Thread()
 {
 	return MainThreadID != 0 && Is_Main_Thread();
@@ -4226,6 +4228,7 @@ bool DX12Device::Init(void * hwnd)
 	}
 
 	WWDEBUG_SAY(("DX12: initializing Direct3D 12"));
+	DX12Device_Time_Sections = DX12Device_Stats || DX12Device_DebugLayer;
 	if (DX12Device_DebugLayer)
 	{
 		Open_Debug_Log();
