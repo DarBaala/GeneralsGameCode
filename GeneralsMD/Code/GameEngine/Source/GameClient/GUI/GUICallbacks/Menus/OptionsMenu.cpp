@@ -116,6 +116,9 @@ static GameWindow *		checkCameraWASD		= nullptr;
 static NameKeyType		checkNewLightID	= NAMEKEY_INVALID;
 static GameWindow *		checkNewLight		= nullptr;
 
+static NameKeyType		checkCameraDragID	= NAMEKEY_INVALID;
+static GameWindow *		checkCameraDrag		= nullptr;
+
 static NameKeyType		sliderScrollSpeedID	= NAMEKEY_INVALID;
 static GameWindow *		sliderScrollSpeed		= nullptr;
 
@@ -278,6 +281,8 @@ static void setDefaults()
 		GadgetCheckBoxSetChecked( checkCameraWASD, TRUE );
 	if (checkNewLight)
 		GadgetCheckBoxSetChecked( checkNewLight, TRUE );
+	if (checkCameraDrag)
+		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
 
 	//-------------------------------------------------------------------------------------------------
 //	// scroll speed val
@@ -606,6 +611,12 @@ static void saveOptions()
 	{
 		TheWritableGlobalData->m_newLight = GadgetCheckBoxIsChecked( checkNewLight );
 		(*pref)["NewLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
+	}
+
+	if (checkCameraDrag)
+	{
+		TheWritableGlobalData->m_cameraDrag = GadgetCheckBoxIsChecked( checkCameraDrag );
+		(*pref)["CameraDrag"] = TheWritableGlobalData->m_cameraDrag ? "yes" : "no";
 	}
 
 	// TheSuperHackers @todo Add combo box ?
@@ -1053,6 +1064,52 @@ static void initCheckNewLight()
 		: L"More sun, softer shadows and clearer colors in battle. Works on the map Twilight Flame." ) );
 }
 
+// TheSuperHackers @feature Check box for dragging the view with the wheel button, made here for the same reason as the
+// ones above. It takes the free right part of the line with the words "Scroll Speed".
+static void initCheckCameraDrag()
+{
+	checkCameraDragID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:CheckCameraDrag" );
+	checkCameraDrag   = TheWindowManager->winGetWindowFromId( nullptr, checkCameraDragID );
+	GameWindow *label = TheWindowManager->winGetWindowFromId( nullptr, TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ScrollSpeedLabel" ) );
+	if (checkCameraDrag || !label || !checkDoubleClickAttackMove)
+		return;
+
+	GameWindow *parent = checkDoubleClickAttackMove->winGetParent();
+	if (!parent || label->winGetParent() != parent)
+		return;
+
+	Int x, y, width, height, labelX, labelWidth, labelHeight, unused;
+	checkDoubleClickAttackMove->winGetPosition( &x, &unused );
+	checkDoubleClickAttackMove->winGetSize( &width, &height );
+	label->winGetPosition( &labelX, &y );
+	label->winGetSize( &labelWidth, &labelHeight );
+	if (x <= labelX)
+		return;
+
+	checkCameraDrag = TheWindowManager->gogoGadgetCheckbox( parent, checkDoubleClickAttackMove->winGetStatus(),
+		x, y, width, height, checkDoubleClickAttackMove->winGetInstanceData(), checkDoubleClickAttackMove->winGetFont(), FALSE );
+	if (!checkCameraDrag)
+		return;
+
+	// The words would otherwise lie over the box and take its clicks.
+	label->winSetSize( min( labelWidth, x - labelX ), labelHeight );
+
+	WinInstanceData *instData = checkCameraDrag->winGetInstanceData();
+	instData->m_id = checkCameraDragID;
+	instData->m_state = 0;
+	instData->m_decoratedNameString = "OptionsMenu.wnd:CheckCameraDrag";
+	instData->m_textLabelString.clear();
+	instData->m_tooltipString.clear();
+
+	const Bool russian = isGameTextRussian();
+	GadgetCheckBoxSetText( checkCameraDrag, UnicodeString( russian
+		? L"\x041A\x0430\x043C\x0435\x0440\x0430 \x043A\x043E\x043B\x0451\x0441\x0438\x043A\x043E\x043C"
+		: L"Camera on mouse wheel" ) );
+	checkCameraDrag->winSetTooltip( UnicodeString( russian
+		? L"\x0417\x0430\x0436\x043C\x0438\x0442\x0435 \x043A\x043E\x043B\x0451\x0441\x0438\x043A\x043E \x0438 \x0432\x0435\x0434\x0438\x0442\x0435 \x043C\x044B\x0448\x044C, \x0447\x0442\x043E\x0431\x044B \x0434\x0432\x0438\x0433\x0430\x0442\x044C \x043A\x0430\x043C\x0435\x0440\x0443. \x0411\x0435\x0437 \x0433\x0430\x043B\x043E\x0447\x043A\x0438 \x0437\x0430\x0436\x0430\x0442\x043E\x0435 \x043A\x043E\x043B\x0451\x0441\x0438\x043A\x043E \x043F\x043E\x0432\x043E\x0440\x0430\x0447\x0438\x0432\x0430\x0435\x0442 \x043A\x0430\x043C\x0435\x0440\x0443."
+		: L"Hold the mouse wheel button and move the mouse to move the camera. When off, the held button rotates the camera." ) );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Initialize the options menu */
 //-------------------------------------------------------------------------------------------------
@@ -1081,6 +1138,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	checkDoubleClickAttackMove   = TheWindowManager->winGetWindowFromId( nullptr, checkDoubleClickAttackMoveID );
 	initCheckCameraWASD();
 	initCheckNewLight();
+	initCheckCameraDrag();
 	sliderScrollSpeedID	   = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:SliderScrollSpeed" );
 	sliderScrollSpeed		   = TheWindowManager->winGetWindowFromId( nullptr,  sliderScrollSpeedID);
 	comboBoxAntiAliasingID = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ComboBoxAntiAliasing" );
@@ -1493,6 +1551,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 		GadgetCheckBoxSetChecked( checkCameraWASD, TheGlobalData->m_cameraWASD );
 	if (checkNewLight)
 		GadgetCheckBoxSetChecked( checkNewLight, TheGlobalData->m_newLight );
+	if (checkCameraDrag)
+		GadgetCheckBoxSetChecked( checkCameraDrag, TheGlobalData->m_cameraDrag );
 
 	// set scroll speed slider
 	// TheSuperHackers @tweak xezon 11/07/2025 No longer sets the slider position if the user setting

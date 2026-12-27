@@ -705,6 +705,11 @@ Bool OptionPreferences::getNewLight() const
 	return getOptionalYesNo("NewLight") != 0;
 }
 
+Bool OptionPreferences::getCameraDrag() const
+{
+	return getOptionalYesNo("CameraDrag") == 1;
+}
+
 Int OptionPreferences::getOptionalYesNo(const char *key) const
 {
 	OptionPreferences::const_iterator it = find(key);

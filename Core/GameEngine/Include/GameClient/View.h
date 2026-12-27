@@ -82,6 +82,12 @@ public:
 		ZoomHeightPerSecond = 10,
 	};
 
+	// TheSuperHackers @feature The user can zoom out this many times farther than the default height of the map, which stays
+	// the height at the start and after a camera reset.
+	static constexpr const Real UserMaxHeightScale = 2.0f;
+	// The normal terrain draw size covers the view up to about this height, and LOW_ANGLE_DRAW_WIDTH up to twice of it.
+	static constexpr const Real NormalTerrainMaxHeight = 350.0f;
+
 	/// Add an impulse force to shake the camera
 	enum CameraShakeType
 	{
@@ -208,6 +214,8 @@ public:
 	virtual Real getHeightAboveGround() { return m_heightAboveGround; }
 	virtual void setHeightAboveGround(Real z);
 	virtual void zoom( Real height ); ///< Zoom in/out, closer to the ground, limit to min, or farther away from the ground, limit to max
+	Real getUserMaxHeightAboveGround() const; ///< The highest height above ground that the user can zoom out to
+	virtual void dragBy( const ICoord2D *from, const ICoord2D *to ) {} ///< Shift the view so that the ground at one screen point comes to the other
 	virtual void setZoomToDefault() { m_zoom  = 1.0f; } ///< Set zoom to default value
 	virtual void setOkToAdjustHeight( Bool val ) { m_okToAdjustHeight = val; }	///< Set this to adjust camera height
 
@@ -225,6 +233,7 @@ public:
 	Bool userLookAt(const Coord3D *o)                    { return doUserAction(&View::lookAt, o); }
 	Bool userResetPivotToGround()                        { return doUserAction(&View::resetPivotToGround); }
 	Bool userScrollBy(const Coord2D *delta)              { return doUserAction(&View::scrollBy, delta); }
+	Bool userDragBy(const ICoord2D *from, const ICoord2D *to) { return doUserAction(&View::dragBy, from, to); }
 	Bool userSetLocation(const ViewLocation *location)   { return doUserAction(&View::setLocation, location); }
 	Bool userSetCameraLock(ObjectID id)                  { return doUserAction(&View::setCameraLock, id); }
 	Bool userSetCameraLockDrawable(Drawable *drawable)   { return doUserAction(&View::setCameraLockDrawable, drawable); }
@@ -309,6 +318,17 @@ private:
 		stopDoingScriptedCamera();
 		setUserControlled(true);
 		(this->*function)(arg1);
+		return true;
+	}
+
+	template<typename Function, typename Arg1, typename Arg2>
+	Bool doUserAction(Function function, Arg1 arg1, Arg2 arg2)
+	{
+		if (isUserControlLocked())
+			return false;
+		stopDoingScriptedCamera();
+		setUserControlled(true);
+		(this->*function)(arg1, arg2);
 		return true;
 	}
 

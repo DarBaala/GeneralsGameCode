@@ -197,12 +197,19 @@ void View::setPitchToDefault()
 	m_pitch = m_defaultPitch;
 }
 
+Real View::getUserMaxHeightAboveGround() const
+{
+	// Beyond this height the terrain draw size does not reach to the edges of the view.
+	const Real maxTerrainHeight = TheGlobalData->m_drawEntireTerrain ? 1000.0f : NormalTerrainMaxHeight * 2;
+	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * UserMaxHeightScale, maxTerrainHeight));
+}
+
 void View::setHeightAboveGround(Real z)
 {
 	// if our zoom is limited, we will stay within a predefined distance from the terrain
 	if( m_zoomLimited )
 	{
-		m_heightAboveGround = clamp(m_minHeightAboveGround, z, m_maxHeightAboveGround);
+		m_heightAboveGround = clamp(m_minHeightAboveGround, z, getUserMaxHeightAboveGround());
 	}
 	else
 	{

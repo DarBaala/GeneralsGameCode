@@ -39,6 +39,11 @@ Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
 later: in the game, Options, check box "Camera on WASD".
 
+Camera on the mouse wheel: in the game, Options, check box "Camera on mouse
+wheel" (off at first). Hold the wheel button and move the mouse: the map follows
+the cursor. When off, the held button rotates the camera as before. When on,
+rotate with 4 and 6 on the number pad. A click of the wheel button resets the view.
+
 NMTEG rooms: play over the internet without Radmin or Hamachi. In the network
 menu choose the NMTEG rooms: one player creates a room and sends the code of 6
 characters to the friends, the others type or paste it. If Windows asks about network

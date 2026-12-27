@@ -126,6 +126,8 @@ public:
 	Bool getCameraWASD() const;
 	/// TheSuperHackers @feature Optional key NewLight: no to turn the new light off. Yes if absent.
 	Bool getNewLight() const;
+	/// TheSuperHackers @feature Optional key CameraDrag: yes to drag the view with the held wheel button. No if absent.
+	Bool getCameraDrag() const;
 	/// TheSuperHackers @feature An optional yes/no key: 1 for yes/true/1, 0 for no/false/0, -1 if absent or anything else.
 	Int getOptionalYesNo(const char *key) const;
 	/// TheSuperHackers @feature Optional key SnowStyle: Classic or Large, SNOW_STYLE_DEFAULT if absent or unknown.
