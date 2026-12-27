@@ -724,6 +724,9 @@ namespace
 
 void Network::deleteResyncFiles()
 {
+	// TheSuperHackers @bugfix DarBaala 27/12/2026 A player who has never saved a game has no such folder yet. The files of the
+	// repair could not be written there, so every mismatch ended the match of that player.
+	CreateDirectory(TheGameState->getSaveDirectory().str(), nullptr);
 	for (UnsignedInt i = 1; i <= max(m_resyncCount, (UnsignedInt)32); ++i)
 	{
 		DeleteFile(getResyncFilePath(i).str());
