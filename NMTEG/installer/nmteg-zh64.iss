@@ -204,6 +204,7 @@ Source: "{#RussianBik}"; DestName: "Russian_VS_small.bik"; DestDir: "{app}\Data\
 ; what a setup ended by force left and no later setup removed
 Type: files; Name: "{app}\{#GameSub}\is-*.tmp"
 Type: files; Name: "{app}\{#GameSub}\Contra\is-*.tmp"
+Type: filesandordirs; Name: "{app}\{#DataDir}\backup\run"
 
 [Icons]
 ; in /TestMode the shortcuts go to /TestDesktop and /TestPrograms, never to the user's desktop or Start menu
@@ -1152,7 +1153,13 @@ begin
     finally
       Names.Free;
     end;
-    DelTree(BackupDir + 'run', True, True, True);
+    { an antivirus may still look at a file that was just moved: a few more tries }
+    I := 0;
+    while not DelTree(BackupDir + 'run', True, True, True) and DirExists(BackupDir + 'run') and (I < 10) do
+    begin
+      I := I + 1;
+      Sleep(300);
+    end;
     WriteDefaultOptions;
     if not Updating then
       SetCameraWasd(WizardIsTaskSelected('wasd'));
