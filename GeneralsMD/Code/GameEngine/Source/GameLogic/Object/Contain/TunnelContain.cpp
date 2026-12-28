@@ -587,7 +587,8 @@ UpdateSleepTime TunnelContain::update()
 					Object *attacker = TheGameLogic->findObjectByID(attackerID);
 					if( attacker )
 					{
-						if (obj->getRelationship(attacker) == ENEMIES) {
+						// TheSuperHackers @bugfix The neutral player has no tunnel system.
+						if (tunnelSystem && obj->getRelationship(attacker) == ENEMIES) {
 							tunnelSystem->updateNemesis(attacker);
 						}
 					}
