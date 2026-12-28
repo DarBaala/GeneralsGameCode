@@ -87,8 +87,8 @@ namespace
 	Column getColumn(Int column)
 	{
 		// without the column of the signs the armies take its room
-		static const Column s_withReady[COLUMN_COUNT] = { { 130, 300 }, { 459, 214 }, { 702, 460 }, { 1191, 94 }, { 1314, 58 } };
-		static const Column s_withoutReady[COLUMN_COUNT] = { { 130, 300 }, { 459, 214 }, { 702, 547 }, { 1278, 94 }, { 1372, 0 } };
+		static const Column s_withReady[COLUMN_COUNT] = { { 130, 300 }, { 459, 214 }, { 702, 434 }, { 1165, 120 }, { 1314, 58 } };
+		static const Column s_withoutReady[COLUMN_COUNT] = { { 130, 300 }, { 459, 214 }, { 702, 521 }, { 1252, 120 }, { 1372, 0 } };
 		return s_setup.readySign != nullptr ? s_withReady[column] : s_withoutReady[column];
 	}
 
