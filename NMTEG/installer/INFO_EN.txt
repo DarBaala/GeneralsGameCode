@@ -19,7 +19,7 @@ https://t.me/nmteg
 Russian localisation: Siberian Studio (who own its rights).
 Mod Contra: Andrey [Creator] Pestryakov and the Contra team (their rights).
 Based on GeneralsGameCode by TheSuperHackers and contributors.
-Source code: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+Source code: https://github.com/DarBaala/generals-nmteg
 GNU GPL v3 with terms from Electronic Arts, no warranty.
 The pictures are made from pictures of the game, whose rights belong to
 Electronic Arts. Full list of what is used: THIRD_PARTY.txt.

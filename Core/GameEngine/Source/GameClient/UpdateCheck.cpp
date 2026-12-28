@@ -49,7 +49,7 @@ using namespace UpdateLogic;
 
 namespace
 {
-	const char *const RELEASES = "https://github.com/DarBaala/GeneralsGameCode/releases";
+	const char *const RELEASES = "https://github.com/DarBaala/generals-nmteg/releases";
 	const WideChar *const GAME_SUBFOLDER = L"NMTEG64";
 	const Int DOWNLOAD_TRIES = 6;	// each goes on where the last one stopped
 

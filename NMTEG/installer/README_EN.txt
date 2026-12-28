@@ -76,7 +76,7 @@ Based on GeneralsGameCode by TheSuperHackers and contributors, and on
 GeneralsCollectionX64 (64-bit build). Modified by NMTEG in December 2026.
 https://github.com/TheSuperHackers/GeneralsGameCode
 https://github.com/Muhammadbori/GeneralsCollectionX64
-Source code of this version: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+Source code of this version: https://github.com/DarBaala/generals-nmteg
 License: GNU GPL v3 with additional terms from Electronic Arts, full text in
 LICENSE.txt beside this file. There is no warranty.
 Everything that is used (libraries, localisation, pictures) and the licences

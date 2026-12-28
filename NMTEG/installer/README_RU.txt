@@ -83,7 +83,7 @@ Epic Online Services: Epic получает случайный номер ваш
 GeneralsCollectionX64 (64-битная сборка). Изменено NMTEG в декабре 2026 года.
 https://github.com/TheSuperHackers/GeneralsGameCode
 https://github.com/Muhammadbori/GeneralsCollectionX64
-Исходный код этой версии: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+Исходный код этой версии: https://github.com/DarBaala/generals-nmteg
 Лицензия: GNU GPL v3 с дополнительными условиями Electronic Arts, полный
 текст лежит рядом в файле LICENSE.txt. Гарантий нет.
 Всё, что использовано (библиотеки, русификатор, картинки), и лицензии

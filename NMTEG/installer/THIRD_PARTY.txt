@@ -23,7 +23,7 @@ Electronic Arts. Everything listed below belongs to its authors.
    - NMTEG: изменения, установщик и отчёт о вылетах (декабрь 2026), на тех же
      условиях / changes, installer and crash reporter (December 2026), under
      the same terms
-     https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+     https://github.com/DarBaala/generals-nmteg
 
 2. БИБЛИОТЕКИ ВНУТРИ ИГРЫ / LIBRARIES INSIDE THE GAME
    Полные тексты лицензий ниже. / Full licence texts below.

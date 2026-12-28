@@ -19,7 +19,7 @@ https://t.me/nmteg
 Русификатор: Siberian Studio (права принадлежат ей).
 Мод Contra: Андрей [Creator] Пестряков и команда Contra (права у них).
 Основа: GeneralsGameCode, TheSuperHackers и участники проекта.
-Исходный код: https://github.com/DarBaala/GeneralsGameCode/tree/nmteg-64bit
+Исходный код: https://github.com/DarBaala/generals-nmteg
 Лицензия GNU GPL v3 с условиями Electronic Arts, без гарантий.
 Картинки сделаны из картинок игры, права на исходные принадлежат
 Electronic Arts. Полный список использованного: THIRD_PARTY.txt.
