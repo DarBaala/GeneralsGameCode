@@ -483,6 +483,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
       if( controlID == textEntryReplayNameKey )
       {
 				UnicodeString filename = GadgetTextEntryGetText( control );
+				filename.trim();	// a name of spaces only is no name
 				if (filename.isEmpty())
 					break;
 
@@ -506,6 +507,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
 				DEBUG_ASSERTCRASH( textEntryReplayName != nullptr, ("PopupReplaySystem - Unable to find text entry") );
 
 				UnicodeString filename = GadgetTextEntryGetText( textEntryReplayName );
+				filename.trim();
 				if (filename.isEmpty())
 					break;
 
@@ -534,6 +536,7 @@ WindowMsgHandledType PopupReplaySystem( GameWindow *window, UnsignedInt msg,
 			{
 				UnicodeString filename;
 				filename.set( GadgetTextEntryGetText( control ) );
+				filename.trim();
 				control = TheWindowManager->winGetWindowFromId( parent, buttonSaveKey );
 				if( control )
 				{
