@@ -35,10 +35,12 @@
 
 #include "Common/QuotedPrintable.h"
 #include "Common/OptionPreferences.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/AnimateWindowManager.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GameText.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetTextEntry.h"
@@ -274,8 +276,6 @@ void NetworkDirectConnectNoteBackPressed()
 	s_roomsBackPressed = TRUE;
 }
 
-static const WideChar *ROOMS_TITLE = L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG";
-
 void NetworkDirectConnectSetRoomsMode(Bool on, const AsciiString &returnCode)
 {
 	s_roomsMode = on;
@@ -323,6 +323,14 @@ static Bool copyToClipboard(const UnicodeString &text)
 	return ok;
 }
 
+/// The button beside the code in the match setup.
+Bool NetworkDirectConnectCopyCode()
+{
+	UnicodeString code;
+	code.translate(RoomLink::getCode());
+	return !code.isEmpty() && copyToClipboard(code);
+}
+
 static UnicodeString roomsPlayerName()
 {
 	UnicodeString name = GadgetTextEntryGetText(editPlayerName);
@@ -360,7 +368,7 @@ static void roomsShowState()
 	const UnicodeString error = RoomLink::getErrorText();
 	if (!error.isEmpty() && error.compare(s_roomsShownError) != 0)
 	{
-		GameWindow *box = MessageBoxOk(UnicodeString(ROOMS_TITLE), error, nullptr);
+		GameWindow *box = MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), error, nullptr);
 		GameWindow *ok = box ? TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:ButtonOk")) : nullptr;
 		if (ok != nullptr)
 		{
@@ -486,8 +494,7 @@ static void roomsUpdate()
 			code.translate(RoomLink::getCode());
 			const Bool copied = copyToClipboard(code);
 			UnicodeString line;
-			line.format(copied ? L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x0441\x043A\x043E\x043F\x0438\x0440\x043E\x0432\x0430\x043D, \x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)" : L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B: %ls (\x043E\x0442\x043F\x0440\x0430\x0432\x044C\x0442\x0435 \x0435\x0433\x043E \x0434\x0440\x0443\x0437\x044C\x044F\x043C)",
-				code.str());
+			line.format(MenuText::get(copied ? MenuText::CODE_IN_CHAT : MenuText::CODE_IN_CHAT_NOT_COPIED), code.str());
 			GadgetListBoxAddEntryText(listboxChatWindowLanGame, line, chatSystemColor, -1, -1);
 			MatchLog::event("rooms: the code is shown in the game options, clipboard %d", (Int)copied);
 		}
@@ -505,46 +512,83 @@ static void roomsUpdate()
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle for both modes of this screen: the player name, then the big
+// button that creates, then the code or the address of a friend with the button that joins. The labels are part of the picture.
+//-------------------------------------------------------------------------------------------------
+static Bool s_styled = FALSE;
+static const Real LOOK_LEFT = 96.0f;
+static const Real LOOK_WIDTH = 700.0f;
+static const Real LOOK_JOIN_WIDTH = 220.0f;
+
+static UnicodeString getMenuText(MenuText::Id id)
+{
+	return UnicodeString(MenuText::get(id));
+}
+
+static void paintConnect(GameWindow *, const MenuStyle::Page &page)
+{
+	page.shadeLeft();
+	page.text(getMenuText(s_roomsMode ? MenuText::FRIENDS : MenuText::DIRECT_TITLE), LOOK_LEFT, 52.0f, 1200.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+	if (s_roomsMode)
+		page.text(getMenuText(MenuText::FRIENDS_HINT), LOOK_LEFT, 128.0f, 1200.0f, 34.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+	page.text(getMenuText(MenuText::FRIENDS_TITLE_NAME), LOOK_LEFT, 214.0f, LOOK_WIDTH, 34.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+	page.line(LOOK_LEFT, 346.0f, LOOK_WIDTH, MenuStyle::LINE);
+	page.text(getMenuText(s_roomsMode ? MenuText::FRIENDS_ENTER_CODE : MenuText::DIRECT_REMOTE), LOOK_LEFT, 492.0f, LOOK_WIDTH, 34.0f, 22.0f,
+		MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+	page.line(LOOK_LEFT, 624.0f, LOOK_WIDTH, MenuStyle::LINE);
+	const UnicodeString state = staticLocalIP != nullptr ? GadgetStaticTextGetText(staticLocalIP) : UnicodeString::TheEmptyString;
+	if (s_roomsMode)
+		page.paragraph(state, LOOK_LEFT, 650.0f, LOOK_WIDTH, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+	else
+	{
+		page.text(getMenuText(MenuText::DIRECT_ADDRESS), LOOK_LEFT, 646.0f, LOOK_WIDTH, 40.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		page.text(state, LOOK_LEFT, 646.0f, LOOK_WIDTH, 40.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::WHITE, MenuStyle::RIGHT);
+	}
+}
+
+static void openLook()
+{
+	GameWindow *parent = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:NetworkDirectConnectParent"));
+	GameWindow *const controls[] = { editPlayerName, buttonHost, comboboxRemoteIP, buttonJoin, buttonBack };
+	s_styled = MenuStyle::isActive() && parent != nullptr;
+	for (GameWindow *control : controls)
+		s_styled = s_styled && control != nullptr;
+	if (!s_styled)
+		return;
+	for (GameWindow *control : controls)
+	{
+		// out of the old frame, which stays hidden
+		control->winSetParent(parent);
+		control->winSetOwner(parent);
+	}
+	MenuStyle::hideAll(parent);
+	MenuStyle::Page::placeFullScreen(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintConnect;
+
+	const MenuStyle::Page page;
+	page.place(editPlayerName, LOOK_LEFT, 252.0f, LOOK_WIDTH, 58.0f);
+	MenuStyle::dress(editPlayerName, MenuStyle::ENTRY);
+	page.place(buttonHost, LOOK_LEFT, 382.0f, LOOK_WIDTH, 76.0f);
+	MenuStyle::Look &create = MenuStyle::dress(buttonHost, MenuStyle::PRIMARY);
+	create.title = getMenuText(s_roomsMode ? MenuText::FRIENDS_CREATE : MenuText::DIRECT_CREATE);
+	if (s_roomsMode)
+		create.hint = getMenuText(MenuText::FRIENDS_CREATE_HINT);
+	page.place(comboboxRemoteIP, LOOK_LEFT, 530.0f, LOOK_WIDTH - LOOK_JOIN_WIDTH - 12.0f, 58.0f);
+	MenuStyle::dress(comboboxRemoteIP, MenuStyle::COMBO).quiet = s_roomsMode;
+	page.place(buttonJoin, LOOK_LEFT + LOOK_WIDTH - LOOK_JOIN_WIDTH, 530.0f, LOOK_JOIN_WIDTH, 58.0f);
+	MenuStyle::dress(buttonJoin, MenuStyle::BUTTON).title = getMenuText(s_roomsMode ? MenuText::FRIENDS_JOIN : MenuText::DIRECT_JOIN);
+	const UnicodeString back = getMenuText(MenuText::BACK);
+	page.place(buttonBack, LOOK_LEFT, page.height() - 114.0f, page.textWidth(back, 26.0f, MenuStyle::REGULAR) + 76.0f, 72.0f);
+	MenuStyle::dress(buttonBack, MenuStyle::BUTTON).title = back;
+	for (GameWindow *control : controls)
+		control->winHide(FALSE);
+	GadgetComboBoxGetDropDownButton(comboboxRemoteIP)->winHide(s_roomsMode);	// there is no list of codes
+}
+
 static void roomsInit(WindowLayout *layout)
 {
 	UnicodeString text;
-	GameWindow *win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticWindowLabel"));
-	GadgetStaticTextSetText(win, UnicodeString(ROOMS_TITLE));
-	win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticLocalIPDescription"));
-	GadgetStaticTextSetText(win, UnicodeString(L"\x0421\x043E\x0441\x0442\x043E\x044F\x043D\x0438\x0435:"));
-	win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("NetworkDirectConnect.wnd:StaticRemoteIPDescription"));
-	GadgetStaticTextSetText(win, UnicodeString(L"\x041A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B:"));
-	GadgetButtonSetText(buttonHost, UnicodeString(L"\x0421\x043E\x0437\x0434\x0430\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442\x0443"));
-	GadgetButtonSetText(buttonJoin, UnicodeString(L"\x0412\x043E\x0439\x0442\x0438"));
-	// the state line was made for one IP address; the room states take two lines, so it grows by a third, or to two lines of its
-	// font where that is more (on a wide screen the font grows faster than the height), and the code label and field below it
-	// move down by half its height or as much as it grew (a freshly loaded layout has the sizes of the file again)
-	if (staticLocalIP != nullptr)
-	{
-		static Int s_fileHeight = 0;
-		Int w = 0, h = 0;
-		staticLocalIP->winGetSize(&w, &h);
-		if (s_fileHeight == 0)
-			s_fileHeight = h;
-		if (h == s_fileHeight)
-		{
-			const GameFont *font = staticLocalIP->winGetFont();
-			const Int twoLines = font != nullptr ? 2 * font->height + 6 : 0;
-			const Int grown = max(h + h / 3, twoLines);
-			const Int down = max(h / 2, grown - h);
-			staticLocalIP->winSetSize(w, grown);
-			MatchLog::event("ui: rooms state line %d high, grown to %d, below it %d down", h, grown, down);
-			GameWindow *below[] = { win, comboboxRemoteIP };
-			for (GameWindow *move : below)
-			{
-				Int x = 0, y = 0;
-				if (move == nullptr)
-					continue;
-				move->winGetPosition(&x, &y);
-				move->winSetPosition(x, y + down);
-			}
-		}
-	}
 	GadgetComboBoxReset(comboboxRemoteIP);
 	GadgetComboBoxSetAsciiOnly(comboboxRemoteIP, TRUE);	// a code has Latin letters: keys of a Russian layout count as the Latin ones
 	extern AsciiString TheTestRoomCodeField;
@@ -577,7 +621,7 @@ static void roomsInit(WindowLayout *layout)
 	if (hostLeft)
 	{
 		MatchLog::event("rooms: the host left the setup screen, the guest is told");
-		MessageBoxOk(UnicodeString(ROOMS_TITLE), UnicodeString(L"\x0412\x044B \x0431\x043E\x043B\x044C\x0448\x0435 \x043D\x0435 \x0432 \x043A\x043E\x043C\x043D\x0430\x0442\x0435: \x0445\x043E\x0441\x0442 \x0437\x0430\x043A\x0440\x044B\x043B \x0435\x0451 \x0438\x043B\x0438 \x0443\x0431\x0440\x0430\x043B \x0432\x0430\x0441."), nullptr);
+		MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), UnicodeString(MenuText::get(MenuText::FRIENDS_CLOSED)), nullptr);
 	}
 	if (!RoomLink::start())
 		MatchLog::event("rooms: the helper could not be started");
@@ -585,7 +629,9 @@ static void roomsInit(WindowLayout *layout)
 
 	layout->hide(FALSE);
 	layout->bringForward();
-	TheTransitionHandler->setGroup("NetworkDirectConnectFade");
+	openLook();
+	if (!s_styled)
+		TheTransitionHandler->setGroup("NetworkDirectConnectFade");
 }
 
 static void roomsBack()
@@ -725,7 +771,9 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	TheLAN->RequestLobbyLeave(true);
 	layout->hide(FALSE);
 	layout->bringForward();
-	TheTransitionHandler->setGroup("NetworkDirectConnectFade");
+	openLook();
+	if (!s_styled)
+		TheTransitionHandler->setGroup("NetworkDirectConnectFade");
 
 
 }
@@ -765,7 +813,8 @@ void NetworkDirectConnectShutdown( WindowLayout *layout, void *userData )
 
 	TheShell->reverseAnimatewindow();
 
-	TheTransitionHandler->reverse("NetworkDirectConnectFade");
+	if (!s_styled)
+		TheTransitionHandler->reverse("NetworkDirectConnectFade");
 }
 
 

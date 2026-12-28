@@ -702,10 +702,11 @@ static void handleStartingCashSelection()
     Money startingCash;
     startingCash.deposit( (UnsignedInt)(uintptr_t)GadgetComboBoxGetItemData( comboBoxStartingCash, selIndex ), FALSE, FALSE );
     myGame->setStartingCash( startingCash );
-    myGame->resetAccepted();
 
+    // A guest only shows what the host has set, which must not take back who is ready.
     if (myGame->amIHost())
     {
+      myGame->resetAccepted();
       if (!s_isIniting)
       {
         // send around the new data
@@ -732,10 +733,11 @@ static void handleLimitSuperweaponsClick()
     {
       myGame->setSuperweaponRestriction( 0 );
     }
-    myGame->resetAccepted();
 
+    // A guest only shows what the host has set, which must not take back who is ready.
     if (myGame->amIHost())
     {
+      myGame->resetAccepted();
       if (!s_isIniting)
       {
         // send around a new slotlist
