@@ -65,8 +65,8 @@ namespace BattleHud
 		Color signColor;
 		Real opacity;
 	};
-	/// The oldest first.
-	void drawEvents(const Event *events, Int count, Int top = 0);	///< top: first free pixel line
+	/// The oldest first. top: first free pixel line. left: pixels at the left edge that are covered.
+	void drawEvents(const Event *events, Int count, Int top = 0, Int left = 0);
 
 	/// Before the display goes, and after a match, because a map can bring weapons and buttons of its own.
 	void freeResources();

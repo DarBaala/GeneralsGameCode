@@ -129,6 +129,8 @@ namespace
 namespace
 {
 	std::vector<Superweapon> s_weapons;
+	Real s_listX = 0.0f;		///< where time and list were drawn the last time
+	Real s_listEnd = 0.0f;
 
 	typedef std::map<const SpecialPowerTemplate *, const Image *> PowerImageMap;
 	PowerImageMap s_powerImages;
@@ -246,6 +248,8 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right)
 	}
 	const Int more = (Int)s_weapons.size() - shown;
 	const Real moreY = listY + (Real)shown * ROW_HEIGHT;
+	s_listX = x;
+	s_listEnd = moreY + (more > 0 ? MORE_HEIGHT : 0.0f);
 
 	// First all areas in one go, then the pictures, then the texts: each change costs a draw call.
 	TheDisplay->beginBatch();
@@ -361,15 +365,19 @@ Sign prepareEvent(UnicodeString &text)
 	return SIGN_NONE;
 }
 
-void drawEvents(const Event *events, Int count, Int top)
+void drawEvents(const Event *events, Int count, Int top, Int left)
 {
 	if (count <= 0 || !MenuStyle::isActive())
 		return;
 	const Page page(0.0f, MIN_PAGE_WIDTH);
-	const Real textX = MARGIN + 46.0f;
+	const Real unit = page.height() / (Real)TheDisplay->getHeight();
+	const Real x = MARGIN + (Real)left * unit;
+	const Real textX = x + 46.0f;
 	const Real textWidth = BLOCK_WIDTH - 62.0f;
 	const Real between = 10.0f;
-	const Real blockY = max(MARGIN, (Real)top / (Real)TheDisplay->getHeight() * page.height());
+	Real blockY = max(MARGIN, (Real)top * unit);
+	if (left > 0 && x + BLOCK_WIDTH + GAP > s_listX)
+		blockY = max(blockY, s_listEnd + GAP);	// a narrow screen has no room beside the list
 	Real height = 12.0f + between * (Real)(count - 1);
 	for (Int i = 0; i < count; ++i)
 		height += page.paragraphHeight(events[i].text, textWidth, TEXT_SIZE, MenuStyle::REGULAR);
@@ -378,7 +386,7 @@ void drawEvents(const Event *events, Int count, Int top)
 	for (Int i = 0; i < count; ++i)
 		opacity = max(opacity, events[i].opacity);
 	TheDisplay->beginBatch();
-	drawBlock(page, MARGIN, blockY, BLOCK_WIDTH, height + 6.0f, opacity);
+	drawBlock(page, x, blockY, BLOCK_WIDTH, height + 6.0f, opacity);
 	TheDisplay->endBatch();
 
 	Real y = blockY + 9.0f;
@@ -386,7 +394,7 @@ void drawEvents(const Event *events, Int count, Int top)
 	{
 		// each step of the opacity is a sentence of its own in the text store
 		const Real shade = ceilf(events[i].opacity * 8.0f) / 8.0f;
-		drawSign(page, events[i].sign, MARGIN + 15.0f, y + 3.0f, 20.0f, MenuStyle::fade(events[i].signColor, shade));
+		drawSign(page, events[i].sign, x + 15.0f, y + 3.0f, 20.0f, MenuStyle::fade(events[i].signColor, shade));
 		y += page.paragraph(events[i].text, textX, y, textWidth, TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade((Color)0xFFE6EDF3, shade)) + between;
 	}
 }

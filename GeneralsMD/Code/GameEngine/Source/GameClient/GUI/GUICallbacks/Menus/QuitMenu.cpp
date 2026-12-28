@@ -47,6 +47,12 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/Shell.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Display.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
+#include "GameClient/View.h"
+#include "Common/GameChoice.h"
+#include "Common/NmtegVersion.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameClient/ControlBar.h"
@@ -108,6 +114,231 @@ static void initGadgetsNoSaveQuit()
 
 }
 
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The menu in the look of the main menu, see MenuStyle. The buttons of the layout
+// files stay and do what they did. In a battle that stands still the panel makes room for it, in a network match it is a
+// column beside the battle, which goes on: panel, map and messages stay in sight.
+//-------------------------------------------------------------------------------------------------
+static const Real MENU_LEFT = 96.0f;
+static const Real MENU_WIDTH = 480.0f;
+static const Real MENU_TOP = 330.0f;
+static const Real BACK_HEIGHT = 84.0f;
+static const Real ROW_HEIGHT = 72.0f;
+static const Real COLUMN_WIDTH = 620.0f;
+
+static Bool s_isPanelPutAway = FALSE;
+static Int s_viewHeight = 0;					///< of the battle, before the panel was put away
+static GameWindow *s_askedButton = nullptr;	///< the button whose question is open
+
+struct QuitMenuRow
+{
+	GameWindow *button;
+	MenuStyle::Look *look;
+};
+static QuitMenuRow s_rows[4];
+static Int s_rowCount = 0;
+
+static GameWindow *getPanel()
+{
+	return TheWindowManager ? TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("ControlBar.wnd:ControlBarParent")) : nullptr;
+}
+
+static void putPanelAway()
+{
+	GameWindow *panel = getPanel();
+	if (s_isPanelPutAway || panel == nullptr || panel->winIsHidden() || TheControlBar == nullptr)
+		return;
+	s_isPanelPutAway = TRUE;
+	s_viewHeight = TheTacticalView->getHeight();
+	TheInGameUI->hideReplayControls();
+	TheControlBar->hideSpecialPowerShortcut();
+	TheControlBar->setFullViewportHeight();
+	panel->winHide(TRUE);
+}
+
+static void bringPanelBack()
+{
+	if (!s_isPanelPutAway)
+		return;
+	s_isPanelPutAway = FALSE;
+	GameWindow *panel = getPanel();
+	if (panel == nullptr || TheControlBar == nullptr || !TheGameLogic->isInGame())
+		return;
+	panel->winHide(FALSE);
+	TheTacticalView->setHeight(s_viewHeight);
+	TheInGameUI->showReplayControls();
+	TheControlBar->showSpecialPowerShortcut();
+	TheControlBar->markUIDirty();
+}
+
+/// The column ends above the panel, or at the lower edge when that is hidden.
+static Real getColumnHeight(const MenuStyle::Page &page)
+{
+	GameWindow *panel = getPanel();
+	if (panel == nullptr || panel->winIsHidden())
+		return page.height();
+	Int x, y;
+	panel->winGetScreenPosition(&x, &y);
+	const Real top = (Real)y / (Real)TheDisplay->getHeight() * page.height() - 5.0f;
+	return clamp(MENU_TOP + BACK_HEIGHT + 22.0f + 3.0f * ROW_HEIGHT, top, page.height());
+}
+
+static void paintQuitMenu(GameWindow *window, const MenuStyle::Page &page)
+{
+	const Bool isColumn = TheGameLogic->isInMultiplayerGame();
+	if (isColumn)
+	{
+		const Real height = getColumnHeight(page);
+		page.place(window, 0.0f, 0.0f, COLUMN_WIDTH, height);
+		page.glass(0.0f, 0.0f, COLUMN_WIDTH, height);
+		page.fill(COLUMN_WIDTH - 1.0f, 0.0f, 1.0f, height, MenuStyle::LINE);
+	}
+	else
+	{
+		page.shade(0.3f);
+		page.shadeLeft();
+		UnicodeString footer;
+		footer.format(L"  \x00B7  %ls %hs  \x00B7  t.me/nmteg", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+		const Real y = page.height() - 78.0f;
+		const Real nameWidth = page.text(UnicodeString(L"NMTEG GAMES"), MENU_LEFT, y, 400.0f, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		page.text(footer, MENU_LEFT + nameWidth, y, 700.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+	}
+	if (GameChoice::isContra())
+		page.image(MenuStyle::getLogo(), 1.0f, 44.0f, 500.0f, 400.0f, FALSE);
+	else
+		page.image(MenuStyle::getLogo(), 70.0f, 64.0f, 390.0f, 400.0f, FALSE);
+	page.text(UnicodeString(MenuText::get(isColumn ? MenuText::ESC_RUNNING : MenuText::ESC_PAUSE)), MENU_LEFT, 226.0f, MENU_WIDTH, 46.0f, 34.0f,
+		MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+
+	// the bar stands at the line under the mouse, or at the one whose question is open
+	for (Int i = 0; i < s_rowCount; ++i)
+	{
+		GameWindow *button = s_rows[i].button;
+		s_rows[i].look->selected = quitConfirmationWindow != nullptr ? button == s_askedButton :
+			button->winGetEnabled() && BitIsSet(button->winGetInstanceData()->getState(), WIN_STATE_HILITED);
+	}
+}
+
+static void addRow(const MenuStyle::Page &page, GameWindow *button, MenuText::Id title)
+{
+	if (button == nullptr)
+		return;
+	page.place(button, MENU_LEFT, MENU_TOP + BACK_HEIGHT + 22.0f + (Real)s_rowCount * ROW_HEIGHT, MENU_WIDTH, ROW_HEIGHT);
+	MenuStyle::Look &look = MenuStyle::dress(button, MenuStyle::MENU_ITEM);
+	look.title = UnicodeString(MenuText::get(title));
+	button->winHide(FALSE);
+	s_rows[s_rowCount].button = button;
+	s_rows[s_rowCount].look = &look;
+	++s_rowCount;
+}
+
+static Bool isInMission()
+{
+	return !TheGameLogic->isInMultiplayerGame() && !TheGameLogic->isInSkirmishGame() && !TheGameLogic->isInReplayGame();
+}
+
+static void styleQuitMenu()
+{
+	GameWindow *parent = quitMenuLayout->getFirstWindow();
+	GameWindow *buttonReturnWin = TheWindowManager->winGetWindowFromId(nullptr, buttonReturn);
+	const MenuStyle::Page page;
+	const Bool isReplay = TheGameLogic->isInReplayGame();
+	MenuStyle::hideAll(parent);
+	if (TheGameLogic->isInMultiplayerGame())
+		page.place(parent, 0.0f, 0.0f, COLUMN_WIDTH, getColumnHeight(page));
+	else
+		MenuStyle::Page::placeFullScreen(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintQuitMenu;
+
+	page.place(buttonReturnWin, MENU_LEFT, MENU_TOP, MENU_WIDTH, BACK_HEIGHT);
+	MenuStyle::Look &back = MenuStyle::dress(buttonReturnWin, MenuStyle::PRIMARY);
+	back.title = UnicodeString(MenuText::get(isReplay ? MenuText::ESC_BACK_REPLAY : MenuText::ESC_BACK));
+	back.hint = UnicodeString(L"Esc");
+	if (buttonReturnWin != nullptr)
+		buttonReturnWin->winHide(FALSE);
+
+	s_rowCount = 0;
+	addRow(page, buttonSaveLoadWin, MenuText::ESC_SAVE);
+	addRow(page, buttonOptionsWin, MenuText::SETTINGS);
+	addRow(page, buttonRestartWin, TheGameLogic->isInMultiplayerGame() ? MenuText::ESC_SURRENDER : MenuText::ESC_RESTART);
+	addRow(page, buttonExitWin, isReplay ? MenuText::ESC_LEAVE_REPLAY : isInMission() ? MenuText::ESC_LEAVE_MISSION : MenuText::ESC_LEAVE);
+}
+
+static void addSentence(UnicodeString &text, MenuText::Id sentence)
+{
+	if (!text.isEmpty())
+		text.concat(L" ");
+	text.concat(MenuText::get(sentence));
+}
+
+static Bool isFighting(Player *player)
+{
+	return player->isPlayableSide() && player->isPlayerActive() && !TheVictoryConditions->hasSinglePlayerBeenDefeated(player);
+}
+
+static Bool areAllies(const Player *a, const Player *b)
+{
+	return a->getRelationship(b->getDefaultTeam()) == ALLIES && b->getRelationship(a->getDefaultTeam()) == ALLIES;
+}
+
+/// What becomes of the army and of the others when the local player leaves a network match or surrenders, see
+/// GameLogic::onSelfDestruct.
+static UnicodeString describeEndOfMatch(Bool leaves)
+{
+	UnicodeString text;
+	Player *local = ThePlayerList->getLocalPlayer();
+	std::vector<Player *> others;
+	Bool hasAlly = FALSE;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		if (player == local || !isFighting(player))
+			continue;
+		others.push_back(player);
+		hasAlly = hasAlly || areAllies(local, player);
+	}
+	Bool goesOn = FALSE;
+	for (size_t i = 1; i < others.size(); ++i)
+		goesOn = goesOn || !areAllies(others[0], others[i]);
+
+	if (isFighting(local) && !TheVictoryConditions->isLocalAlliedVictory())
+		addSentence(text, hasAlly ? MenuText::ESC_ARMY : MenuText::ESC_ARMY_LOST);
+	addSentence(text, goesOn ? MenuText::ESC_GOES_ON : MenuText::ESC_ENDS);
+	if (leaves)
+		addSentence(text, MenuText::ESC_NO_RETURN);
+	else if (goesOn)
+		addSentence(text, MenuText::ESC_WATCH);
+	return text;
+}
+
+/// A question whose yellow button keeps everything as it is. No key answers it.
+static GameWindow *askQuitMenu(GameWindow *button, MenuText::Id title, const UnicodeString &text, MenuText::Id stay, MenuText::Id go, GameWinMsgBoxFunc goCallback, GameWinMsgBoxFunc stayCallback)
+{
+	GameWindow *box = QuitMessageBoxYesNo(UnicodeString(MenuText::get(title)), text, stayCallback, goCallback);
+	if (box == nullptr)
+		return nullptr;
+	s_askedButton = button;
+	GameWindow *stayButton = TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("QuitMessageBox.wnd:ButtonYes"));
+	GameWindow *goButton = TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("QuitMessageBox.wnd:ButtonNo"));
+	if (stayButton != nullptr)
+		GadgetButtonSetText(stayButton, UnicodeString(MenuText::get(stay)));
+	if (goButton != nullptr)
+		GadgetButtonSetText(goButton, UnicodeString(MenuText::get(go)));
+	return box;
+}
+
+Int GetQuitMenuCover()
+{
+	if (!isVisible || quitMenuLayout == nullptr || !MenuStyle::isActive())
+		return 0;
+	const GameWindow *parent = quitMenuLayout->getFirstWindow();
+	if (parent == nullptr || const_cast<GameWindow *>(parent)->winIsHidden())
+		return QUIT_MENU_COVERS_ALL;
+	if (!TheGameLogic->isInMultiplayerGame())
+		return QUIT_MENU_COVERS_LEFT;
+	return MenuStyle::Page().pixelX(COLUMN_WIDTH);
+}
+
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
 /// The settings cover the whole screen, so the menu behind them is hidden as long as they are open. Only the windows hidden here
@@ -149,6 +380,8 @@ void destroyQuitMenu()
 	}
 	quitMenuLayout = nullptr;
 	isVisible = FALSE;
+	s_rowCount = 0;
+	bringPanelBack();
 
 	TheInGameUI->setQuitMenuVisible(FALSE);
 }
@@ -259,7 +492,13 @@ void HideQuitMenu()
 	if(!isVisible)
 		return;
 	SetQuitMenuBehindSettings(FALSE);
-	if(quitMenuLayout && quitMenuLayout == noSaveLoadQuitMenuLayout)
+	if (MenuStyle::isActive())
+	{
+		if (quitMenuLayout)
+			quitMenuLayout->hide(TRUE);
+		bringPanelBack();
+	}
+	else if(quitMenuLayout && quitMenuLayout == noSaveLoadQuitMenuLayout)
 		TheTransitionHandler->reverse("QuitNoSaveBack");
 	else if( quitMenuLayout && quitMenuLayout == fullQuitMenuLayout)
 		TheTransitionHandler->reverse("QuitFullBack");
@@ -337,7 +576,12 @@ void ToggleQuitMenu()
 
 		if ( !TheGameLogic->isInMultiplayerGame() )
 			TheGameLogic->setGamePaused(FALSE);
-		if(quitMenuLayout && quitMenuLayout == noSaveLoadQuitMenuLayout)
+		if (MenuStyle::isActive())
+		{
+			quitMenuLayout->hide(TRUE);
+			bringPanelBack();
+		}
+		else if(quitMenuLayout && quitMenuLayout == noSaveLoadQuitMenuLayout)
 			TheTransitionHandler->reverse("QuitNoSaveBack");
 		else if( quitMenuLayout && quitMenuLayout == fullQuitMenuLayout )
 		{
@@ -368,8 +612,11 @@ void ToggleQuitMenu()
 				noSaveLoadQuitMenuLayout = TheWindowManager->winCreateLayout( "Menus/QuitNoSave.wnd" );
 			quitMenuLayout = noSaveLoadQuitMenuLayout;
 			initGadgetsNoSaveQuit();
-			TheTransitionHandler->remove("QuitNoSave");
-			TheTransitionHandler->setGroup("QuitNoSave");
+			if (!MenuStyle::isActive())
+			{
+				TheTransitionHandler->remove("QuitNoSave");
+				TheTransitionHandler->setGroup("QuitNoSave");
+			}
 		}
 		else
 		{
@@ -377,8 +624,11 @@ void ToggleQuitMenu()
 				fullQuitMenuLayout= TheWindowManager->winCreateLayout( "Menus/QuitMenu.wnd" );
 			quitMenuLayout = fullQuitMenuLayout;
 			initGadgetsFullQuit();
-			TheTransitionHandler->remove("QuitFull");
-			TheTransitionHandler->setGroup("QuitFull");
+			if (!MenuStyle::isActive())
+			{
+				TheTransitionHandler->remove("QuitFull");
+				TheTransitionHandler->setGroup("QuitFull");
+			}
 		}
 
 		// load the quit menu from the layout file if needed
@@ -444,6 +694,14 @@ void ToggleQuitMenu()
 		HideDiplomacy();
 		HideInGameChat();
 		TheControlBar->hidePurchaseScience();
+		if (MenuStyle::isActive())
+		{
+			if (!TheGameLogic->isInMultiplayerGame())
+				putPanelAway();
+			quitMenuLayout->hide(FALSE);
+			styleQuitMenu();
+			quitMenuLayout->bringForward();
+		}
 		isVisible = TRUE;
 	}
 
@@ -512,7 +770,16 @@ WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg,
       }
 			else if( controlID == buttonExit )
 			{
-        quitConfirmationWindow = QuitMessageBoxYesNo(TheGameText->fetch("GUI:QuitPopupTitle"), TheGameText->fetch("GUI:QuitPopupMessage"),/*quitCallback*/exitQuitMenu,noExitQuitMenu);
+				if (MenuStyle::isActive())
+				{
+					const Bool isReplay = TheGameLogic->isInReplayGame();
+					quitConfirmationWindow = askQuitMenu(buttonExitWin,
+						isReplay ? MenuText::ESC_LEAVE_REPLAY_ASK : isInMission() ? MenuText::ESC_LEAVE_MISSION_ASK : MenuText::ESC_LEAVE_ASK,
+						TheGameLogic->isInMultiplayerGame() ? describeEndOfMatch(TRUE) : UnicodeString(MenuText::get(isReplay ? MenuText::ESC_REPLAY_KEPT : MenuText::ESC_UNSAVED)),
+						MenuText::ESC_STAY, isReplay ? MenuText::ESC_CLOSE : MenuText::ESC_GO, exitQuitMenu, noExitQuitMenu);
+				}
+				else
+					quitConfirmationWindow = QuitMessageBoxYesNo(TheGameText->fetch("GUI:QuitPopupTitle"), TheGameText->fetch("GUI:QuitPopupMessage"),/*quitCallback*/exitQuitMenu,noExitQuitMenu);
 			}
 			else if( controlID == buttonReturn )
 			{
@@ -539,6 +806,12 @@ WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg,
 				if ( TheGameLogic->isInMultiplayerGame() )
 				{
 					// we really want to surrender
+					if (MenuStyle::isActive())
+					{
+						quitConfirmationWindow = askQuitMenu(buttonRestartWin, MenuText::ESC_SURRENDER_ASK, describeEndOfMatch(FALSE), MenuText::ESC_STAY,
+							MenuText::ESC_SURRENDER, surrenderQuitMenu, noExitQuitMenu);
+						break;
+					}
 					quitConfirmationWindow = MessageBoxYesNo(TheGameText->fetch("GUI:SurrenderConfirmationTitle"),
 																			TheGameText->fetch("GUI:SurrenderConfirmation"),
 																			/*quitCallback*/surrenderQuitMenu,noExitQuitMenu);
@@ -546,6 +819,13 @@ WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg,
 				else
 				{
 					//we really want to restart
+					if (MenuStyle::isActive())
+					{
+						quitConfirmationWindow = askQuitMenu(buttonRestartWin, MenuText::ESC_RESTART_ASK,
+							UnicodeString(MenuText::get(TheGameLogic->isInReplayGame() ? MenuText::ESC_REPLAY_KEPT : MenuText::ESC_UNSAVED)), MenuText::ESC_STAY,
+							MenuText::ESC_RESTART, restartMissionMenu, noExitQuitMenu);
+						break;
+					}
 					quitConfirmationWindow = MessageBoxYesNo(TheGameText->fetch("GUI:RestartConfirmationTitle"),
 																			TheGameText->fetch("GUI:RestartConfirmation"),
 																			/*quitCallback*/restartMissionMenu,noExitQuitMenu);

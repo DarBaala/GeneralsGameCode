@@ -54,6 +54,7 @@
 #include "GameClient/Gadget.h"
 #include "GameClient/Shell.h"
 #include "GameClient/KeyDefs.h"
+#include "GameClient/GUICallbacks.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetProgressBar.h"
 #include "GameClient/GadgetPushButton.h"
@@ -107,7 +108,11 @@ static void paintMessageBox( GameWindow *box, const MenuStyle::Page &page )
 	}
 	const Real barHeight = bar ? 42.0f : 0.0f;
 	const Real height = 100.0f + textHeight + barHeight + 34.0f + BUTTON_HEIGHT + PADDING;
-	const Real left = (page.width() - width) * 0.5f;
+	Real left = (page.width() - width) * 0.5f;
+	// beside the menu of the match, not on its lines
+	const Real menuEnd = 660.0f;
+	if( GetQuitMenuCover() != 0 )
+		left = max( left, min( menuEnd, page.width() - width - 20.0f ) );
 	const Real top = max( 10.0f, (page.height() - height) * 0.45f );
 
 	// not over a match, it goes on behind the box

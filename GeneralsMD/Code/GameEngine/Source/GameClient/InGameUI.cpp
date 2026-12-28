@@ -3674,7 +3674,7 @@ void InGameUI::postWindowDraw()
 			drawNetworkLatency(hudOffsetX, hudOffsetY);
 	}
 
-	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn())
+	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn() && GetQuitMenuCover() == 0)
 	{
 		drawPlayerInfoList();
 	}
@@ -3687,7 +3687,8 @@ void InGameUI::postDraw()
 {
 
 	// render our display strings for the messages if on
-	if( m_messagesOn )
+	const Int menuCover = GetQuitMenuCover();
+	if( m_messagesOn && menuCover >= 0 )
 	{
 		BattleHud::Event events[ MAX_UI_MESSAGES ];
 		Int count = 0;
@@ -3712,10 +3713,10 @@ void InGameUI::postDraw()
 			m_renderFpsString->getSize( nullptr, &top );
 			top += kHudAnchorY + 2 * kHudGapPx;
 		}
-		BattleHud::drawEvents( events, count, top );
+		BattleHud::drawEvents( events, count, top, menuCover );
 	}
 
-	if( m_militarySubtitle )
+	if( m_militarySubtitle && menuCover != QUIT_MENU_COVERS_ALL )
 	{
 		ICoord2D pos;
 		pos.x = m_militarySubtitle->position.x;
@@ -3891,14 +3892,14 @@ void InGameUI::postDraw()
 		}
 	}
 
-	if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 0)
+	if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 0 && menuCover != QUIT_MENU_COVERS_ALL)
 	{
 		const Bool showTime = m_gameTimePointSize > 0 && !TheDisplay->isLetterBoxed();
 		drawTimeAndSuperweapons( showTime ? (Int)(TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND) : -1 );
 	}
 
 	// draw named timers
-	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers)
+	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers && menuCover != QUIT_MENU_COVERS_ALL)
 	{
 //		Int namedTimerCount = 0;
 		Bool reverseXDir = (m_namedTimerPosition.x >= 0.5f);
