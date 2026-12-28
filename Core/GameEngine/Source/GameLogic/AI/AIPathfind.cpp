@@ -1391,10 +1391,12 @@ void Pathfinder::startMovementMemo()
 	if (!s_movementMemoAllowed)
 		return;
 	const size_t cells = (size_t)(m_extent.hi.x - m_extent.lo.x + 1) * (size_t)(m_extent.hi.y - m_extent.lo.y + 1);
-	if (m_movementMemo.size() != cells || m_movementMemoEpoch == 0xFFFFFFFFu)
+	if (m_movementMemo.size() != cells || m_movementMemoEpoch >= 0x3FFFFFFFu)
 	{
 		MovementMemo empty = {};
 		m_movementMemo.assign(cells, empty);
+		LineMemo emptyLine = {};
+		m_lineMemo.assign(cells, emptyLine);
 		m_movementMemoEpoch = 0;
 	}
 	++m_movementMemoEpoch;
@@ -2348,6 +2350,7 @@ struct ExamineCellsStruct
 	Int									radius;
 	const Object				*obj;
 	PathfindCell				*goalCell;
+	UnsignedInt					lineMemoState;	///< out: LineMemo::State of the cell examined last, or 0
 };
 
 /*static*/ Int Pathfinder::examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
@@ -2355,6 +2358,7 @@ struct ExamineCellsStruct
 	ExamineCellsStruct* d = (ExamineCellsStruct*)userData;
 	if (d->thePathfinder->m_isTunneling) return 1; // abort.
 	if (from && to) {
+			d->lineMemoState = LineMemo::BLOCKED;	// all checks up to the costs give the same answer until the end of the search
 			if (!d->thePathfinder->validMovementPosition( d->isCrusher, d->theLoco->getValidSurfaces(), to, from )) {
 				return 1;
 			}
@@ -2401,10 +2405,12 @@ struct ExamineCellsStruct
 			newCellCoord.x = to_x;
 			newCellCoord.y = to_y;
 
+			d->lineMemoState = 0;
 			if (!to->allocateInfo(newCellCoord)) {
 				// Out of cells for pathing...
  				return 1;
 			}
+			d->lineMemoState = LineMemo::ON_LIST;	// already, or below
 			to->setBlockedByAlly(false);
 			Int costRemaining = 0;
 			costRemaining = to->costToGoal( d->goalCell );
@@ -2420,6 +2426,8 @@ struct ExamineCellsStruct
 			}
 
 			to->setCostSoFar(newCostSoFar);
+			// A line that starts on a bridge also changes cells on the ground.
+			d->thePathfinder->updateLineMemo(to, to_x, to_y);
 			// keep track of path we're building - point back to cell we moved here from
 			to->setParentCell(from) ;
 			to->setTotalCost(to->getCostSoFar() + costRemaining) ;
@@ -2439,6 +2447,102 @@ struct ExamineCellsStruct
 	return 0;	// keep going
 }
 
+
+void Pathfinder::updateLineMemo(PathfindCell *cell, Int x, Int y)
+{
+	if (m_lineMemo.empty() || cell != &m_map[x][y])
+		return;
+	LineMemo &memo = m_lineMemo[(size_t)(y - m_extent.lo.y) * (size_t)(m_extent.hi.x - m_extent.lo.x + 1) + (size_t)(x - m_extent.lo.x)];
+	if (memo.key == m_movementMemoEpoch * 4 + LineMemo::ON_LIST)
+		memo.costSoFar = cell->getCostSoFar();
+}
+
+void Pathfinder::examineGroundCellsAlongLine(const ICoord2D &start, const ICoord2D &end, ExamineCellsStruct &info)
+{
+	if (m_isTunneling)
+		return;
+
+	// The same steps as in iterateCellsAlongLine.
+	const Int delta_x = abs(end.x - start.x);
+	const Int delta_y = abs(end.y - start.y);
+	const Int xinc = end.x >= start.x ? 1 : -1;
+	const Int yinc = end.y >= start.y ? 1 : -1;
+	const Bool alongX = delta_x >= delta_y;
+	const Int den = alongX ? delta_x : delta_y;
+	const Int numadd = alongX ? delta_y : delta_x;
+	const Int xincSide = alongX ? 0 : xinc;
+	const Int yincSide = alongX ? yinc : 0;
+	const Int xincMain = alongX ? xinc : 0;
+	const Int yincMain = alongX ? 0 : yinc;
+	const Int width = m_extent.hi.x - m_extent.lo.x + 1;
+	const UnsignedInt keyBlocked = m_movementMemoEpoch * 4 + LineMemo::BLOCKED;
+	const UnsignedInt keyOnList = m_movementMemoEpoch * 4 + LineMemo::ON_LIST;
+
+	Int num = den / 2;
+	Int x = start.x;
+	Int y = start.y;
+	UnsignedInt fromCost = m_map[x][y].getCostSoFar();
+	Int curpixel = 0;
+	Bool side = false;	// a step to the side comes before the step ahead
+	for (;;)
+	{
+		const Int fromX = x;
+		const Int fromY = y;
+		if (!side)
+		{
+			num += numadd;
+			if (num >= den)
+			{
+				num -= den;
+				side = true;
+				x += xincSide;
+				y += yincSide;
+			}
+		}
+		else
+		{
+			side = false;
+		}
+		if (!side)
+		{
+			if (++curpixel > den)
+				return;
+			x += xincMain;
+			y += yincMain;
+		}
+
+		// The last step to the side can go past the end, and there off the map.
+		if (x < m_extent.lo.x || x > m_extent.hi.x || y < m_extent.lo.y || y > m_extent.hi.y)
+			return;
+
+		LineMemo &memo = m_lineMemo[(size_t)(y - m_extent.lo.y) * (size_t)width + (size_t)(x - m_extent.lo.x)];
+		if (memo.key == keyOnList)
+		{
+			const UnsignedInt newCostSoFar = fromCost + 0.5f*COST_ORTHOGONAL;	// as in examineCellsCallback
+			if (memo.costSoFar <= newCostSoFar)
+			{
+				fromCost = memo.costSoFar;
+				continue;
+			}
+		}
+		else if (memo.key == keyBlocked)
+		{
+			return;
+		}
+
+		PathfindCell *to = &m_map[x][y];
+		const Int ret = examineCellsCallback(this, &m_map[fromX][fromY], to, x, y, &info);
+		if (info.lineMemoState != 0)
+		{
+			memo.key = m_movementMemoEpoch * 4 + info.lineMemoState;
+			if (info.lineMemoState == LineMemo::ON_LIST)
+				memo.costSoFar = to->getCostSoFar();
+		}
+		if (ret != 0)
+			return;
+		fromCost = to->getCostSoFar();
+	}
+}
 
 Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell, const LocomotorSet& locomotorSet,
 																				 Bool isHuman, Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
@@ -2464,7 +2568,10 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			start.y = parentCell->getYIndex();
 			end.x = goalCell->getXIndex();
 			end.y = goalCell->getYIndex();
-			iterateCellsAlongLine(start, end, parentCell->getLayer(), examineCellsCallback, &info);
+			if (s_movementMemoAllowed && m_movementMemoEpoch != 0 && parentCell == &m_map[start.x][start.y])
+				examineGroundCellsAlongLine(start, end, info);
+			else
+				iterateCellsAlongLine(start, end, parentCell->getLayer(), examineCellsCallback, &info);
 		}
 
 		Int cellCount = 0;
