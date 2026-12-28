@@ -182,6 +182,7 @@ SinglePlayerLoadScreen::SinglePlayerLoadScreen()
 	m_progressBar = nullptr;
 	m_percent = nullptr;
 	m_videoStream = nullptr;
+	m_ambientLoopHandle = AHSV_Error;
 	m_videoBuffer = nullptr;
 	m_objectiveWin = nullptr;
 	for(Int i = 0; i < MAX_OBJECTIVE_LINES; ++i)
@@ -713,6 +714,7 @@ ChallengeLoadScreen::ChallengeLoadScreen()
 	m_overlayVsBackdrop = nullptr;
 	m_overlayVs = nullptr;
 	m_wndVideoManager = nullptr;
+	m_ambientLoopHandle = AHSV_Error;
 }
 
 ChallengeLoadScreen::~ChallengeLoadScreen()
@@ -951,19 +953,21 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
 
 	// Create the new buffer
-	m_videoBuffer = TheDisplay->createVideoBuffer();
-	if (m_videoBuffer == nullptr || !m_videoBuffer->allocate(	m_videoStream->width(), m_videoStream->height() ))
+	// TheSuperHackers @bugfix The film does not open when its file or the film library is missing.
+	// The generals are then shown without it, instead of a crash on the missing stream.
+	if (m_videoStream != nullptr)
 	{
-		delete m_videoBuffer;
-		m_videoBuffer = nullptr;
-
-		if ( m_videoStream )
+		m_videoBuffer = TheDisplay->createVideoBuffer();
+		if (m_videoBuffer == nullptr || !m_videoBuffer->allocate(	m_videoStream->width(), m_videoStream->height() ))
 		{
+			delete m_videoBuffer;
+			m_videoBuffer = nullptr;
+
 			m_videoStream->close();
 			m_videoStream = nullptr;
-		}
 
-		return;
+			return;
+		}
 	}
 
 	// init overlays
@@ -1043,7 +1047,7 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	m_wndVideoManager = NEW WindowVideoManager;
 	m_wndVideoManager->init();
 
-	if(TheGameLODManager && TheGameLODManager->didMemPass())
+	if(m_videoStream != nullptr && TheGameLODManager && TheGameLODManager->didMemPass())
 	{
 		// TheSuperHackers @bugfix Originally this movie render loop stopped rendering when the game window was inactive.
 		// This either skipped the movie or caused decompression artifacts. Now the video just keeps playing until it done.
@@ -1096,17 +1100,20 @@ void ChallengeLoadScreen::init( GameInfo *game )
 	else
 	{
 		// if we're min speced
-		m_videoStream->frameGoto(m_videoStream->frameCount()); // zero based
-		while(!m_videoStream->isFrameReady())
+		if (m_videoStream != nullptr)
 		{
-			if (GameClient::isMovieAbortRequested())
+			m_videoStream->frameGoto(m_videoStream->frameCount()); // zero based
+			while(!m_videoStream->isFrameReady())
 			{
-				return;
+				if (GameClient::isMovieAbortRequested())
+				{
+					return;
+				}
+				Sleep(1);
 			}
-			Sleep(1);
+			m_videoStream->frameDecompress();
+			m_videoStream->frameRender(m_videoBuffer);
 		}
-		m_videoStream->frameDecompress();
-		m_videoStream->frameRender(m_videoBuffer);
 		if(m_videoBuffer)
 			m_loadScreen->winGetInstanceData()->setVideoBuffer(m_videoBuffer);
 
