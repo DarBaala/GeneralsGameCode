@@ -79,6 +79,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Snow.h"
@@ -2491,7 +2492,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
   if ( isInReplayGame() && TheInGameUI && TheGameText )
   {
-		TheInGameUI->messageNoFormat( TheGameText->FETCH_OR_SUBSTITUTE( "GUI:FastForwardInstructions", L"Press F to toggle Fast Forward" ) );
+		TheInGameUI->messageNoFormat( UnicodeString( MenuText::get( MenuText::REPLAY_FAST_FORWARD ) ) );
   }
 
 #ifdef PROFILER_ENABLED

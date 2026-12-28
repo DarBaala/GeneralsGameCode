@@ -797,6 +797,8 @@ namespace
 			L"No replay is chosen" }, // REPLAY_CHOOSE
 		{ L"\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u043e\u0432\u0442\u043e\u0440 \u0432 \u0441\u043f\u0438\u0441\u043a\u0435.",
 			L"First choose a replay in the list." }, // REPLAY_CHOOSE_TEXT
+		{ L"\u041a\u043b\u0430\u0432\u0438\u0448\u0430 F: \u0431\u044b\u0441\u0442\u0440\u0430\u044f \u043f\u0435\u0440\u0435\u043c\u043e\u0442\u043a\u0430",
+			L"Press F to fast forward" }, // REPLAY_FAST_FORWARD
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
