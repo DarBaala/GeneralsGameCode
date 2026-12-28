@@ -666,18 +666,6 @@ static void updateReturnMatchButton()
 // TheSuperHackers @feature DarBaala 28/12/2026 The row under Exit, "Go to Contra" or "Go to Zero Hour", there when both games are
 // installed. After Yes the game closes and opens again as the other one (GameChoice::switchGame), without the choice window.
 //-------------------------------------------------------------------------------------------------
-/// The texts of this row are our own: Russian when the menu is Russian, else English.
-static Bool isMenuRussian()
-{
-	const UnicodeString text = buttonExit != nullptr ? buttonExit->winGetText() : UnicodeString::TheEmptyString;
-	for (const WideChar *p = text.str(); *p != 0; ++p)
-	{
-		if (*p >= 0x0400 && *p <= 0x04FF)
-			return TRUE;
-	}
-	return FALSE;
-}
-
 /// The menu of the original game is written in capitals, the one of Contra is not.
 static Bool isMenuUpperCase()
 {
@@ -707,9 +695,9 @@ static void createSwitchGameButton()
 	buttonSwitchGame->winSetWindowId(switchID);
 	UnicodeString text;
 	if (isMenuUpperCase())
-		text.format(isMenuRussian() ? L"\x041F\x0415\x0420\x0415\x0419\x0422\x0418 \x0412 %ls" : L"GO TO %ls", GameChoice::isContra() ? L"ZERO HOUR" : L"CONTRA");
+		text.format(MenuText::isRussian() ? L"\x041F\x0415\x0420\x0415\x0419\x0422\x0418 \x0412 %ls" : L"GO TO %ls", GameChoice::isContra() ? L"ZERO HOUR" : L"CONTRA");
 	else
-		text.format(isMenuRussian() ? L"\x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0432 %ls" : L"Go to %ls", getOtherGameName());
+		text.format(MenuText::isRussian() ? L"\x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0432 %ls" : L"Go to %ls", getOtherGameName());
 	GadgetButtonSetText(buttonSwitchGame, text);
 	buttonSwitchGame->winHide(TRUE);
 	growMainFrame(returnRowStep());
@@ -734,17 +722,13 @@ static void switchGameYes()
 
 static void askSwitchGame()
 {
-	const Bool russian = isMenuRussian();
-	const Bool waitsHere = MatchReturn::isUnfinished(GameChoice::isContra());
-	const Bool waitsThere = MatchReturn::isUnfinished(!GameChoice::isContra());
 	UnicodeString title, body;
-	title.format(russian ? L"\x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0432 %ls?" : L"Go to %ls?", getOtherGameName());
-	body = russian ? L"\x0418\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0438 \x0441\x0440\x0430\x0437\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430." : L"The game will close and open again at once.";
-	if (waitsHere)
-		body.concat(russian ? L"\n\n\x0417\x0434\x0435\x0441\x044C \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439. \x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x043D\x0435\x0433\x043E \x043C\x043E\x0436\x043D\x043E \x0442\x043E\x043B\x044C\x043A\x043E \x0438\x0437 \x044D\x0442\x043E\x0439 \x0438\x0433\x0440\x044B."
-			: L"\n\nAn unfinished match waits for you here. You can return to it only from this game.");
-	if (waitsThere)
-		body.concat(russian ? L"\n\n\x0422\x0430\x043C \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439." : L"\n\nAn unfinished match waits for you there.");
+	title.format(MenuText::get(MenuText::SWITCH_ASK), getOtherGameName());
+	body = MenuText::get(MenuText::SWITCH_ASK_TEXT);
+	if (MatchReturn::isUnfinished(GameChoice::isContra()))
+		body.concat(MenuText::get(MenuText::SWITCH_WAITS_HERE));
+	if (MatchReturn::isUnfinished(!GameChoice::isContra()))
+		body.concat(MenuText::get(MenuText::SWITCH_WAITS_THERE));
 	MessageBoxYesNo(title, body, switchGameYes, nullptr);
 }
 
@@ -1483,10 +1467,8 @@ static void askOtherGameOnce()
 	if (!isMatchInOtherGame())
 		return;
 	MatchLog::event("ui: the main menu asks about the match in the other game");
-	const Bool russian = isMenuRussian();
 	UnicodeString body;
-	body.format(russian ? L"\x0412 %ls \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439. \x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0442\x0443\x0434\x0430?\n\n\x042D\x0442\x0430 \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x0438 \x0441\x0440\x0430\x0437\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F %ls."
-		: L"An unfinished match waits for you in %ls. Go there?\n\nThis game will close, and %ls opens at once.", getOtherGameName(), getOtherGameName());
+	body.format(MenuText::get(MenuText::OTHER_GAME_WAITS), getOtherGameName(), getOtherGameName());
 	MessageBoxYesNo(UnicodeString(MenuText::get(MenuText::RETURN_TITLE)), body, switchGameYes, nullptr);
 }
 
