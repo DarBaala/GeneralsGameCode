@@ -184,11 +184,14 @@ struct Arrangement
 	Content content;
 	UnsignedInt commands;	///< a bit for each visible button, or for each player
 	UnsignedInt upgrades;
+	Bool watchedUnit;			///< the picture of the selected thing beside the players
+
+	Bool isWatching() const { return content == PLAYERS || content == PLAYER; }
 
 	Bool operator==(const Arrangement &other) const
 	{
 		return width == other.width && height == other.height && low == other.low && content == other.content
-			&& commands == other.commands && upgrades == other.upgrades;
+			&& commands == other.commands && upgrades == other.upgrades && watchedUnit == other.watchedUnit;
 	}
 };
 Arrangement s_arrangement;
@@ -813,7 +816,11 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 void drawBlock(const Page &page, Content content)
 {
 	if (content == PLAYERS || content == PLAYER)
+	{
+		if (s_arrangement.watchedUnit)
+			drawVertical(page, s_divider, BLOCK_TOP, BOTTOM - BLOCK_TOP);
 		return;
+	}
 	const Real x = PANEL_X + PADDING;
 	const Selection selection = getSelection();
 	const Real commandWidth = getCommandWidth();
@@ -1401,6 +1408,7 @@ Arrangement getWantedArrangement()
 	}
 	if (TheInGameUI->getAllSelectedDrawables()->empty())
 		wanted.upgrades |= 0x200;
+	wanted.watchedUnit = wanted.isWatching() && isShown(s_windows[W_UNIT]);
 	return wanted;
 }
 
@@ -1445,18 +1453,27 @@ void placeCommands(const Page &page)
 
 void placeCells(const Page &page)
 {
-	const Real x = PANEL_X + PADDING;
-	const Real cellsX = x + PORTRAIT_WIDTH + 12.0f;
-	page.place(s_windows[W_PORTRAIT], x, down(page, CONTENT_TOP), PORTRAIT_WIDTH, CONTENT_HEIGHT);
 	Int columns = 3;
-	for (Int i = 0; i < MAX_BUILD_QUEUE_BUTTONS; ++i)
-		page.place(s_queue[i], cellsX + (Real)(i % 3) * (CELL_WIDTH + CELL_GAP), down(page, CONTENT_TOP + (Real)(i / 3) * (CELL_HEIGHT + CELL_GAP)), CELL_WIDTH, CELL_HEIGHT);
 	if (s_arrangement.upgrades < 0x100)
 	{
 		Int count = 0;
 		for (Int i = 0; i < MAX_RIGHT_HUD_UPGRADE_CAMEOS; ++i)
 			count += s_arrangement.upgrades >> i & 1;
 		columns = (count + 2) / 3;
+	}
+	// The one who watches has the players at the left, the selected thing goes to the right edge.
+	Real x = PANEL_X + PADDING;
+	if (s_arrangement.watchedUnit)
+	{
+		x = getRight() - PADDING - PORTRAIT_WIDTH - (columns > 0 ? 12.0f + (Real)columns * (CELL_WIDTH + CELL_GAP) - CELL_GAP : 0.0f);
+		s_divider = x - PADDING;
+	}
+	const Real cellsX = x + PORTRAIT_WIDTH + 12.0f;
+	page.place(s_windows[W_PORTRAIT], x, down(page, CONTENT_TOP), PORTRAIT_WIDTH, CONTENT_HEIGHT);
+	for (Int i = 0; i < MAX_BUILD_QUEUE_BUTTONS; ++i)
+		page.place(s_queue[i], cellsX + (Real)(i % 3) * (CELL_WIDTH + CELL_GAP), down(page, CONTENT_TOP + (Real)(i / 3) * (CELL_HEIGHT + CELL_GAP)), CELL_WIDTH, CELL_HEIGHT);
+	if (s_arrangement.upgrades < 0x100)
+	{
 		Int n = 0;
 		for (Int i = 0; i < MAX_RIGHT_HUD_UPGRADE_CAMEOS; ++i)
 		{
@@ -1491,8 +1508,9 @@ void placeOthers(const Page &page)
 	page.place(s_windows[W_TIMER_TEXT], left, top, 10.0f, 10.0f);
 
 	const Real start = PANEL_X + PADDING;
+	const Real end = s_arrangement.watchedUnit ? s_divider - PADDING : right;
 	const Int columns = s_arrangement.commands >> 4 != 0 ? 4 : 2;	// up to four players have more room
-	const Real cell = (right - start - (Real)(columns - 1) * 10.0f) / (Real)columns;
+	const Real cell = (end - start - (Real)(columns - 1) * 10.0f) / (Real)columns;
 	for (Int i = 0; i < MAX_PLAYER_BUTTONS; ++i)
 	{
 		const Real x = start + (Real)(i % columns) * (cell + 10.0f);
@@ -1503,9 +1521,9 @@ void placeOthers(const Page &page)
 	const Real words = start + PORTRAIT_WIDTH + 24.0f;
 	page.place(s_windows[W_PLAYER_PORTRAIT], start, top, PORTRAIT_WIDTH, CONTENT_HEIGHT);
 	page.place(s_windows[W_PLAYER_FLAG], start, top, PORTRAIT_WIDTH, CONTENT_HEIGHT);
-	page.place(s_windows[W_PLAYER_NAME], words, top - 3.0f, right - words - 180.0f, 34.0f);
-	page.place(s_windows[W_PLAYER_BACK], right - 160.0f, top, 160.0f, 44.0f);
-	const Real column = (right - words) / 4.0f;
+	page.place(s_windows[W_PLAYER_NAME], words, top - 3.0f, end - words - 180.0f, 34.0f);
+	page.place(s_windows[W_PLAYER_BACK], end - 160.0f, top, 160.0f, 44.0f);
+	const Real column = (end - words) / 4.0f;
 	static const WindowId labels[4] = { W_LABEL_UNITS, W_LABEL_BUILDINGS, W_LABEL_KILLED, W_LABEL_LOST };
 	static const WindowId counts[4] = { W_COUNT_UNITS, W_COUNT_BUILDINGS, W_COUNT_KILLED, W_COUNT_LOST };
 	for (Int i = 0; i < 4; ++i)
@@ -1558,30 +1576,33 @@ void placeAll()
 	page.place(s_windows[W_MAP], MARGIN, down(page, MAP_TOP), MAP_SIZE, MAP_SIZE);
 
 	placeCells(page);
-	const Bool isWatching = s_arrangement.content == PLAYERS || s_arrangement.content == PLAYER;
+	const Bool isWatching = s_arrangement.isWatching();
 	const Real blockHeight = BOTTOM - BLOCK_TOP;
 	{
 		// where the block is divided depends on the commands, and they need the place of their holder first
 		Real x = PANEL_X;
+		const Real end = s_arrangement.watchedUnit ? s_divider : right;
 		if (!isWatching)
 		{
 			placeCommands(page);
 			x = s_divider;
 		}
-		page.place(s_windows[W_CENTER], x, down(page, BLOCK_TOP), right - x, blockHeight);
+		page.place(s_windows[W_CENTER], x, down(page, BLOCK_TOP), end - x, blockHeight);
 		static const WindowId inCenter[] = { W_COMMANDS, W_BEACONS, W_BUILDING, W_TIMER, W_PLAYERS, W_PLAYER };
 		for (Int i = 0; i < ARRAY_SIZE(inCenter); ++i)
-			page.place(s_windows[inCenter[i]], x, down(page, BLOCK_TOP), right - x, blockHeight);
+			page.place(s_windows[inCenter[i]], x, down(page, BLOCK_TOP), end - x, blockHeight);
 		if (!isWatching)
 			placeCommands(page);
 	}
-	if (isWatching)
+	if (isWatching && !s_arrangement.watchedUnit)
 		park(page, s_windows[W_LEFT]);
 	else
 	{
-		page.place(s_windows[W_LEFT], PANEL_X, down(page, BLOCK_TOP), s_divider - PANEL_X, blockHeight);
-		page.place(s_windows[W_QUEUE], PANEL_X, down(page, BLOCK_TOP), s_divider - PANEL_X, blockHeight);
-		page.place(s_windows[W_UNIT], PANEL_X, down(page, BLOCK_TOP), s_divider - PANEL_X, blockHeight);
+		const Real x = isWatching ? s_divider : PANEL_X;
+		const Real width = isWatching ? right - s_divider : s_divider - PANEL_X;
+		page.place(s_windows[W_LEFT], x, down(page, BLOCK_TOP), width, blockHeight);
+		page.place(s_windows[W_QUEUE], x, down(page, BLOCK_TOP), width, blockHeight);
+		page.place(s_windows[W_UNIT], x, down(page, BLOCK_TOP), width, blockHeight);
 		placeCells(page);
 	}
 	placeOthers(page);
