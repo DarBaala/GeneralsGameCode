@@ -59,6 +59,7 @@
 #include "Common/GameUtility.h"
 #include "Compression.h"
 #include "GameClient/Display.h"
+#include "GameClient/BattleEnd.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
@@ -1961,6 +1962,7 @@ void Network::endMatchByCRCMismatch()
 
 	TheScriptActions->closeWindows( TRUE );
 	m_messageWindow = TheWindowManager->winCreateFromScript("Menus/CRCMismatch.wnd");
+	BattleEnd::dressMismatch(m_messageWindow);
 	TheScriptEngine->startEndGameTimer();
 
 	TheRecorder->logCRCMismatch();

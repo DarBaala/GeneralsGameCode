@@ -33,7 +33,7 @@ using MenuStyle::Page;
 
 namespace
 {
-	enum Result { VICTORY, DEFEAT, BASE_LOST, OVER };
+	enum Result { VICTORY, DEFEAT, BASE_LOST, MISMATCH, OVER };
 
 	const Color RED = (Color)0xFFF05A4C;
 	const Color DARK = (Color)0xFF05090E;
@@ -133,6 +133,20 @@ namespace
 			page.text(MenuText::get(MenuText::END_ALLIES_FIGHT), x, 74.0f, width, 30.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_SOFT, appearance), MenuStyle::CENTER);
 	}
 
+	void drawMismatch(GameWindow *, WinInstanceData *)
+	{
+		const Page page(0.0f, MIN_WIDTH);
+		const Real appearance = getAppearance();
+		const Real width = 560.0f;
+		const Real x = (page.width() - width) * 0.5f;
+		const UnicodeString &text = MenuText::get(MenuText::END_MISMATCH_TEXT);
+		const Real height = 62.0f + page.paragraphHeight(text, width - 48.0f, 20.0f, MenuStyle::REGULAR);
+		page.fill(x, 24.0f, width, height, MenuStyle::fade((Color)0xF0090E15, appearance));
+		page.fill(x, 24.0f, width, 3.0f, MenuStyle::fade(RED, appearance));
+		page.text(MenuText::get(MenuText::END_MISMATCH), x + 24.0f, 34.0f, width - 48.0f, 36.0f, 27.0f, MenuStyle::SEMIBOLD, MenuStyle::fade(MenuStyle::WHITE, appearance));
+		page.paragraph(text, x + 24.0f, 72.0f, width - 48.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_SOFT, appearance));
+	}
+
 	void take(GameWindow *window, Result result)
 	{
 		s_result = result;
@@ -140,7 +154,7 @@ namespace
 		MenuStyle::hideAll(window);
 		Page::placeFullScreen(window);
 		window->winSetStatus(WIN_STATUS_NO_INPUT);
-		window->winSetDrawFunc(result == BASE_LOST ? drawBaseLost : result == OVER ? drawOver : drawResult);
+		window->winSetDrawFunc(result == BASE_LOST ? drawBaseLost : result == MISMATCH ? drawMismatch : result == OVER ? drawOver : drawResult);
 	}
 }
 
@@ -173,6 +187,12 @@ void dressBaseLost(GameWindow *window)
 
 	s_alliesFight = hasAlly(TRUE);
 	take(window, BASE_LOST);
+}
+
+void dressMismatch(GameWindow *window)
+{
+	if (window != nullptr && MenuStyle::isActive())
+		take(window, MISMATCH);
 }
 
 } // namespace BattleEnd

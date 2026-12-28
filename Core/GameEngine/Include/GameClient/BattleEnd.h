@@ -32,4 +32,6 @@ namespace BattleEnd
 	void dress(GameWindow *window, Bool victorious);
 	/// The window for a player who has lost while the allies fight on. The battle gets every click.
 	void dressBaseLost(GameWindow *window);
+	/// The window that says why a match of several players cannot go on.
+	void dressMismatch(GameWindow *window);
 }
