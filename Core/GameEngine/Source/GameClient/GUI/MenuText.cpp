@@ -281,6 +281,66 @@ namespace
 			L"Very high" }, // DETAIL_VERY_HIGH
 		{ L"\u0421\u0432\u043e\u044f",
 			L"Custom" }, // DETAIL_CUSTOM
+		{ L"\u041f\u043e\u0434\u0433\u043e\u0442\u043e\u0432\u043a\u0430 \u043a \u0431\u043e\u044e",
+			L"Match setup" }, // MATCH_SETUP
+		{ L"\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u0442\u044c",
+			L"Copy" }, // COPY
+		{ L"\u0421\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d\u043e",
+			L"Copied" }, // COPIED
+		{ L"\u0418\u0433\u0440\u043e\u043a",
+			L"Player" }, // PLAYER
+		{ L"\u0426\u0432\u0435\u0442",
+			L"Color" }, // COLOR
+		{ L"\u0410\u0440\u043c\u0438\u044f",
+			L"Army" }, // ARMY
+		{ L"\u041a\u043e\u043c\u0430\u043d\u0434\u0430",
+			L"Team" }, // TEAM
+		{ L"\u0413\u043e\u0442\u043e\u0432",
+			L"Ready" }, // READY
+		{ L"\u0421\u043b\u0443\u0447\u0430\u0439\u043d\u043e",
+			L"Random" }, // RANDOM
+		{ L"\u0414\u0435\u043d\u044c\u0433\u0438 \u043d\u0430 \u0441\u0442\u0430\u0440\u0442\u0435",
+			L"Starting money" }, // START_CASH
+		{ L"\u0414\u043e %d \u0438\u0433\u0440\u043e\u043a\u043e\u0432",
+			L"Up to %d players" }, // UP_TO_PLAYERS
+		{ L"\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u043a\u0430\u0440\u0442\u0443",
+			L"Choose map" }, // CHOOSE_MAP
+		{ L"\u0412\u044b\u0431\u043e\u0440 \u043a\u0430\u0440\u0442\u044b",
+			L"Choose a map" }, // MAP_CHOICE
+		{ L"\u0412\u044b\u0431\u0440\u0430\u0442\u044c",
+			L"Choose" }, // CHOOSE
+		{ L"\u041a\u0430\u0440\u0442\u044b \u0438\u0433\u0440\u044b",
+			L"Game maps" }, // GAME_MAPS
+		{ L"\u0421\u0432\u043e\u0438 \u043a\u0430\u0440\u0442\u044b",
+			L"Custom maps" }, // OWN_MAPS
+		{ L"\u041d\u0430\u0447\u0430\u0442\u044c \u0431\u043e\u0439",
+			L"Start match" }, // START_MATCH
+		{ L"\u0421\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435",
+			L"Message" }, // MESSAGE
+		{ L"\u0416\u0434\u0451\u043c \u0433\u043e\u0442\u043e\u0432\u043d\u043e\u0441\u0442\u0438: %ls",
+			L"Waiting for: %ls" }, // WAIT_FOR
+		{ L"\u0412\u0441\u0435 \u0433\u043e\u0442\u043e\u0432\u044b",
+			L"Everyone is ready" }, // ALL_READY
+		{ L"\u0421\u043a\u043e\u0440\u043e\u0441\u0442\u044c \u0438\u0433\u0440\u044b",
+			L"Game speed" }, // GAME_SPEED
+		{ L"\u041f\u043e\u0431\u0435\u0434\u044b",
+			L"Wins" }, // WINS
+		{ L"\u041f\u043e\u0440\u0430\u0436\u0435\u043d\u0438\u044f",
+			L"Losses" }, // LOSSES
+		{ L"\u041f\u043e\u0431\u0435\u0434 \u043f\u043e\u0434\u0440\u044f\u0434",
+			L"Win streak" }, // WIN_STREAK
+		{ L"\u041b\u0443\u0447\u0448\u0430\u044f \u0441\u0435\u0440\u0438\u044f",
+			L"Best streak" }, // BEST_STREAK
+		{ L"\u041d\u0430\u0433\u0440\u0430\u0434\u044b",
+			L"Honors" }, // HONORS
+		{ L"\u041e\u0431\u043d\u0443\u043b\u0438\u0442\u044c \u0441\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0443",
+			L"Reset statistics" }, // RESET_HONORS
+		{ L"\u0412 \u044d\u0442\u043e\u0439 \u043c\u0438\u0441\u0441\u0438\u0438 \u0441\u0442\u043e\u0440\u043e\u043d\u044b \u0438 \u0430\u0440\u043c\u0438\u0438 \u0437\u0430\u0434\u0430\u043d\u044b \u043a\u0430\u0440\u0442\u043e\u0439",
+			L"The sides and armies of this mission are set by the map" }, // MISSION_MAP
+		{ L"\u041a\u043e\u0434 \u0434\u043b\u044f \u0434\u0440\u0443\u0437\u0435\u0439: %ls (\u0441\u043a\u043e\u043f\u0438\u0440\u043e\u0432\u0430\u043d, \u043e\u0442\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0435\u0433\u043e \u0434\u0440\u0443\u0437\u044c\u044f\u043c)",
+			L"Code for friends: %ls (copied, send it to your friends)" }, // CODE_IN_CHAT
+		{ L"\u041a\u043e\u0434 \u0434\u043b\u044f \u0434\u0440\u0443\u0437\u0435\u0439: %ls (\u043e\u0442\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0435\u0433\u043e \u0434\u0440\u0443\u0437\u044c\u044f\u043c)",
+			L"Code for friends: %ls (send it to your friends)" }, // CODE_IN_CHAT_NOT_COPIED
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
