@@ -1339,6 +1339,24 @@ void setRowHeight(GameWindow *list, Real height)
 		dressList(list, list->winGetFont(), height, page);
 }
 
+void setColumns(GameWindow *list, const Int *percent, Int count)
+{
+	if (getLook(list) == nullptr)
+		return;
+	GadgetListBoxReset(list);	// the cells of a line are as many as the columns
+	ListboxData *data = (ListboxData *)list->winGetUserData();
+	delete[] data->columnWidth;
+	delete[] data->columnWidthPercentage;
+	data->columns = (Short)count;
+	data->columnWidth = NEW Int[count];
+	data->columnWidthPercentage = NEW Int[count];
+	for (Int i = 0; i < count; ++i)
+		data->columnWidthPercentage[i] = percent[i];
+	Int width = 0, height = 0;
+	list->winGetSize(&width, &height);
+	list->winSetSize(width, height);	// counts the widths in pixels
+}
+
 static GameWindow *createGadget(GameWindow *parent, const char *name, UnsignedInt style)
 {
 	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
