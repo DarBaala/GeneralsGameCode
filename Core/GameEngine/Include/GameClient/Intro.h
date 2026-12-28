@@ -18,11 +18,6 @@
 
 #pragma once
 
-#include <vector>
-
-class DisplayString;
-class Image;
-
 class Intro
 {
 	enum IntroState
@@ -34,24 +29,6 @@ class Intro
 		IntroState_SizzleMovieWait,
 		IntroState_SizzleMovie,
 		IntroState_Done,
-	};
-
-	struct DisplayEntity
-	{
-		DisplayEntity()
-			: displayString(nullptr)
-			, image(nullptr)
-			, sizeX(10)
-			, sizeY(10)
-			, centerOffsetY(0)
-		{}
-		~DisplayEntity();
-
-		DisplayString* displayString; // is owner
-		const Image* image;
-		Int sizeX;
-		Int sizeY;
-		Int centerOffsetY;
 	};
 
 public:
@@ -74,14 +51,13 @@ private:
 	void doPostIntro();
 	void doAsyncWait(UnsignedInt milliseconds);
 
-	void drawDisplayEntities();
+	void drawBackground(Real opacity) const;
+	void drawNames();
 
 private:
 
 	IntroState m_currentState;
 	UnsignedInt m_allowedStateFlags;
 	UnsignedInt m_waitUntilMs;
-	UnicodeString m_unicodeStrings[1];
-	std::vector<DisplayEntity> m_displayEntities;
 	Real m_fadeValue;
 };

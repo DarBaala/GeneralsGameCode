@@ -294,28 +294,28 @@ enum Phase
 	PHASE_CHECK_SETUP,		// the file that was loaded
 };
 
-inline void describeTimeLeft(wchar_t (&out)[64], double seconds)
+inline void describeTimeLeft(wchar_t (&out)[64], double seconds, bool russian = true)
 {
 	if (seconds < 5)
-		wcscpy_s(out, L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C \x043D\x0435\x0441\x043A\x043E\x043B\x044C\x043A\x043E \x0441\x0435\x043A\x0443\x043D\x0434");
+		wcscpy_s(out, russian ? L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C \x043D\x0435\x0441\x043A\x043E\x043B\x044C\x043A\x043E \x0441\x0435\x043A\x0443\x043D\x0434" : L"a few seconds left");
 	else if (seconds < 56)
-		swprintf_s(out, L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x0441\x0435\x043A", ((int)seconds + 4) / 5 * 5);
+		swprintf_s(out, russian ? L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x0441\x0435\x043A" : L"%d s left", ((int)seconds + 4) / 5 * 5);
 	else if (seconds < 3570)
-		swprintf_s(out, L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x043C\x0438\x043D", ((int)seconds + 30) / 60 > 0 ? ((int)seconds + 30) / 60 : 1);
+		swprintf_s(out, russian ? L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x043C\x0438\x043D" : L"%d min left", ((int)seconds + 30) / 60 > 0 ? ((int)seconds + 30) / 60 : 1);
 	else
-		swprintf_s(out, L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x0447 %d \x043C\x0438\x043D", ((int)seconds + 30) / 3600, ((int)seconds + 30) % 3600 / 60);
+		swprintf_s(out, russian ? L"\x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d \x0447 %d \x043C\x0438\x043D" : L"%d h %d min left", ((int)seconds + 30) / 3600, ((int)seconds + 30) % 3600 / 60);
 }
 
 /// The text of the progress box; always the same number of lines within a phase, so nothing jumps.
-inline void describeProgress(wchar_t (&out)[512], Phase phase, const char *version, Bytes done, Bytes total, const SpeedMeter &meter)
+inline void describeProgress(wchar_t (&out)[512], Phase phase, const char *version, Bytes done, Bytes total, const SpeedMeter &meter, bool russian = true)
 {
 	const int percent = percentOf(done, total);
 	if (phase == PHASE_SEARCH)
-		wcscpy_s(out, L"\x0418\x0449\x0443 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E...");
+		wcscpy_s(out, russian ? L"\x0418\x0449\x0443 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E..." : L"Looking for a new version...");
 	else if (phase == PHASE_CHECK_GAME)
-		swprintf_s(out, L"\x041F\x0440\x043E\x0432\x0435\x0440\x044F\x044E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B: %d%%\n\n\x042D\x0442\x043E \x043D\x0443\x0436\x043D\x043E, \x0447\x0442\x043E\x0431\x044B \x0441\x043A\x0430\x0447\x0430\x0442\x044C \x0442\x043E\x043B\x044C\x043A\x043E \x0442\x043E, \x0447\x0442\x043E \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x043E\x0441\x044C.", percent);
+		swprintf_s(out, russian ? L"\x041F\x0440\x043E\x0432\x0435\x0440\x044F\x044E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B: %d%%\n\n\x042D\x0442\x043E \x043D\x0443\x0436\x043D\x043E, \x0447\x0442\x043E\x0431\x044B \x0441\x043A\x0430\x0447\x0430\x0442\x044C \x0442\x043E\x043B\x044C\x043A\x043E \x0442\x043E, \x0447\x0442\x043E \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x043E\x0441\x044C." : L"Checking the game files: %d%%\n\nThis is needed to download only what changed.", percent);
 	else if (phase == PHASE_CHECK_SETUP)
-		swprintf_s(out, L"\x041F\x0440\x043E\x0432\x0435\x0440\x044F\x044E \x0441\x043A\x0430\x0447\x0430\x043D\x043D\x044B\x0439 \x0444\x0430\x0439\x043B: %d%%\n\n\x041F\x043E\x0442\x043E\x043C \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x0441\x044F \x0438 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430.", percent);
+		swprintf_s(out, russian ? L"\x041F\x0440\x043E\x0432\x0435\x0440\x044F\x044E \x0441\x043A\x0430\x0447\x0430\x043D\x043D\x044B\x0439 \x0444\x0430\x0439\x043B: %d%%\n\n\x041F\x043E\x0442\x043E\x043C \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x0441\x044F \x0438 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430." : L"Checking the downloaded file: %d%%\n\nThen the game closes, updates and opens again.", percent);
 	else
 	{
 		wchar_t speed[128] = L" ";
@@ -323,18 +323,18 @@ inline void describeProgress(wchar_t (&out)[512], Phase phase, const char *versi
 		if (done >= total)
 			;	// the check comes next
 		else if (meter.isStalled())
-			wcscpy_s(speed, L"\x0421\x0435\x0440\x0432\x0435\x0440 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442, \x0436\x0434\x0443...");
+			wcscpy_s(speed, russian ? L"\x0421\x0435\x0440\x0432\x0435\x0440 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442, \x0436\x0434\x0443..." : L"The server does not answer, waiting...");
 		else if (perSecond >= 1024)
 		{
 			wchar_t left[64];
-			describeTimeLeft(left, (double)(total - done) / perSecond);
+			describeTimeLeft(left, (double)(total - done) / perSecond, russian);
 			const int tenths = (int)(perSecond * 10 / MEGABYTE);
 			if (tenths >= 10)
-				swprintf_s(speed, L"%d,%d \x041C\x0411/\x0441, %ls", tenths / 10, tenths % 10, left);
+				swprintf_s(speed, russian ? L"%d,%d \x041C\x0411/\x0441, %ls" : L"%d.%d MB/s, %ls", tenths / 10, tenths % 10, left);
 			else
-				swprintf_s(speed, L"%d \x041A\x0411/\x0441, %ls", (int)(perSecond / 1024), left);
+				swprintf_s(speed, russian ? L"%d \x041A\x0411/\x0441, %ls" : L"%d KB/s, %ls", (int)(perSecond / 1024), left);
 		}
-		swprintf_s(out, L"\x0421\x043A\x0430\x0447\x0438\x0432\x0430\x044E \x0432\x0435\x0440\x0441\x0438\x044E %hs: %d%%\n%d \x0438\x0437 %d \x041C\x0411\n%ls\n\n\x041F\x043E\x0442\x043E\x043C \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x0441\x044F \x0438 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430.",
+		swprintf_s(out, russian ? L"\x0421\x043A\x0430\x0447\x0438\x0432\x0430\x044E \x0432\x0435\x0440\x0441\x0438\x044E %hs: %d%%\n%d \x0438\x0437 %d \x041C\x0411\n%ls\n\n\x041F\x043E\x0442\x043E\x043C \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x0441\x044F \x0438 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430." : L"Downloading version %hs: %d%%\n%d of %d MB\n%ls\n\nThen the game closes, updates and opens again.",
 			version, percent, done >= total ? megabytesUp(total) : (int)(done / MEGABYTE), megabytesUp(total), speed);
 	}
 }

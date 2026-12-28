@@ -36,6 +36,7 @@
 #include "Common/AudioSettings.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
+#include "Common/NmtegVersion.h"
 #include "Common/OptionPreferences.h"
 #include "Common/GameLOD.h"
 #include "Common/Recorder.h"
@@ -58,6 +59,8 @@
 #include "GameClient/Shell.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameText.h"
 #include "GameClient/Display.h"
@@ -115,6 +118,9 @@ static GameWindow *		checkCameraWASD		= nullptr;
 
 static NameKeyType		checkNewLightID	= NAMEKEY_INVALID;
 static GameWindow *		checkNewLight		= nullptr;
+
+static GameWindow *		checkShowFps		= nullptr;	///< only in the new look, see styleOptions
+static GameWindow *		checkNewPanel		= nullptr;	///< the same, see OptionPreferences::BATTLE_PANEL_EXISTS
 
 static NameKeyType		checkCameraDragID	= NAMEKEY_INVALID;
 static GameWindow *		checkCameraDrag		= nullptr;
@@ -283,6 +289,10 @@ static void setDefaults()
 		GadgetCheckBoxSetChecked( checkNewLight, TRUE );
 	if (checkCameraDrag)
 		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
+	if (checkShowFps)
+		GadgetCheckBoxSetChecked( checkShowFps, FALSE );
+	if (checkNewPanel)
+		GadgetCheckBoxSetChecked( checkNewPanel, TRUE );
 
 	//-------------------------------------------------------------------------------------------------
 //	// scroll speed val
@@ -613,6 +623,18 @@ static void saveOptions()
 		(*pref)["NewLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
 	}
 
+	if (checkShowFps)
+	{
+		TheWritableGlobalData->m_showFps = GadgetCheckBoxIsChecked( checkShowFps );
+		(*pref)["ShowFps"] = TheWritableGlobalData->m_showFps ? "yes" : "no";
+	}
+
+	if (checkNewPanel)
+	{
+		TheWritableGlobalData->m_newBattlePanel = GadgetCheckBoxIsChecked( checkNewPanel );
+		(*pref)["NewBattlePanel"] = TheWritableGlobalData->m_newBattlePanel ? "yes" : "no";
+	}
+
 	if (checkCameraDrag)
 	{
 		TheWritableGlobalData->m_cameraDrag = GadgetCheckBoxIsChecked( checkCameraDrag );
@@ -807,7 +829,6 @@ static void saveOptions()
 		AsciiString prefString;
 		prefString.format("%d", val);
 		(*pref)["SystemTimeFontSize"] = prefString;
-		TheInGameUI->refreshSystemTimeResources();
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -923,10 +944,13 @@ static void saveOptions()
 	// MUST NEVER ADD ANOTHER OPTION HERE AT THE END !
 }
 
+extern void SetQuitMenuBehindSettings(Bool behind);
+
 static void DestroyOptionsLayout() {
 
 	SignalUIInteraction(SHELL_SCRIPT_HOOK_OPTIONS_CLOSED);
 
+	SetQuitMenuBehindSettings(FALSE);
 	TheShell->destroyOptionsLayout();
 	OptionsLayout = nullptr;
 }
@@ -1108,6 +1132,333 @@ static void initCheckCameraDrag()
 	checkCameraDrag->winSetTooltip( UnicodeString( russian
 		? L"\x0417\x0430\x0436\x043C\x0438\x0442\x0435 \x043A\x043E\x043B\x0451\x0441\x0438\x043A\x043E \x0438 \x0432\x0435\x0434\x0438\x0442\x0435 \x043C\x044B\x0448\x044C, \x0447\x0442\x043E\x0431\x044B \x0434\x0432\x0438\x0433\x0430\x0442\x044C \x043A\x0430\x043C\x0435\x0440\x0443. \x0411\x0435\x0437 \x0433\x0430\x043B\x043E\x0447\x043A\x0438 \x0437\x0430\x0436\x0430\x0442\x043E\x0435 \x043A\x043E\x043B\x0451\x0441\x0438\x043A\x043E \x043F\x043E\x0432\x043E\x0440\x0430\x0447\x0438\x0432\x0430\x0435\x0442 \x043A\x0430\x043C\x0435\x0440\x0443."
 		: L"Hold the mouse wheel button and move the mouse to move the camera. When off, the held button rotates the camera." ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The settings with the look of MenuStyle: four sections beside each other, the
+// names of the sections on the left. The windows of the layout file and what they do stay. The own detail settings are no
+// window of their own any more, they stand under "Detail" as long as "Custom" is chosen there.
+//-------------------------------------------------------------------------------------------------
+enum OptionsSection
+{
+	SECTION_SCREEN,
+	SECTION_SOUND,
+	SECTION_CONTROLS,
+	SECTION_NETWORK,
+	SECTION_COUNT
+};
+
+static const Real OPTIONS_PAGE_WIDTH = 1920.0f;
+static const Real OPTIONS_LEFT = 560.0f;
+static const Real OPTIONS_TOP = 182.0f;
+static const Real OPTIONS_WIDTH = 1264.0f;
+static const Real OPTIONS_ROW = 78.0f;
+static const Real OPTIONS_SMALL_ROW = 44.0f;
+static const Real OPTIONS_CONTROL_HEIGHT = 52.0f;
+
+struct OptionsRow
+{
+	OptionsSection section;
+	GameWindow **control;
+	MenuStyle::Kind kind;
+	MenuText::Id title;
+	MenuText::Id hint;	///< COUNT: none
+	Real width;					///< of the control. A switch takes the whole line
+};
+
+static GameWindow *textEntryFirewallPort = nullptr;
+static GameWindow *s_optionsParent = nullptr;	///< null: the old look
+static OptionsSection s_section = SECTION_SCREEN;
+
+static const OptionsRow s_optionsRows[] =
+{
+	{ SECTION_SCREEN, &comboBoxResolution, MenuStyle::COMBO, MenuText::RESOLUTION, MenuText::COUNT, 380.0f },
+	{ SECTION_SCREEN, &sliderGamma, MenuStyle::SLIDER, MenuText::BRIGHTNESS, MenuText::COUNT, 616.0f },
+	{ SECTION_SCREEN, &checkNewLight, MenuStyle::SWITCH, MenuText::NEW_LIGHT, MenuText::NEW_LIGHT_HINT, 0.0f },
+	{ SECTION_SCREEN, &checkShowFps, MenuStyle::SWITCH, MenuText::SHOW_FPS, MenuText::SHOW_FPS_HINT, 0.0f },
+	{ SECTION_SCREEN, &comboBoxDetail, MenuStyle::COMBO, MenuText::DETAIL, MenuText::DETAIL_HINT, 380.0f },
+	{ SECTION_SOUND, &sliderMusicVolume, MenuStyle::SLIDER, MenuText::MUSIC, MenuText::COUNT, 616.0f },
+	{ SECTION_SOUND, &sliderSFXVolume, MenuStyle::SLIDER, MenuText::EFFECTS, MenuText::EFFECTS_HINT, 616.0f },
+	{ SECTION_SOUND, &sliderVoiceVolume, MenuStyle::SLIDER, MenuText::VOICE, MenuText::VOICE_HINT, 616.0f },
+	{ SECTION_CONTROLS, &sliderScrollSpeed, MenuStyle::SLIDER, MenuText::SCROLL_SPEED, MenuText::SCROLL_SPEED_HINT, 616.0f },
+	{ SECTION_CONTROLS, &checkCameraWASD, MenuStyle::SWITCH, MenuText::CAMERA_WASD, MenuText::CAMERA_WASD_HINT, 0.0f },
+	{ SECTION_CONTROLS, &checkCameraDrag, MenuStyle::SWITCH, MenuText::CAMERA_WHEEL, MenuText::CAMERA_WHEEL_HINT, 0.0f },
+	{ SECTION_CONTROLS, &checkAlternateMouse, MenuStyle::SWITCH, MenuText::RIGHT_CLICK_ORDERS, MenuText::RIGHT_CLICK_ORDERS_HINT, 0.0f },
+	{ SECTION_CONTROLS, &checkDoubleClickAttackMove, MenuStyle::SWITCH, MenuText::GUARD_DOUBLE_CLICK, MenuText::GUARD_DOUBLE_CLICK_HINT, 0.0f },
+	{ SECTION_CONTROLS, &checkRetaliation, MenuStyle::SWITCH, MenuText::RETALIATION, MenuText::RETALIATION_HINT, 0.0f },
+	{ SECTION_CONTROLS, &checkNewPanel, MenuStyle::SWITCH, MenuText::NEW_PANEL, MenuText::NEW_PANEL_HINT, 0.0f },
+	{ SECTION_NETWORK, &comboBoxLANIP, MenuStyle::COMBO, MenuText::LAN_ADDRESS, MenuText::LAN_ADDRESS_HINT, 380.0f },
+	{ SECTION_NETWORK, &comboBoxOnlineIP, MenuStyle::COMBO, MenuText::ONLINE_ADDRESS, MenuText::ONLINE_ADDRESS_HINT, 380.0f },
+	{ SECTION_NETWORK, &textEntryFirewallPort, MenuStyle::ENTRY, MenuText::FIREWALL_PORT, MenuText::FIREWALL_PORT_HINT, 380.0f },
+	{ SECTION_NETWORK, &buttonFirewallRefresh, MenuStyle::BUTTON, MenuText::NAT, MenuText::NAT_HINT, 200.0f },
+};
+
+/// The own detail settings, line by line from left to right.
+static const OptionsRow s_ownDetailRows[] =
+{
+	{ SECTION_SCREEN, &check3DShadows, MenuStyle::SWITCH_SMALL, MenuText::SHADOWS_3D, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkBuildingOcclusion, MenuStyle::SWITCH_SMALL, MenuText::BEHIND_BUILDINGS, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &check2DShadows, MenuStyle::SWITCH_SMALL, MenuText::SHADOWS_2D, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkExtraAnimations, MenuStyle::SWITCH_SMALL, MenuText::EXTRA_ANIMATION, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkCloudShadows, MenuStyle::SWITCH_SMALL, MenuText::SHADOWS_CLOUD, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkProps, MenuStyle::SWITCH_SMALL, MenuText::SMALL_OBJECTS, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkGroundLighting, MenuStyle::SWITCH_SMALL, MenuText::GROUND_LIGHT, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkHeatEffects, MenuStyle::SWITCH_SMALL, MenuText::HEAT_EFFECTS, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkSmoothWater, MenuStyle::SWITCH_SMALL, MenuText::SOFT_WATER, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &checkNoDynamicLod, MenuStyle::SWITCH_SMALL, MenuText::FULL_DETAIL, MenuText::COUNT, 0.0f },
+	{ SECTION_SCREEN, &sliderTextureResolution, MenuStyle::SLIDER_SMALL, MenuText::TEXTURE_SIZE, MenuText::COUNT, 324.0f },
+	{ SECTION_SCREEN, &sliderParticleCap, MenuStyle::SLIDER_SMALL, MenuText::PARTICLES, MenuText::COUNT, 324.0f },
+};
+
+static const char *const s_sectionNames[SECTION_COUNT] =
+{
+	"OptionsMenu.wnd:ButtonSectionScreenNMTEG",
+	"OptionsMenu.wnd:ButtonSectionSoundNMTEG",
+	"OptionsMenu.wnd:ButtonSectionControlsNMTEG",
+	"OptionsMenu.wnd:ButtonSectionNetworkNMTEG",
+};
+
+static UnicodeString getOptionsText(MenuText::Id id)
+{
+	return id == MenuText::COUNT ? UnicodeString::TheEmptyString : UnicodeString(MenuText::get(id));
+}
+
+static Real getOptionsFooterTop(const MenuStyle::Page &page)
+{
+	return page.height() - 118.0f;
+}
+
+/// The own detail settings can be changed while "Custom" is chosen, never during a match.
+static Bool isOwnDetailShown()
+{
+	Int index = -1;
+	GadgetComboBoxGetSelectedPos(comboBoxDetail, &index);
+	return s_section == SECTION_SCREEN && index == STATIC_GAME_LOD_CUSTOM && comboBoxDetail->winGetEnabled();
+}
+
+static UnicodeString getTextureSizeText(Int position)
+{
+	return getOptionsText(position <= 0 ? MenuText::TEXTURE_LOW : position == 1 ? MenuText::TEXTURE_MIDDLE : MenuText::TEXTURE_HIGH);
+}
+
+static Real getHintWidth(const OptionsRow &row)
+{
+	return OPTIONS_WIDTH - row.width - 40.0f;
+}
+
+static Real getRowHeight(const MenuStyle::Page &page, const OptionsRow &row)
+{
+	if (row.hint == MenuText::COUNT || row.kind == MenuStyle::SWITCH)
+		return OPTIONS_ROW;
+	return max(OPTIONS_ROW, 50.0f + page.paragraphHeight(getOptionsText(row.hint), getHintWidth(row), 20.0f, MenuStyle::REGULAR));
+}
+
+static void paintOptions(GameWindow *, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(OPTIONS_PAGE_WIDTH);
+	page.shade(0.955f);
+	page.text(getOptionsText(MenuText::SETTINGS), 96.0f, 52.0f, 900.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+
+	UnicodeString version;
+	version.format(L"%ls %hs", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+	page.picture(MenuStyle::PICTURE_LOGO, 96.0f, page.height() - 150.0f, 212.0f, 56.0f);
+	page.text(version, 96.0f, page.height() - 80.0f, 400.0f, 28.0f, 19.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+
+	Real y = OPTIONS_TOP;
+	for (Int i = 0; i < (Int)ARRAY_SIZE(s_optionsRows); ++i)
+	{
+		const OptionsRow &row = s_optionsRows[i];
+		if (row.section != s_section || *row.control == nullptr)
+			continue;
+		if (y > OPTIONS_TOP)
+			page.line(OPTIONS_LEFT, y, OPTIONS_WIDTH, MenuStyle::LINE);
+		const Real height = getRowHeight(page, row);
+		if (row.kind != MenuStyle::SWITCH)
+		{
+			const Real opacity = (*row.control)->winGetEnabled() ? 1.0f : 0.4f;
+			const UnicodeString hint = getOptionsText(row.hint);
+			const Real hintHeight = hint.isEmpty() ? 0.0f : page.paragraphHeight(hint, getHintWidth(row), 20.0f, MenuStyle::REGULAR);
+			const Real top = y + (height - 36.0f - hintHeight) * 0.5f;
+			page.text(getOptionsText(row.title), OPTIONS_LEFT, top, getHintWidth(row), 36.0f, 27.0f, MenuStyle::REGULAR,
+				MenuStyle::fade(MenuStyle::WHITE, opacity));
+			page.paragraph(hint, OPTIONS_LEFT, top + 36.0f, getHintWidth(row), 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_DIM, opacity));
+		}
+		y += height;
+	}
+
+	if (!isOwnDetailShown())
+		return;
+	page.line(OPTIONS_LEFT, y, OPTIONS_WIDTH, MenuStyle::LINE);
+	page.text(getOptionsText(MenuText::OWN_DETAIL), OPTIONS_LEFT, y + 16.0f, 600.0f, 38.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::ACCENT);
+	y += 58.0f;
+	for (Int j = 0; j < (Int)ARRAY_SIZE(s_ownDetailRows); ++j)
+	{
+		const OptionsRow &row = s_ownDetailRows[j];
+		if (row.kind == MenuStyle::SLIDER_SMALL && *row.control != nullptr)
+			page.text(getOptionsText(row.title), OPTIONS_LEFT + (j % 2) * 664.0f, y + (j / 2) * OPTIONS_SMALL_ROW, 270.0f, OPTIONS_SMALL_ROW, 23.0f,
+				MenuStyle::REGULAR, (Color)0xFFE4EBF1);
+	}
+}
+
+static GameWindow *getOptionsWindow(const char *name)
+{
+	return TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey(name));
+}
+
+/// Out of the old frames, so that the control stands where the new look wants it.
+static void takeOptionsControl(GameWindow *control)
+{
+	if (control == nullptr || control->winGetParent() == s_optionsParent)
+		return;
+	control->winSetParent(s_optionsParent);
+	control->winSetOwner(s_optionsParent);
+}
+
+static void showOptionsControl(const MenuStyle::Page &page, const OptionsRow &row, Real x, Real y, Real width, Real height)
+{
+	GameWindow *control = *row.control;
+	if (row.kind == MenuStyle::SWITCH || row.kind == MenuStyle::SWITCH_SMALL)
+		page.place(control, x, y, width, height);
+	else
+	{
+		const Real controlHeight = min(height, OPTIONS_CONTROL_HEIGHT);
+		page.place(control, x + width - row.width, y + (height - controlHeight) * 0.5f, row.width, controlHeight);
+	}
+	MenuStyle::Look &look = MenuStyle::dress(control, row.kind);
+	if (row.kind == MenuStyle::BUTTON)
+	{
+		look.title = getOptionsText(MenuText::REFRESH);
+		look.size = 24.0f;
+	}
+	else if (row.kind == MenuStyle::ENTRY)
+		look.hint = getOptionsText(MenuText::NOT_SET);
+	else
+	{
+		look.title = getOptionsText(row.title);
+		look.hint = getOptionsText(row.hint);
+	}
+	if (control == sliderTextureResolution)
+		look.value = getTextureSizeText;
+	control->winHide(FALSE);
+}
+
+static void showOptionsSection(OptionsSection section)
+{
+	s_section = section;
+	const MenuStyle::Page page(OPTIONS_PAGE_WIDTH);
+	TheWindowManager->winSetLoneWindow(nullptr);	// closes an open list
+	MenuStyle::hideAll(s_optionsParent);
+
+	static const MenuText::Id s_titles[SECTION_COUNT] = { MenuText::SCREEN, MenuText::SOUND, MenuText::CONTROLS, MenuText::NET };
+	Int i = 0;
+	for (; i < SECTION_COUNT; ++i)
+	{
+		GameWindow *button = MenuStyle::createButton(s_optionsParent, s_sectionNames[i]);
+		page.place(button, 96.0f, 190.0f + i * 72.0f, 380.0f, 72.0f);
+		MenuStyle::Look &look = MenuStyle::dress(button, MenuStyle::MENU_ITEM);
+		look.title = getOptionsText(s_titles[i]);
+		look.size = 32.0f;
+		look.selected = i == section;
+		button->winHide(FALSE);
+	}
+
+	Real y = OPTIONS_TOP;
+	for (i = 0; i < (Int)ARRAY_SIZE(s_optionsRows); ++i)
+	{
+		const OptionsRow &row = s_optionsRows[i];
+		if (row.section != section || *row.control == nullptr)
+			continue;
+		const Real height = getRowHeight(page, row);
+		showOptionsControl(page, row, OPTIONS_LEFT, y, OPTIONS_WIDTH, height);
+		y += height;
+	}
+	if (isOwnDetailShown())
+	{
+		y += 58.0f;
+		for (i = 0; i < (Int)ARRAY_SIZE(s_ownDetailRows); ++i)
+		{
+			if (*s_ownDetailRows[i].control != nullptr)
+				showOptionsControl(page, s_ownDetailRows[i], OPTIONS_LEFT + (i % 2) * 664.0f, y + (i / 2) * OPTIONS_SMALL_ROW, 600.0f, OPTIONS_SMALL_ROW);
+		}
+	}
+
+	struct FooterButton { const char *name; MenuStyle::Kind kind; MenuText::Id title; Real padding; };
+	static const FooterButton s_footer[] =
+	{
+		{ "OptionsMenu.wnd:ButtonAccept", MenuStyle::PRIMARY, MenuText::APPLY, 52.0f },
+		{ "OptionsMenu.wnd:ButtonBack", MenuStyle::BUTTON, MenuText::CANCEL, 38.0f },
+		{ "OptionsMenu.wnd:ButtonDefaults", MenuStyle::LINK, MenuText::DEFAULTS, 4.0f },
+	};
+	Real x = OPTIONS_LEFT;
+	for (i = 0; i < (Int)ARRAY_SIZE(s_footer); ++i)
+	{
+		GameWindow *button = getOptionsWindow(s_footer[i].name);
+		if (button == nullptr)
+			continue;
+		const UnicodeString title = getOptionsText(s_footer[i].title);
+		const Real width = page.textWidth(title, 26.0f, s_footer[i].kind == MenuStyle::PRIMARY ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR) + 2.0f * s_footer[i].padding;
+		if (s_footer[i].kind == MenuStyle::LINK)
+			x = OPTIONS_LEFT + OPTIONS_WIDTH - width;
+		page.place(button, x, getOptionsFooterTop(page), width, 66.0f);
+		MenuStyle::Look &look = MenuStyle::dress(button, s_footer[i].kind);
+		look.title = title;
+		look.align = MenuStyle::RIGHT;	// only a link asks it: it ends with the column of the controls
+		button->winHide(FALSE);
+		x += width + 16.0f;
+	}
+}
+
+static void styleOptions(GameWindow *parent)
+{
+	s_optionsParent = nullptr;
+	checkShowFps = nullptr;
+	checkNewPanel = nullptr;
+	if (!MenuStyle::isActive() || parent == nullptr)
+		return;
+	s_optionsParent = parent;
+	checkShowFps = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckShowFpsNMTEG");
+	if (checkShowFps != nullptr)
+		GadgetCheckBoxSetChecked(checkShowFps, TheGlobalData->m_showFps);
+	if (OptionPreferences::BATTLE_PANEL_EXISTS)
+		checkNewPanel = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckNewPanelNMTEG");
+	if (checkNewPanel != nullptr)
+		GadgetCheckBoxSetChecked(checkNewPanel, TheGlobalData->m_newBattlePanel);
+	textEntryFirewallPort = getOptionsWindow("OptionsMenu.wnd:TextEntryFirewallPortOverride");
+
+	// the dark screen behind the old frame has no use any more
+	if (parent->winGetParent() != nullptr)
+	{
+		MenuStyle::Page::placeFullScreen(parent->winGetParent());
+		MenuStyle::dress(parent->winGetParent(), MenuStyle::PAGE);
+	}
+	SetQuitMenuBehindSettings(TRUE);
+	MenuStyle::Page::placeFullScreen(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintOptions;
+	Int i = 0;
+	for (; i < (Int)ARRAY_SIZE(s_optionsRows); ++i)
+		takeOptionsControl(*s_optionsRows[i].control);
+	for (i = 0; i < (Int)ARRAY_SIZE(s_ownDetailRows); ++i)
+		takeOptionsControl(*s_ownDetailRows[i].control);
+	takeOptionsControl(getOptionsWindow("OptionsMenu.wnd:ButtonAccept"));
+	takeOptionsControl(getOptionsWindow("OptionsMenu.wnd:ButtonBack"));
+	takeOptionsControl(getOptionsWindow("OptionsMenu.wnd:ButtonDefaults"));
+	showOptionsSection(SECTION_SCREEN);
+}
+
+/// TRUE: the button was the name of a section.
+static Bool selectOptionsSection(Int controlID)
+{
+	if (s_optionsParent == nullptr)
+		return FALSE;
+	for (Int i = 0; i < SECTION_COUNT; ++i)
+	{
+		if (controlID == (Int)TheNameKeyGenerator->nameToKey(s_sectionNames[i]))
+		{
+			showOptionsSection((OptionsSection)i);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1436,11 +1787,22 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	// TheSuperHackers @tweak xezon 24/09/2025 Show max 4 rows because with the original layout it cannot possibly show 5.
 	GadgetComboBoxSetMaxDisplay(comboBoxDetail, 4);
 #endif
-	GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Low"), color);
-	GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Medium"), color);
-	GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:High"), color);
-	GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->FETCH_OR_SUBSTITUTE("GUI:VeryHigh", L"Very High"), color);
-	GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Custom"), color);
+	if (MenuStyle::isActive())
+	{
+		// all levels at once, and the names of our own: the text file of Contra has the wrong word for "Custom"
+		GadgetComboBoxSetMaxDisplay(comboBoxDetail, STATIC_GAME_LOD_COUNT);
+		static const MenuText::Id s_levels[] = { MenuText::DETAIL_LOW, MenuText::DETAIL_MEDIUM, MenuText::DETAIL_HIGH, MenuText::DETAIL_VERY_HIGH, MenuText::DETAIL_CUSTOM };
+		for (Int level = 0; level < (Int)ARRAY_SIZE(s_levels); ++level)
+			GadgetComboBoxAddEntry(comboBoxDetail, UnicodeString(MenuText::get(s_levels[level])), color);
+	}
+	else
+	{
+		GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Low"), color);
+		GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Medium"), color);
+		GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:High"), color);
+		GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->FETCH_OR_SUBSTITUTE("GUI:VeryHigh", L"Very High"), color);
+		GadgetComboBoxAddEntry(comboBoxDetail, TheGameText->fetch("GUI:Custom"), color);
+	}
 	static_assert(STATIC_GAME_LOD_COUNT == 5, "Wrong combo box count");
 
 	//Check if level was never set and default to setting most suitable for system.
@@ -1617,6 +1979,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 
 
+	styleOptions(parent);
+
 	TheWindowManager->winSetModal(parent);
 	ignoreSelected = FALSE;
 }
@@ -1764,6 +2128,11 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 
 				if (controlID == comboBoxDetailID)
 				{
+					if (s_optionsParent != nullptr)
+					{
+						showOptionsSection(s_section);
+						break;
+					}
 					Int index;
 					GadgetComboBoxGetSelectedPos( comboBoxDetail, &index );
 					if(index != STATIC_GAME_LOD_CUSTOM)
@@ -1781,6 +2150,9 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 				break;
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
+
+			if( selectOptionsSection( controlID ) )
+				break;
 
 			if( controlID == buttonBack )
 			{

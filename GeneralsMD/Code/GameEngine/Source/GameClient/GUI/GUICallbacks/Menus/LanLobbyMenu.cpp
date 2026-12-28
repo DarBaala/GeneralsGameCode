@@ -56,6 +56,7 @@
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetTextEntry.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameLogic/GameLogic.h"
@@ -532,7 +533,7 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	// TheSuperHackers @feature Shows the address in use, so that friends can see they are in the same network.
 	{
 		UnicodeString addressLine;
-		addressLine.format(L"\x0412\x0430\x0448 \x0430\x0434\x0440\x0435\x0441 / Your address: %d.%d.%d.%d (%s)",
+		addressLine.format(L"%ls: %d.%d.%d.%d (%ls)", MenuText::get(MenuText::YOUR_ADDRESS),
 			PRINTF_IP_AS_4_INTS(IP), AdapterChoice::kindText(AdapterChoice::kindOfAddress(IP)));
 		GadgetListBoxAddEntryText(listboxChatWindow, addressLine, chatSystemColor, -1, 0);
 	}
@@ -702,7 +703,7 @@ void LanLobbyMenuUpdate( WindowLayout * layout, void *userData)
 	{
 		const UnicodeString matchEndReason = DisconnectManager::takeMatchEndReason();
 		if (!matchEndReason.isEmpty())
-			MessageBoxOk(UnicodeString(L"\x041C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D / The match has ended"), matchEndReason, nullptr);
+			MessageBoxOk(UnicodeString(MenuText::get(MenuText::MATCH_ENDED)), MenuText::getOwnPart(matchEndReason), nullptr);
 	}
 
 	if (LANSocketErrorDetected == TRUE) {

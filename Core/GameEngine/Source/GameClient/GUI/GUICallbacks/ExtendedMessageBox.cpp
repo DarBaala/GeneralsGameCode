@@ -42,6 +42,7 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/ExtendedMessageBox.h"
+#include "GameClient/MessageBox.h"
 
 WindowMsgHandledType ExtendedMessageBoxSystem( GameWindow *window, UnsignedInt msg,
 										 WindowMsgData mData1, WindowMsgData mData2 );
@@ -185,6 +186,7 @@ static GameWindow *gogoExMessageBox(Int x, Int y, Int width, Int height, Unsigne
 	parent->winHide(FALSE);
 	parent->winBringToTop();
 
+	MessageBoxSetStyle(parent);
 	return parent;
 }
 

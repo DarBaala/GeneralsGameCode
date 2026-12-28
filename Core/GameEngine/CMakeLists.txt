@@ -153,6 +153,11 @@ set(GAMEENGINE_SRC
     Include/Common/XferSave.h
     Include/GameClient/Anim2D.h
     Include/GameClient/AnimateWindowManager.h
+    Include/GameClient/BattleHud.h
+    Include/GameClient/BattleEnd.h
+    Include/GameClient/BattlePanel.h
+    Include/GameClient/BattlePoints.h
+    Include/GameClient/BattleSigns.h
 #    Include/GameClient/CampaignManager.h
     Include/GameClient/ChallengeGenerals.h
     Include/GameClient/ClientInstance.h
@@ -222,6 +227,8 @@ set(GAMEENGINE_SRC
     Include/GameClient/Module/AnimatedParticleSysBoneClientUpdate.h
     Include/GameClient/Module/BeaconClientUpdate.h
     Include/GameClient/Module/SwayClientUpdate.h
+    Include/GameClient/MenuStyle.h
+    Include/GameClient/MenuText.h
     Include/GameClient/Mouse.h
     Include/GameClient/ParabolicEase.h
     Include/GameClient/ParticleSys.h
@@ -777,10 +784,17 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/Gadget/GadgetTextEntry.cpp
     Source/GameClient/GUI/Gadget/GadgetVerticalSlider.cpp
     Source/GameClient/GUI/GameFont.cpp
+    Source/GameClient/GUI/BattleHud.cpp
+    Source/GameClient/GUI/BattleEnd.cpp
+    Source/GameClient/GUI/BattlePanel.cpp
+    Source/GameClient/GUI/BattlePoints.cpp
+    Source/GameClient/GUI/BattleSigns.cpp
     Source/GameClient/GUI/GameWindow.cpp
     Source/GameClient/GUI/GameWindowGlobal.cpp
     Source/GameClient/GUI/GameWindowManager.cpp
     Source/GameClient/GUI/GameWindowManagerScript.cpp
+    Source/GameClient/GUI/MenuStyle.cpp
+    Source/GameClient/GUI/MenuText.cpp
     Source/GameClient/GUI/GameWindowTransitions.cpp
     Source/GameClient/GUI/GameWindowTransitionsStyles.cpp
     Source/GameClient/GUI/GUICallbacks/ControlBarCallback.cpp

@@ -40,6 +40,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Radar.h"
 #include "GameClient/AnimateWindowManager.h"
+#include "GameClient/BattlePanel.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Gadget.h"
@@ -518,6 +519,10 @@ void ShowControlBar( Bool immediate )
 	if (!TheWindowManager || !TheControlBar)
 		return;
 
+	// The new panel does not slide: its windows get their places for what is shown.
+	immediate = immediate || BattlePanel::isOn();
+	BattlePanel::setPutAway(FALSE);
+
 	showReplayControls();
 
 	TheControlBar->showSpecialPowerShortcut();
@@ -552,6 +557,9 @@ void HideControlBar( Bool immediate )
 {
 	if (!TheWindowManager || !TheControlBar)
 		return;
+
+	immediate = immediate || BattlePanel::isOn();
+	BattlePanel::setPutAway(FALSE);
 
 	hideReplayControls();
 
@@ -591,6 +599,8 @@ void ToggleControlBar( Bool immediate )
 	if (!TheWindowManager || !TheControlBar)
 		return;
 
+	immediate = immediate || BattlePanel::isOn();
+
 	toggleReplayControls();
 
 	Int id = (Int)TheNameKeyGenerator->nameToKey("ControlBar.wnd:ControlBarParent");
@@ -601,6 +611,8 @@ void ToggleControlBar( Bool immediate )
 		if (window->winIsHidden())
 		{
 			TheControlBar->showSpecialPowerShortcut();
+
+			BattlePanel::setPutAway(FALSE);
 
 			//now hidden, we're making it visible again so shrink viewport under the window
 			TheControlBar->setScaledViewportHeight();
@@ -620,6 +632,7 @@ void ToggleControlBar( Bool immediate )
 			TheControlBar->hideSpecialPowerShortcut();
 			TheControlBar->setFullViewportHeight();
 			window->winHide(TRUE);
+			BattlePanel::setPutAway(TRUE);
 		}
 	}
 }

@@ -31,6 +31,9 @@
 
 #include "GameClient/GameWindowManager.h"
 
+/// Gives a box made from MessageBox.wnd or QuitMessageBox.wnd the look of the menus. The functions below do it themselves.
+void MessageBoxSetStyle( GameWindow *box );
+
 GameWindow *MessageBoxYesNo(UnicodeString titleString,UnicodeString bodyString,GameWinMsgBoxFunc yesCallback,GameWinMsgBoxFunc noCallback);  ///< convenience function for displaying a Message box with Yes and No buttons
 GameWindow *QuitMessageBoxYesNo(UnicodeString titleString,UnicodeString bodyString,GameWinMsgBoxFunc yesCallback,GameWinMsgBoxFunc noCallback);  ///< convenience function for displaying a Message box with Yes and No buttons
 

@@ -62,6 +62,8 @@
 #include "GameLogic/ScriptEngine.h"
 
 #include "GameClient/AnimateWindowManager.h"
+#include "GameClient/BattlePanel.h"
+#include "GameClient/BattlePoints.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/ControlBarScheme.h"
 #include "GameClient/Drawable.h"
@@ -445,6 +447,7 @@ void ControlBar::populatePurchaseScience( Player* player )
 	// at once to get it all in the correct state immediately
 	//
 	updateContextPurchaseScience();
+	BattlePoints::arrange(m_contextParent[ CP_PURCHASE_SCIENCE ]);
 /*
 	// get the side select buttons
 	GameWindow* win = m_contextParent[ CP_PURCHASE_SCIENCE ];
@@ -986,6 +989,7 @@ ControlBar::ControlBar()
 //-------------------------------------------------------------------------------------------------
 ControlBar::~ControlBar()
 {
+	BattlePanel::forget();
 
 	if(m_scienceLayout)
 	{
@@ -1712,7 +1716,8 @@ void ControlBar::onPlayerRankChanged(const Player *p)
 	if(!(m_lastFlashedAtPointValue > ThePlayerList->getLocalPlayer()->getSciencePurchasePoints()))
 	{
 		if(TheTransitionHandler && TheInGameUI->getInputEnabled())
-			TheTransitionHandler->setGroup("ControlBarArrow");
+			if (!BattlePanel::isOn())	// it shows its points in yellow
+				TheTransitionHandler->setGroup("ControlBarArrow");
 	}
 //	populateSpecialPowerShortcut((Player *)p);
 	m_genStarFlash = TRUE;
@@ -1729,7 +1734,8 @@ void ControlBar::onPlayerSciencePurchasePointsChanged(const Player *p)
 	if(!(m_lastFlashedAtPointValue > ThePlayerList->getLocalPlayer()->getSciencePurchasePoints()))
 	{
 		if(TheTransitionHandler && TheInGameUI->getInputEnabled())
-			TheTransitionHandler->setGroup("ControlBarArrow");
+			if (!BattlePanel::isOn())	// it shows its points in yellow
+				TheTransitionHandler->setGroup("ControlBarArrow");
 	}
 //	populateSpecialPowerShortcut((Player *)p);
 	m_genStarFlash = TRUE;
@@ -2778,6 +2784,7 @@ void ControlBar::showRallyPoint(const Coord3D* loc)
 // ------------------------------------------------------------------------------------------------
 void ControlBar::setControlBarSchemeByPlayer(Player *p)
 {
+	BattlePanel::takeOff();
 	if(m_controlBarSchemeManager)
 		m_controlBarSchemeManager->setControlBarSchemeByPlayer(p);
 
@@ -2818,11 +2825,13 @@ void ControlBar::setControlBarSchemeByPlayer(Player *p)
 			buttonGeneral->winEnable(TRUE);
 		}
 	}
+	BattlePanel::putOn();
 	switchControlBarStage(CONTROL_BAR_STAGE_DEFAULT);
 }
 
 void ControlBar::setControlBarSchemeByPlayerTemplate( const PlayerTemplate *pt)
 {
+	BattlePanel::takeOff();
 	if(m_controlBarSchemeManager)
 		m_controlBarSchemeManager->setControlBarSchemeByPlayerTemplate(pt);
 
@@ -2863,6 +2872,7 @@ void ControlBar::setControlBarSchemeByPlayerTemplate( const PlayerTemplate *pt)
 			buttonGeneral->winEnable(TRUE);
 		}
 	}
+	BattlePanel::putOn();
 	switchControlBarStage(CONTROL_BAR_STAGE_DEFAULT);
 
 	hidePurchaseScience();
@@ -2870,8 +2880,10 @@ void ControlBar::setControlBarSchemeByPlayerTemplate( const PlayerTemplate *pt)
 
 void ControlBar::setControlBarSchemeByName(const AsciiString& name)
 {
+	BattlePanel::takeOff();
 	if(m_controlBarSchemeManager)
 		m_controlBarSchemeManager->setControlBarScheme( name );
+		BattlePanel::putOn();
 		switchControlBarStage(CONTROL_BAR_STAGE_DEFAULT);
 
 }
@@ -2979,7 +2991,7 @@ void ControlBar::showPurchaseScience()
 		return;
 	//switchToContext(CB_CONTEXT_PURCHASE_SCIENCE, nullptr);
 	m_contextParent[ CP_PURCHASE_SCIENCE ]->winHide(FALSE);
-	if (TheGlobalData->m_animateWindows)
+	if (TheGlobalData->m_animateWindows && !BattlePanel::isOn())
 		TheTransitionHandler->setGroup("GenExpFade");
 		//m_generalsScreenAnimate->registerGameWindow( m_contextParent[ CP_PURCHASE_SCIENCE ], WIN_ANIMATION_SLIDE_TOP, TRUE, 200 );
 
@@ -3008,6 +3020,11 @@ void ControlBar::hidePurchaseScience()
 //				TheTransitionHandler->reverse("GenExpFade");
 //				//m_generalsScreenAnimate->reverseAnimateWindow();
 //		}
+}
+
+Bool ControlBar::isPurchaseScienceVisible() const
+{
+	return m_contextParent[ CP_PURCHASE_SCIENCE ] != nullptr && !m_contextParent[ CP_PURCHASE_SCIENCE ]->winIsHidden();
 }
 
 void ControlBar::togglePurchaseScience()
@@ -3058,7 +3075,10 @@ void ControlBar::setDefaultControlBarConfig()
 //	}
 	m_currentControlBarStage = CONTROL_BAR_STAGE_DEFAULT;
 	setScaledViewportHeight();
-	m_contextParent[ CP_MASTER ]->winSetPosition(m_defaultControlBarPosition.x, m_defaultControlBarPosition.y);
+	if (BattlePanel::isOn())
+		BattlePanel::arrange();
+	else
+		m_contextParent[ CP_MASTER ]->winSetPosition(m_defaultControlBarPosition.x, m_defaultControlBarPosition.y);
 	m_contextParent[ CP_MASTER ]->winHide(FALSE);
 	repopulateBuildTooltipLayout();
 	setUpDownImages();
@@ -3091,7 +3111,10 @@ void ControlBar::setLowControlBarConfig()
 	pos.x = m_defaultControlBarPosition.x;
 	pos.y = TheDisplay->getHeight() - .1 * TheDisplay->getHeight();
 	setFullViewportHeight();
-	m_contextParent[ CP_MASTER ]->winSetPosition(pos.x, pos.y);
+	if (BattlePanel::isOn())
+		BattlePanel::arrange();
+	else
+		m_contextParent[ CP_MASTER ]->winSetPosition(pos.x, pos.y);
 	m_contextParent[ CP_MASTER ]->winHide(FALSE);
 	setUpDownImages();
 
@@ -3250,8 +3273,15 @@ void ControlBar::updateRadarAttackGlow ()
 
 
 }
+Bool ControlBar::isStill() const
+{
+	return (m_animateWindowManager == nullptr || m_animateWindowManager->isFinished())
+		&& (m_animateWindowManagerForGenShortcuts == nullptr || m_animateWindowManagerForGenShortcuts->isFinished());
+}
+
 void ControlBar::initSpecialPowershortcutBar( Player *player)
 {
+	BattlePanel::forgetShortcuts();
 	Int i = 0;
 	for( ; i < MAX_SPECIAL_POWER_SHORTCUTS; ++i )
 	{
@@ -3309,6 +3339,7 @@ void ControlBar::initSpecialPowershortcutBar( Player *player)
 				TheWindowManager->winGetWindowFromId( m_specialPowerShortcutParent, id );
 		}
 	}
+	BattlePanel::arrangeShortcuts();
 
 }
 
@@ -3714,6 +3745,34 @@ void ControlBar::updateSpecialPowerShortcut()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool ControlBar::getSpecialPowerShortcutRegion( IRegion2D *region ) const
+{
+	if( m_specialPowerShortcutParent == nullptr || m_specialPowerShortcutParent->winIsHidden() )
+		return FALSE;
+
+	Bool found = FALSE;
+	for( Int i = 0; i < m_currentlyUsedSpecialPowersButtons; ++i )
+	{
+		GameWindow *window = m_specialPowerShortcutButtonParents[ i ];
+		if( window == nullptr || window->winIsHidden() )
+			continue;
+		ICoord2D pos, size;
+		window->winGetScreenPosition( &pos.x, &pos.y );
+		window->winGetSize( &size.x, &size.y );
+		if( !found || pos.x < region->lo.x )
+			region->lo.x = pos.x;
+		if( !found || pos.y < region->lo.y )
+			region->lo.y = pos.y;
+		if( !found || pos.x + size.x > region->hi.x )
+			region->hi.x = pos.x + size.x;
+		if( !found || pos.y + size.y > region->hi.y )
+			region->hi.y = pos.y + size.y;
+		found = TRUE;
+	}
+	return found;
+}
+
+//-------------------------------------------------------------------------------------------------
 void ControlBar::drawSpecialPowerShortcutMultiplierText()
 {
 	for( Int i = 0; i < m_currentlyUsedSpecialPowersButtons; i++ )
@@ -3831,5 +3890,11 @@ void ControlBar::setFullViewportHeight()
 
 void ControlBar::setScaledViewportHeight()
 {
+	// The new panel has gaps, and the battle goes on behind it.
+	if (BattlePanel::isOn())
+	{
+		setFullViewportHeight();
+		return;
+	}
 	TheTacticalView->setHeight(TheDisplay->getHeight() * TheGlobalData->m_viewportHeightScale);
 }

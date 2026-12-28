@@ -40,6 +40,8 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GameText.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h" // SUPERWEAPON_RESTRICT_COUNT
 #include "GameNetwork/GameInfo.h"
 #include "Common/PlayerTemplate.h"
@@ -206,7 +208,8 @@ void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myG
 
 	MultiplayerColorDefinition *def = TheMultiplayerSettings->getColor(PLAYERTEMPLATE_RANDOM);
 	Int newIndex = GadgetComboBoxAddEntry(comboArray[comboBox],
-		(isObserver)?TheGameText->fetch("GUI:None"):TheGameText->fetch("GUI:???"), def->getColor());
+		(isObserver)?TheGameText->fetch("GUI:None")
+		: MenuStyle::getLook(comboArray[comboBox]) != nullptr ? UnicodeString(MenuText::get(MenuText::RANDOM)) : TheGameText->fetch("GUI:???"), def->getColor());
 	GadgetComboBoxSetItemData(comboArray[comboBox], newIndex, (void *)-1);
 
 	if (isObserver)

@@ -138,6 +138,14 @@ void ScienceInfo::addRootSciences(ScienceVec& v) const
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+const ScienceVec &ScienceStore::getPrereqSciences(ScienceType science) const
+{
+	static const ScienceVec none;
+	const ScienceInfo *info = findScienceInfo(science);
+	return info != nullptr ? info->m_prereqSciences : none;
+}
+
+//-----------------------------------------------------------------------------
 const ScienceInfo* ScienceStore::findScienceInfo(ScienceType st) const
 {
 	for (ScienceInfoVec::const_iterator it = m_sciences.begin(); it != m_sciences.end(); ++it)

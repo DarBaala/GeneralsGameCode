@@ -1049,6 +1049,8 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 		int char_spacing = Font->Get_Char_Spacing (ch);
 		const int char_width = Font->Get_Char_Width (ch);
 
+		// TheSuperHackers @bugfix DarBaala 28/12/2026 The space at which a line ends does not start the next line.
+		bool wrapped_at_space = false;
 		bool exceeded_texture_width	= ((TextureOffset.I + char_width) >= CurrTextureSize);
 		bool encountered_break_char	= (ch == L' ' || ch == L'\n' || ch == 0);
 		bool wordBiggerThenLine = ((useHardWordWrap) && ( WrapWidth != 0 ) &&((Cursor.X + TextureOffset.I -TextureStartX + char_spacing) >= WrapWidth));
@@ -1098,6 +1100,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 						Cursor.X = 0;
 						Cursor.Y += char_height;
 						calcHotKeyX = true;
+						wrapped_at_space = true;
 					}
 				}
 
@@ -1130,7 +1133,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 			}
 		}
 
-		if (ch != L'\n' ) {
+		if (ch != L'\n' && !wrapped_at_space ) {
 
 			//
 			//	Ensure the surface is locked
@@ -1235,6 +1238,7 @@ FontCharsClass::FontCharsClass () :
 	IsBold (false)
 {
 	AlternateUnicodeFont = nullptr;
+	UsesOwnUnicode = false;
 	::memset( ASCIICharArray, 0, sizeof (ASCIICharArray) );
 }
 
@@ -1327,6 +1331,16 @@ FontCharsClass::Get_Char_Font (WCHAR ch) const
 	//	Characters outside the first 256 come from the alternate Unicode font, if there is one
 	//
 	if ( ch >= 256 && AlternateUnicodeFont && this != AlternateUnicodeFont ) {
+		if ( UsesOwnUnicode ) {
+			//	A letter that is loaded needs no question to Windows, which would cost more than drawing it.
+			if ( UnicodeCharArray != nullptr && ch >= FirstUnicodeChar && ch <= LastUnicodeChar && UnicodeCharArray[ch - FirstUnicodeChar] != nullptr ) {
+				return this;
+			}
+			WORD glyph = 0xFFFF;
+			if ( ::GetGlyphIndicesW( MemDC, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS ) == 1 && glyph != 0xFFFF ) {
+				return this;
+			}
+		}
 		return AlternateUnicodeFont;
 	}
 

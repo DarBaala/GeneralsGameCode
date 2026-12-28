@@ -52,6 +52,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/GameLOD.h"
 
+#include "GameClient/BattlePanel.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/DebugDisplay.h"
@@ -3317,7 +3318,11 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		//-----------------------------------------------------------------------------------------
 		case GameMessage::MSG_META_OPTIONS:
 
-			ToggleQuitMenu();
+			// the new window of the points closes first
+			if (BattlePanel::isOn() && TheControlBar->isPurchaseScienceVisible())
+				TheControlBar->hidePurchaseScience();
+			else
+				ToggleQuitMenu();
 			disp = DESTROY_MESSAGE;
 			break;
 

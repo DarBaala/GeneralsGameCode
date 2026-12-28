@@ -60,6 +60,8 @@
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
 #include "GameClient/GameWindowTransitions.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 static NameKeyType buttonBackKey					= NAMEKEY_INVALID;
@@ -94,6 +96,205 @@ static Bool isShuttingDown = false;
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 extern Bool DontShowMainMenu; //KRIS
 extern Bool ReplayWasPressed;
+extern void SetQuitMenuBehindSettings(Bool behind);
+
+static AvailableGameInfo *getSelectedSaveFileInfo( GameWindow *window );
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle, the same page over the main menu and over a match. The windows
+// of the layout files and their handlers stay, also the ones of the four questions.
+static const Real SAVES_LEFT = 96.0f;
+static const Real SAVES_WIDTH = 1128.0f;
+static const Real SAVES_TOP = 176.0f;
+static const Real SAVES_ROW = 44.0f;
+static const Real SAVES_FOOTER = 132.0f;	///< from the lower edge
+static const Real SAVES_BUTTON = 72.0f;
+static const Real QUESTION_WIDTH = 760.0f;
+static const Real QUESTION_PADDING = 44.0f;
+
+static UnicodeString getSavesText(MenuText::Id id)
+{
+	return UnicodeString(MenuText::get(id));
+}
+
+static Real getSavesListHeight(const MenuStyle::Page &page)
+{
+	return floorf((page.height() - SAVES_FOOTER - 40.0f - SAVES_TOP) / SAVES_ROW) * SAVES_ROW;
+}
+
+static void paintSaves(GameWindow *, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	page.shade(0.955f);
+	page.text(getSavesText(currentLayoutType == SLLT_LOAD_ONLY ? MenuText::LOAD_GAME : MenuText::ESC_SAVE), SAVES_LEFT, 52.0f, 1200.0f, 76.0f, 50.0f,
+		MenuStyle::LIGHT, MenuStyle::WHITE);
+	page.fill(SAVES_LEFT, SAVES_TOP, SAVES_WIDTH, getSavesListHeight(page), (Color)0x0DFFFFFF);
+	if (GadgetListBoxGetNumEntries(listboxGames) == 0)
+		page.text(getSavesText(MenuText::SAVES_NONE), SAVES_LEFT + 20.0f, SAVES_TOP, SAVES_WIDTH - 40.0f, SAVES_ROW + 16.0f, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+}
+
+/// The name of the chosen save as it stands in the list.
+static UnicodeString getChosenName()
+{
+	Int selected = -1;
+	GadgetListBoxGetSelected(listboxGames, &selected);
+	return selected >= 0 ? GadgetListBoxGetText(listboxGames, selected, 0) : UnicodeString();
+}
+
+/// Puts the buttons of a question under its text, so it is called before each picture. Looks like a message box.
+static void paintQuestion(GameWindow *window, const MenuStyle::Page &page)
+{
+	UnicodeString text;
+	MenuText::Id title = MenuText::SAVES_NEW;
+	NameKeyType yes = buttonSaveDescConfirm, no = buttonSaveDescCancel;
+	if (window == loadConfirm)
+	{
+		title = MenuText::SAVES_LOAD_ASK;
+		text = getSavesText(MenuText::SAVES_LOAD_TEXT);
+		yes = buttonLoadConfirm;
+		no = buttonLoadCancel;
+	}
+	else if (window == overwriteConfirm)
+	{
+		title = MenuText::SAVES_REPLACE_ASK;
+		text.format(MenuText::get(MenuText::SAVES_REPLACE_TEXT), getChosenName().str());
+		yes = buttonOverwriteConfirm;
+		no = buttonOverwriteCancel;
+	}
+	else if (window == deleteConfirm)
+	{
+		title = MenuText::SAVES_DELETE_ASK;
+		text.format(MenuText::get(MenuText::SAVES_DELETE_TEXT), getChosenName().str());
+		yes = buttonDeleteConfirm;
+		no = buttonDeleteCancel;
+	}
+	const Real inner = QUESTION_WIDTH - 2.0f * QUESTION_PADDING;
+	const Real textHeight = window == saveDesc ? 52.0f : page.paragraphHeight(text, inner, 23.0f, MenuStyle::REGULAR);
+	const Real height = 94.0f + textHeight + 40.0f + 60.0f + QUESTION_PADDING;
+	const Real left = (page.width() - QUESTION_WIDTH) * 0.5f;
+	const Real top = (page.height() - height) * 0.45f;
+	page.shade(0.6f);
+	page.fill(left, top, QUESTION_WIDTH, height, MenuStyle::LIST_BACK);
+	page.frame(left, top, QUESTION_WIDTH, height, 1.0f, MenuStyle::LINE);
+	page.text(getSavesText(title), left + QUESTION_PADDING, top + 32.0f, inner, 46.0f, 31.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	if (window == saveDesc)
+		page.place(editDesc, left + QUESTION_PADDING, top + 94.0f, inner, 52.0f);
+	else
+		page.paragraph(text, left + QUESTION_PADDING, top + 94.0f, inner, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+
+	Real x = left + QUESTION_PADDING;
+	const NameKeyType buttons[] = { yes, no };
+	for (Int i = 0; i < ARRAY_SIZE(buttons); ++i)
+	{
+		GameWindow *button = TheWindowManager->winGetWindowFromId(window, buttons[i]);
+		const Real width = max(150.0f, page.textWidth(MenuStyle::getLook(button)->title, 25.0f, MenuStyle::SEMIBOLD) + 76.0f);
+		page.place(button, x, top + height - QUESTION_PADDING - 60.0f, width, 60.0f);
+		x += width + 16.0f;
+	}
+}
+
+static void openQuestionLook(GameWindow *window, NameKeyType yes, MenuText::Id yesTitle, NameKeyType no)
+{
+	if (window->winGetParent() != parent)
+		window->winSetParent(parent);
+	MenuStyle::hideAll(window);
+	MenuStyle::Page::placeFullScreen(window);
+	MenuStyle::dress(window, MenuStyle::PAGE).paint = paintQuestion;
+	const NameKeyType keys[] = { yes, no };
+	for (Int i = 0; i < ARRAY_SIZE(keys); ++i)
+	{
+		GameWindow *button = TheWindowManager->winGetWindowFromId(window, keys[i]);
+		MenuStyle::Look &look = MenuStyle::dress(button, i == 0 ? MenuStyle::PRIMARY : MenuStyle::BUTTON);
+		look.title = getSavesText(i == 0 ? yesTitle : MenuText::CANCEL);
+		look.size = 25.0f;
+		button->winHide(FALSE);
+	}
+	if (window == saveDesc)
+	{
+		MenuStyle::dress(editDesc, MenuStyle::ENTRY).hint = getSavesText(MenuText::SAVES_NAME);
+		editDesc->winHide(FALSE);
+	}
+	paintQuestion(window, MenuStyle::Page());	// the buttons have their place before the first picture
+	window->winHide(TRUE);
+}
+
+static GameWindow *showSavesControl(const MenuStyle::Page &page, NameKeyType key, Real x, Real y, Real width, Real height)
+{
+	GameWindow *control = TheWindowManager->winGetWindowFromId(parent, key);
+	if (control->winGetParent() != parent)
+	{
+		control->winSetParent(parent);
+		control->winSetOwner(parent);
+	}
+	page.place(control, x, y, width, height);
+	control->winHide(FALSE);
+	return control;
+}
+
+/// Before the list is filled.
+static void openLook()
+{
+	if (!MenuStyle::isActive() || parent == nullptr)
+		return;
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	if (GameWindow *outer = parent->winGetParent())
+	{
+		MenuStyle::Page::placeFullScreen(outer);
+		MenuStyle::dress(outer, MenuStyle::PAGE);
+	}
+	MenuStyle::hideAll(parent);
+	MenuStyle::Page::placeFullScreen(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintSaves;
+
+	GameWindow *list = showSavesControl(page, listboxGamesKey, SAVES_LEFT, SAVES_TOP, SAVES_WIDTH, getSavesListHeight(page));
+	MenuStyle::dress(list, MenuStyle::LIST).arrow = TRUE;
+	MenuStyle::setRowHeight(list, SAVES_ROW);
+
+	const Bool canSave = currentLayoutType != SLLT_LOAD_ONLY;
+	const Real top = page.height() - SAVES_FOOTER;
+	const Real right = SAVES_LEFT + SAVES_WIDTH;
+	const Real main = 300.0f;
+	struct Button { NameKeyType key; MenuText::Id title; MenuStyle::Kind kind; };
+	const Button left[] = { { buttonBackKey, MenuText::BACK, MenuStyle::BUTTON }, { buttonDeleteKey, MenuText::SAVES_DELETE, MenuStyle::BUTTON } };
+	Real x = SAVES_LEFT;
+	for (Int i = 0; i < ARRAY_SIZE(left); ++i)
+	{
+		const Real width = page.textWidth(getSavesText(left[i].title), 26.0f, MenuStyle::REGULAR) + 76.0f;
+		MenuStyle::dress(showSavesControl(page, left[i].key, x, top, width, SAVES_BUTTON), left[i].kind).title = getSavesText(left[i].title);
+		x += width + 16.0f;
+	}
+	if (canSave)
+	{
+		MenuStyle::dress(showSavesControl(page, buttonSaveKey, right - main, top, main, SAVES_BUTTON), MenuStyle::PRIMARY).title = getSavesText(MenuText::SAVE);
+		const Real width = page.textWidth(getSavesText(MenuText::SAVES_LOAD), 26.0f, MenuStyle::REGULAR) + 76.0f;
+		MenuStyle::dress(showSavesControl(page, buttonLoadKey, right - main - 16.0f - width, top, width, SAVES_BUTTON), MenuStyle::BUTTON).title = getSavesText(MenuText::SAVES_LOAD);
+	}
+	else
+		MenuStyle::dress(showSavesControl(page, buttonLoadKey, right - main, top, main, SAVES_BUTTON), MenuStyle::PRIMARY).title = getSavesText(MenuText::SAVES_LOAD);
+
+	openQuestionLook(loadConfirm, buttonLoadConfirm, MenuText::SAVES_LOAD, buttonLoadCancel);
+	openQuestionLook(overwriteConfirm, buttonOverwriteConfirm, MenuText::SAVES_REPLACE, buttonOverwriteCancel);
+	openQuestionLook(deleteConfirm, buttonDeleteConfirm, MenuText::SAVES_DELETE, buttonDeleteCancel);
+	openQuestionLook(saveDesc, buttonSaveDescConfirm, MenuText::SAVE, buttonSaveDescCancel);
+}
+
+static void fillSaves()
+{
+	TheGameState->populateSaveGameListbox( listboxGames, currentLayoutType );
+	if (!MenuStyle::isActive())
+		return;
+	const Int count = GadgetListBoxGetNumEntries(listboxGames);
+	for (Int row = 0; row < count; ++row)
+	{
+		void *info = GadgetListBoxGetItemData(listboxGames, row);
+		for (Int column = 0; column < GadgetListBoxGetNumColumns(listboxGames); ++column)
+		{
+			const UnicodeString text = info == nullptr && column == 0 ? getSavesText(MenuText::SAVES_NEW) : GadgetListBoxGetText(listboxGames, row, column);
+			if (!text.isEmpty())
+				GadgetListBoxAddEntryText(listboxGames, text, info == nullptr ? MenuStyle::ACCENT : column == 0 ? MenuStyle::WHITE : MenuStyle::TEXT_DIM, row, column);
+		}
+		GadgetListBoxSetItemData(listboxGames, info, row);
+	}
+}
 // ------------------------------------------------------------------------------------------------
 /** Given the current layout and selection in the game listbox, update the main save/load
 	* menu buttons to be enabled or disabled */
@@ -175,11 +376,16 @@ void SaveLoadMenuInit( WindowLayout *layout, void *userData )
 	listboxGames = TheWindowManager->winGetWindowFromId( nullptr, listboxGamesKey );
 	DEBUG_ASSERTCRASH( listboxGames != nullptr, ("SaveLoadMenuInit - Unable to find games listbox") );
 
+	openLook();
+
 	// populate the listbox with the save games on disk
-	TheGameState->populateSaveGameListbox( listboxGames, currentLayoutType );
+	fillSaves();
 
 	// update the availability of the menu buttons
 	updateMenuActions();
+
+	if (MenuStyle::isActive())
+		SetQuitMenuBehindSettings(TRUE);
 
 }
 
@@ -238,17 +444,19 @@ void SaveLoadMenuFullScreenInit( WindowLayout *layout, void *userData )
 	listboxGames = TheWindowManager->winGetWindowFromId( nullptr, listboxGamesKey );
 	DEBUG_ASSERTCRASH( listboxGames != nullptr, ("SaveLoadMenuInit - Unable to find games listbox") );
 
+	openLook();
+
 	// populate the listbox with the save games on disk
-	TheGameState->populateSaveGameListbox( listboxGames, currentLayoutType );
+	fillSaves();
 
 	// update the availability of the menu buttons
 	updateMenuActions();
 
 	layout->hide(FALSE);
-	justEntered = TRUE;
+	justEntered = !MenuStyle::isActive();
 	initialGadgetDelay = 2;
 	if(parent)
-		parent->winHide(TRUE);
+		parent->winHide(justEntered);
 	isShuttingDown = false;
 }
 
@@ -259,7 +467,7 @@ void SaveLoadMenuShutdown( WindowLayout *layout, void *userData )
 {
 
 	Bool popImmediate = *(Bool *)userData;
-	if( popImmediate )
+	if( popImmediate || MenuStyle::isActive() )
 	{
 
 		layout->hide( TRUE );
@@ -330,6 +538,19 @@ WindowMsgHandledType SaveLoadMenuInput( GameWindow *window, UnsignedInt msg, Win
 					//
 					if( BitIsSet( state, KEY_STATE_UP ) )
 					{
+						// An open question is answered with Cancel first.
+						GameWindow *const questions[] = { loadConfirm, overwriteConfirm, deleteConfirm, saveDesc };
+						const NameKeyType cancels[] = { buttonLoadCancel, buttonOverwriteCancel, buttonDeleteCancel, buttonSaveDescCancel };
+						for( Int i = 0; i < ARRAY_SIZE( questions ); ++i )
+						{
+							if( !questions[i]->winIsHidden() )
+							{
+								GameWindow *cancel = TheWindowManager->winGetWindowFromId( questions[i], cancels[i] );
+								TheWindowManager->winSendSystemMsg( window, GBM_SELECTED, (WindowMsgData)cancel, cancels[i] );
+								return MSG_HANDLED;
+							}
+						}
+
 						GameWindow *button = TheWindowManager->winGetWindowFromId( parent, buttonBackKey );
 
 						//Kris: Patch 1.01 - November 12, 2003
@@ -441,6 +662,7 @@ static void closeSaveMenu( GameWindow *window )
 
 	if(isPopup)
 	{
+		SetQuitMenuBehindSettings(FALSE);
 		WindowLayout *saveLoadMenuLayout = window->winGetLayout();
 		if( saveLoadMenuLayout )
 			saveLoadMenuLayout->hide( TRUE );
@@ -722,7 +944,7 @@ WindowMsgHandledType SaveLoadMenuSystem( GameWindow *window, UnsignedInt msg,
 					DeleteFile( filepath.str() );
 
 					// repopulate the listbox
-					TheGameState->populateSaveGameListbox( listboxGames, currentLayoutType );
+					fillSaves();
 
 				}
 

@@ -57,7 +57,10 @@
 #include "GameClient/GadgetSlider.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchSetupLook.h"
+#include "GameClient/MenuText.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
@@ -397,17 +400,26 @@ static void playerTooltip(GameWindow *window,
 }
 */
 
+static UnicodeString getGameSpeedText( Int sliderPos )
+{
+	UnicodeString text;
+	// TheSuperHackers @tweak The top position is the normal speed with the render fps limit switched off.
+	if(sliderPos > GREATER_NO_FPS_LIMIT)
+		text = UnicodeString(MenuText::get(MenuText::SPEED_UNLIMITED));
+	// TheSuperHackers @tweak The slider is the game speed in logic frames per second. Show it relative to the normal speed.
+	else
+		text.format(L"%d%%", (sliderPos * 100 + LOGICFRAMES_PER_SECOND / 2) / LOGICFRAMES_PER_SECOND);
+	return text;
+}
+
 void setFPSTextBox( Int sliderPos )
 {
 	if(!staticTextGameSpeed)
 		return;
-	UnicodeString text;
 	staticTextGameSpeed->winEnable(TRUE);
+	GadgetStaticTextSetText(staticTextGameSpeed, getGameSpeedText(sliderPos));
 	if(sliderPos > GREATER_NO_FPS_LIMIT)
 	{
-		// TheSuperHackers @tweak The top position is the normal speed with the render fps limit switched off.
-		text.set(L"UNCAP");
-		GadgetStaticTextSetText(staticTextGameSpeed, text);
 		return;
 	}
 	else if( sliderPos == LOGICFRAMES_PER_SECOND )
@@ -415,9 +427,6 @@ void setFPSTextBox( Int sliderPos )
 		// set different color
 		staticTextGameSpeed->winEnable(FALSE);
 	}
-	// TheSuperHackers @tweak The slider is the game speed in logic frames per second. Show it relative to the normal speed.
-	text.format(L"%d%%", (sliderPos * 100 + LOGICFRAMES_PER_SECOND / 2) / LOGICFRAMES_PER_SECOND);
-	GadgetStaticTextSetText(staticTextGameSpeed, text);
 }
 
 void reallyDoStart()
@@ -1354,6 +1363,43 @@ static void handleLimitSuperweaponsClick()
 
 
 //-------------------------------------------------------------------------------------------------
+/** The windows for the look of the menus, see MatchSetupLook */
+//-------------------------------------------------------------------------------------------------
+static GameInfo *getSkirmishGame()
+{
+	return TheSkirmishGameInfo;
+}
+
+static void openSkirmishLook()
+{
+	MatchSetupLook::Setup setup;
+	setup.getGame = getSkirmishGame;
+	setup.parent = parentSkirmishGameOptions;
+	setup.playerCombo = comboBoxPlayer;
+	setup.colorCombo = comboBoxColor;
+	setup.armyCombo = comboBoxPlayerTemplate;
+	setup.teamCombo = comboBoxTeam;
+	setup.startSpot = buttonMapStartPosition;
+	setup.playerName = textEntryPlayerName;
+	setup.map = windowMap;
+	setup.mapName = textEntryMapDisplay;
+	setup.chooseMap = buttonSelectMap;
+	setup.cash = comboBoxStartingCash;
+	setup.limitSuperweapons = checkBoxLimitSuperweapons;
+	setup.start = buttonStart;
+	setup.back = buttonExit;
+	setup.speed = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, sliderGameSpeedID );
+	setup.getSpeedText = getGameSpeedText;
+	setup.honors = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, NAMEKEY("SkirmishGameOptionsMenu.wnd:ListboxInfo") );
+	setup.resetHonors = buttonReset;
+	static const char *const s_statistics[] = { "SkirmishGameOptionsMenu.wnd:StaticTextWinsValue", "SkirmishGameOptionsMenu.wnd:StaticTextLossesValue",
+		"SkirmishGameOptionsMenu.wnd:StaticTextStreakValue", "SkirmishGameOptionsMenu.wnd:StaticTextBestStreakValue" };
+	for (Int i = 0; i < 4; ++i)
+		setup.statistics[i] = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, NAMEKEY(s_statistics[i]) );
+	MatchSetupLook::open(setup);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Initialize the Gadgets Options Menu */
 //-------------------------------------------------------------------------------------------------
 void InitSkirmishGameGadgets()
@@ -1478,6 +1524,7 @@ void InitSkirmishGameGadgets()
 //			buttonStartPosition[i]->winHide(TRUE); // not using these right now
 	}
 
+	openSkirmishLook();
 	populateSkirmishBattleHonors();
 }
 
@@ -1768,7 +1815,8 @@ void SkirmishGameOptionsMenuShutdown( WindowLayout *layout, void *userData )
 //	layout->hide( TRUE );
 
 	// our shutdown is complete
-	TheTransitionHandler->reverse("SkirmishGameOptionsMenuFade");
+	if (!MatchSetupLook::isOpen())
+		TheTransitionHandler->reverse("SkirmishGameOptionsMenuFade");
 
 }
 
@@ -1781,6 +1829,9 @@ void SkirmishGameOptionsMenuUpdate( WindowLayout * layout, void *userData)
 	{
 		SignalUIInteraction(SHELL_SCRIPT_HOOK_SKIRMISH_ENTERED_FROM_GAME);
 	}
+
+	if (!layout->isHidden())
+		MatchSetupLook::update();
 
 	if(justEntered)
 	{
@@ -1799,7 +1850,8 @@ void SkirmishGameOptionsMenuUpdate( WindowLayout * layout, void *userData)
 	// in which case this transition isn't wanted until the load is done.
 	if(stillNeedsToSetOptions && !TheGameLogic->isLoadingMap())
 	{
-		TheTransitionHandler->setGroup("SkirmishGameOptionsMenuFade");
+		if (!MatchSetupLook::isOpen())
+			TheTransitionHandler->setGroup("SkirmishGameOptionsMenuFade");
 		stillNeedsToSetOptions = FALSE;
 	}
 
@@ -1866,6 +1918,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
 			{
 				if (windowMap)
 					windowMap->winSetUserData(nullptr);
+				MatchSetupLook::close(window);
 
 				break;
 			}
@@ -2125,7 +2178,8 @@ void populateSkirmishBattleHonors()
 	}
 
 	ResetBattleHonorInsertion();
-	GadgetListBoxAddEntryImage(list, nullptr, 0, 0, 10, 10, TRUE, GameMakeColor(255,255,255,255));
+	const Int gap = MenuStyle::getLook(list) != nullptr ? MenuStyle::Page().pixels(10.0f) : 10;
+	GadgetListBoxAddEntryImage(list, nullptr, 0, 0, gap, gap, TRUE, GameMakeColor(255,255,255,255));
 
 	// FIRST ROW OF HONORS
 	row = 1; column = 0;
@@ -2240,7 +2294,7 @@ void populateSkirmishBattleHonors()
 	// TEST FOR BATTLE TANK HONOR
 	InsertBattleHonor(list, TheMappedImageCollection->findImageByName("HonorBattleTank"), (honors & BATTLE_HONOR_BATTLE_TANK),
 		BATTLE_HONOR_BATTLE_TANK, row, column);
-	GadgetListBoxAddEntryImage(list, nullptr, 2, 0, 10, 10, TRUE, GameMakeColor(255,255,255,255));
+	GadgetListBoxAddEntryImage(list, nullptr, 2, 0, gap, gap, TRUE, GameMakeColor(255,255,255,255));
 
 	// NEXT ROW OF HONORS
 	row = 3; column = 0;

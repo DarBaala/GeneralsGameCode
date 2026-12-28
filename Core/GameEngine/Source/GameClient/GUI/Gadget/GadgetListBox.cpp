@@ -323,7 +323,7 @@ static void computeTotalHeight( GameWindow *window )
 			if(cellHeight > tempHeight)
 				tempHeight = cellHeight;
 		}
-		list->listData[i].height = tempHeight;
+		list->listData[i].height = tempHeight + list->rowPad;
 		height += (list->listData[i].height + 1);
 		list->listData[i].listHeight = height;
 	}
@@ -514,6 +514,7 @@ static Int addEntry( UnicodeString *string, Int color, Int row, Int column, Game
 		}
 
 		displayString->getSize( nullptr, &rowHeight );
+		rowHeight += list->rowPad;
 		if (rowHeight > oldRowHeight)
 		{
 			totalHeight = oldTotalHeight + (rowHeight - oldRowHeight);

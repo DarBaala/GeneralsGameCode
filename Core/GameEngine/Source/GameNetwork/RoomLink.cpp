@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameClient/MenuText.h"
 #include "GameNetwork/RoomLink.h"
 #include "GameNetwork/udp.h"
 #include "Common/GameChoice.h"
@@ -145,16 +146,16 @@ namespace
 	const WideChar *errorText(const char *word)
 	{
 		if (strcmp(word, "login") == 0)
-			return L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0432\x043E\x0439\x0442\x0438 \x0432 \x0441\x0435\x0442\x044C \x043A\x043E\x043C\x043D\x0430\x0442. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435 \x043A \x0438\x043D\x0442\x0435\x0440\x043D\x0435\x0442\x0443.";
+			return MenuText::get(MenuText::ROOM_ERROR_LOGIN);
 		if (strcmp(word, "notfound") == 0)
-			return L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0441 \x0442\x0430\x043A\x0438\x043C \x043A\x043E\x0434\x043E\x043C \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430.";
+			return MenuText::get(MenuText::ROOM_ERROR_NOT_FOUND);
 		if (strcmp(word, "full") == 0)
-			return L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043F\x043E\x043B\x043D\x0435\x043D\x0430.";
+			return MenuText::get(MenuText::ROOM_ERROR_FULL);
 		if (strcmp(word, "locked") == 0)
-			return L"\x0412 \x044D\x0442\x043E\x0439 \x043A\x043E\x043C\x043D\x0430\x0442\x0435 \x0443\x0436\x0435 \x0438\x0434\x0451\x0442 \x043C\x0430\x0442\x0447.";
+			return MenuText::get(MenuText::ROOM_ERROR_LOCKED);
 		if (strcmp(word, "network") == 0)
-			return L"\x041E\x0448\x0438\x0431\x043A\x0430 \x0441\x0435\x0442\x0438. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435 \x043A \x0438\x043D\x0442\x0435\x0440\x043D\x0435\x0442\x0443.";
-		return L"\x0412\x043D\x0443\x0442\x0440\x0435\x043D\x043D\x044F\x044F \x043E\x0448\x0438\x0431\x043A\x0430 \x043F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x044B \x043A\x043E\x043C\x043D\x0430\x0442.";
+			return MenuText::get(MenuText::ROOM_ERROR_NETWORK);
+		return MenuText::get(MenuText::ROOM_ERROR_INTERNAL);
 	}
 
 	// ------------------------------------------------------------------------------------------------ pipe threads
@@ -528,7 +529,7 @@ namespace
 				return;
 			startRecovery(s_state == STATE_IN_ROOM ? s_code : s_recoverCode);
 			resetRoom();
-			s_error = L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 \x0437\x0430\x043A\x0440\x044B\x0442\x0430.";
+			s_error = MenuText::get(MenuText::ROOM_CLOSED);
 			if (s_state == STATE_IN_ROOM || s_state == STATE_WAITING)
 				setState(STATE_READY);
 		}
@@ -746,7 +747,7 @@ Bool start()
 		WSADATA data;
 		if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
 		{
-			fail(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C \x0441\x0435\x0442\x044C Windows \x0434\x043B\x044F \x043A\x043E\x043C\x043D\x0430\x0442.");
+			fail(MenuText::get(MenuText::ROOM_ERROR_WINDOWS));
 			return FALSE;
 		}
 		s_wsaStarted = TRUE;
@@ -755,7 +756,7 @@ Bool start()
 	const SOCKET parking = (s_parking != INVALID_SOCKET) ? s_parking : openParking(&parkingPort);
 	if (parking == INVALID_SOCKET)
 	{
-		fail(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C \x0441\x0435\x0442\x044C Windows \x0434\x043B\x044F \x043A\x043E\x043C\x043D\x0430\x0442.");
+		fail(MenuText::get(MenuText::ROOM_ERROR_WINDOWS));
 		return FALSE;
 	}
 	UnsignedShort gamePort = 0;
@@ -778,8 +779,8 @@ Bool start()
 	{
 		if (s_recoverCode.isEmpty())
 			closeAllSockets();
-		fail(missing ? L"\x041D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430 \x043F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 NMTEGRooms.exe. \x041F\x0435\x0440\x0435\x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x0438\x0433\x0440\x0443."
-			: L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x044C \x043F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0443 \x043A\x043E\x043C\x043D\x0430\x0442 NMTEGRooms.exe.");
+		fail(missing ? MenuText::get(MenuText::ROOM_ERROR_NO_PROGRAM)
+			: MenuText::get(MenuText::ROOM_ERROR_START));
 		return FALSE;
 	}
 	MatchLog::event("rooms: the helper was started");
@@ -848,7 +849,7 @@ void update()
 	}
 	if (ended || (s_process != nullptr && WaitForSingleObject(s_process, 0) == WAIT_OBJECT_0))
 	{
-		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435\x043E\x0436\x0438\x0434\x0430\x043D\x043D\x043E \x0437\x0430\x0432\x0435\x0440\x0448\x0438\x043B\x0430\x0441\x044C.");
+		fail(MenuText::get(MenuText::ROOM_ERROR_ENDED));
 		return;
 	}
 	// the room of the match again, after a failed attempt
@@ -869,7 +870,7 @@ void update()
 
 	const UnsignedInt waited = now - s_stateTime;
 	if (s_state == STATE_STARTING && waited > READY_TIMEOUT)
-		fail(L"\x041F\x0440\x043E\x0433\x0440\x0430\x043C\x043C\x0430 \x043A\x043E\x043C\x043D\x0430\x0442 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442.");
+		fail(MenuText::get(MenuText::ROOM_ERROR_SILENT));
 	else if (s_state == STATE_WAITING && waited > REQUEST_TIMEOUT)
 	{
 		s_error = errorText("network");
@@ -904,7 +905,7 @@ void join(const AsciiString &code)
 	}
 	if (clean.isEmpty())
 	{
-		s_error = L"\x0412\x0432\x0435\x0434\x0438\x0442\x0435 \x043A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B.";
+		s_error = MenuText::get(MenuText::ROOM_NO_CODE);
 		changed();
 		return;
 	}
@@ -958,9 +959,9 @@ UnicodeString getStatusText()
 	switch (s_state)
 	{
 		case STATE_OFF: break;
-		case STATE_STARTING: text = L"\x041F\x043E\x0434\x043A\x043B\x044E\x0447\x0435\x043D\x0438\x0435 \x043A \x0441\x0435\x0442\x0438 \x043A\x043E\x043C\x043D\x0430\x0442..."; break;
-		case STATE_READY: text = L"\x0421\x043E\x0437\x0434\x0430\x0439\x0442\x0435 \x043A\x043E\x043C\x043D\x0430\x0442\x0443 \x0438\x043B\x0438 \x0432\x0432\x0435\x0434\x0438\x0442\x0435 \x043A\x043E\x0434 \x043A\x043E\x043C\x043D\x0430\x0442\x044B \x0434\x0440\x0443\x0433\x0430."; break;
-		case STATE_WAITING: text = L"\x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435..."; break;
+		case STATE_STARTING: text = MenuText::get(MenuText::ROOM_STARTING); break;
+		case STATE_READY: text = MenuText::get(MenuText::ROOM_READY); break;
+		case STATE_WAITING: text = MenuText::get(MenuText::ROOM_WAITING); break;
 		case STATE_IN_ROOM:
 		{
 			UnicodeString code;
@@ -970,17 +971,17 @@ UnicodeString getStatusText()
 			if (s_ownerNumber != s_myNumber && owner != PEER_DIRECT && owner != PEER_RELAY)
 			{
 				if (timeGetTime() - s_stateTime < OWNER_LINK_HINT)
-					text.format(L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 %ls. \x0421\x043E\x0435\x0434\x0438\x043D\x044F\x044E\x0441\x044C \x0441 \x0445\x043E\x0437\x044F\x0438\x043D\x043E\x043C...", code.str());
+					text.format(MenuText::get(MenuText::ROOM_JOINING), code.str());
 				else
-					text = L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0445\x043E\x0437\x044F\x0438\x043D\x043E\x043C. \x0412\x044B\x043A\x043B\x044E\x0447\x0438\x0442\x0435 VPN \x0438\x043B\x0438 \x0438\x0433\x0440\x0430\x0439\x0442\x0435 \x0447\x0435\x0440\x0435\x0437 Radmin.";
+					text = MenuText::get(MenuText::ROOM_NO_LINK);
 				break;
 			}
-			text.format(L"\x041A\x043E\x043C\x043D\x0430\x0442\x0430 %ls", code.str());
+			text.format(MenuText::get(MenuText::ROOM_NAME), code.str());
 			break;
 		}
 		case STATE_FAILED:
 			// "Something went wrong. Try again." (the message box shows the full error; the state line has two lines only)
-			text = L"\x0427\x0442\x043E-\x0442\x043E \x043F\x043E\x0448\x043B\x043E \x043D\x0435 \x0442\x0430\x043A. \x041F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0435\x0449\x0451 \x0440\x0430\x0437.";
+			text = MenuText::get(MenuText::ROOM_FAILED);
 			break;
 	}
 	return text;

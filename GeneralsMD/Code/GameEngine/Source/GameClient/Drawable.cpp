@@ -72,6 +72,7 @@
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
+#include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"
 #include "GameClient/ParticleSys.h"
@@ -3639,6 +3640,10 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
 		}
 		return;
 	}
+
+	// the battle stands still behind the menu, and its words would shine through
+	if( GetQuitMenuCover() < 0 )
+		return;
 
 	//if( obj->isEffectivelyDead() )
 	//{

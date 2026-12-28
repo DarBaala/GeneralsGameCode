@@ -19,6 +19,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameNetwork/AdapterChoice.h"
+#include "GameClient/MenuText.h"
 #include "GameNetwork/networkutil.h"
 
 #include <ipmib.h>	// MIB_IPADDRTABLE and MIB_IFROW, without the winsock2 headers that clash with the winsock.h of the game
@@ -176,9 +177,9 @@ const wchar_t *AdapterChoice::kindText(Kind kind)
 	{
 	case KIND_RADMIN: return L"Radmin VPN";
 	case KIND_HAMACHI: return L"Hamachi";
-	case KIND_HOME: return L"\x0434\x043E\x043C\x0430\x0448\x043D\x044F\x044F \x0441\x0435\x0442\x044C / home network";
-	case KIND_OTHER: return L"\x0434\x0440\x0443\x0433\x0430\x044F \x0441\x0435\x0442\x044C / other network";
-	default: return L"\x044D\x0442\x043E\x0442 \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440 / this computer";
+	case KIND_HOME: return MenuText::get(MenuText::NET_HOME);
+	case KIND_OTHER: return MenuText::get(MenuText::NET_OTHER);
+	default: return MenuText::get(MenuText::NET_THIS);
 	}
 }
 

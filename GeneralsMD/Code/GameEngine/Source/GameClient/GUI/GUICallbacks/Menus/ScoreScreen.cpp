@@ -97,9 +97,13 @@
 #include "GameNetwork/NetworkDefs.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/GameSpyOverlay.h"
+#include "GameNetwork/NetworkInterface.h"
+#include "GameNetwork/RoomLink.h"
 #include "GameNetwork/GameSpy/BuddyThread.h"
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/ScoreScreenLook.h"
 #include "GameClient/ChallengeGenerals.h"
 
 
@@ -191,6 +195,135 @@ void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color)
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 
+// TheSuperHackers @feature DarBaala 28/12/2026 The new look of this screen and the word about who won.
+static ScoreScreenLook::Screen s_look;
+
+/// The local player is out of the match and has no ally who could still win it.
+static Bool hasLostWithAllAllies()
+{
+	if (!TheVictoryConditions->isLocalDefeat())
+		return FALSE;
+	const Player *local = ThePlayerList->getLocalPlayer();
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		Player *player = ThePlayerList->getPlayerFromSlotIndex(i);
+		if (player != nullptr && player != local && !player->isPlayerObserver() && local->getRelationship(player->getDefaultTeam()) == ALLIES
+				&& !TheVictoryConditions->hasSinglePlayerBeenDefeated(player))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/// Only a result that is certain. It is asked before the match is cleared.
+static ScoreScreenLook::Result findResult()
+{
+	if (TheGameLogic->isInReplayGame())
+		return ScoreScreenLook::RESULT_UNKNOWN;
+
+	if (TheGameLogic->isInSkirmishGame() || TheGameLogic->isInLanGame() || TheGameLogic->isInInternetGame())
+	{
+		if (TheVictoryConditions->amIObserver() || TheGameInfo == nullptr || TheGameInfo->isSandbox())
+			return ScoreScreenLook::RESULT_UNKNOWN;
+		if (!TheGameLogic->isInSkirmishGame())
+		{
+			// the copies of the players may not agree about the end
+			if (TheNetwork != nullptr && TheNetwork->sawCRCMismatch())
+				return ScoreScreenLook::RESULT_UNKNOWN;
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				const GameSlot *slot = TheGameInfo->getConstSlot(i);
+				if (slot != nullptr && slot->disconnected() && slot->getPlayerTemplate() != PLAYERTEMPLATE_OBSERVER)
+					return ScoreScreenLook::RESULT_UNKNOWN;
+			}
+		}
+		if (TheVictoryConditions->isLocalAlliedVictory())
+			return ScoreScreenLook::RESULT_VICTORY;
+		if (TheVictoryConditions->isLocalAlliedDefeat() || hasLostWithAllAllies())
+			return ScoreScreenLook::RESULT_DEFEAT;
+		return ScoreScreenLook::RESULT_UNKNOWN;
+	}
+
+	if (TheCampaignManager->isVictorious())
+		return ScoreScreenLook::RESULT_VICTORY;
+	// lost by the scripts of the mission, not left
+	return TheScriptEngine->isGameEnding() ? ScoreScreenLook::RESULT_DEFEAT : ScoreScreenLook::RESULT_UNKNOWN;
+}
+
+static MenuText::Id findMode()
+{
+	if (TheGameLogic->isInReplayGame())
+		return MenuText::SCORE_REPLAY;
+	if (TheGameLogic->isInInternetGame())
+		return MenuText::ONLINE;
+	if (TheGameLogic->isInLanGame())
+		return RoomLink::isInRoom() ? MenuText::FRIENDS : MenuText::LAN;
+	if (TheGameLogic->isInSkirmishGame())
+		return MenuText::SKIRMISH;
+	Campaign *campaign = TheCampaignManager->getCurrentCampaign();
+	return campaign != nullptr && campaign->isChallengeCampaign() ? MenuText::SCORE_CHALLENGE : MenuText::SCORE_CAMPAIGN;
+}
+
+static UnicodeString findMapName()
+{
+	const Bool isMission = !TheGameLogic->isInReplayGame() && !TheGameLogic->isInSkirmishGame() && !TheGameLogic->isInLanGame() && !TheGameLogic->isInInternetGame();
+	if (isMission)
+	{
+		const Mission *mission = TheCampaignManager->getCurrentMission();
+		if (mission == nullptr || mission->m_locationNameLabel.isEmpty())
+			return UnicodeString::TheEmptyString;
+		Bool exists = FALSE;
+		const UnicodeString place = TheGameText->fetch(mission->m_locationNameLabel, &exists);
+		return exists ? place : UnicodeString::TheEmptyString;
+	}
+	const MapMetaData *map = TheMapCache->findMap(TheGameInfo != nullptr && TheGameInfo->getMap().isNotEmpty() ? TheGameInfo->getMap() : TheGlobalData->m_mapName);
+	if (map == nullptr)
+		return UnicodeString::TheEmptyString;
+	// without the number of players at its end: Twilight Flame (8)
+	UnicodeString name = map->m_displayName;
+	const WideChar *number = wcsrchr(name.str(), L'(');
+	if (number != nullptr && number > name.str() && name.getCharAt(name.getLength() - 1) == L')')
+		name.truncateTo((Int)(number - name.str()));
+	name.trim();
+	return name;
+}
+
+static void rememberMatch()
+{
+	s_look = ScoreScreenLook::Screen();
+	s_look.result = findResult();
+	s_look.mode = findMode();
+	s_look.map = findMapName();
+	const Bool hasEndFrame = s_look.result != ScoreScreenLook::RESULT_UNKNOWN && TheVictoryConditions->getEndFrame() != 0;
+	s_look.seconds = (hasEndFrame ? TheVictoryConditions->getEndFrame() : TheGameLogic->getFrame()) / LOGICFRAMES_PER_SECOND;
+	if (TheGameLogic->isInReplayGame())
+		s_look.nextTitle = MenuText::SCORE_NEXT_REPLAY;
+}
+
+/// It would show the old frames again.
+static void showOldTransition()
+{
+	if (!MenuStyle::isActive())
+		TheTransitionHandler->setGroup("ScoreScreenShow");
+}
+
+static void openLook()
+{
+	s_look.parent = parent;
+	s_look.exit = buttonOk;
+	s_look.next = buttonContinue;
+	s_look.buddies = buttonBuddies;
+	s_look.saveReplay = TheWindowManager->winGetWindowFromId(parent, buttonSaveReplayID);
+	s_look.gameSaved = staticTextGameSaved;
+	s_look.chatList = listboxChatWindowScoreScreen;
+	s_look.chatEntry = textEntryChat;
+	s_look.chatSend = buttonChat;
+	s_look.advice = listboxAcademyWindowScoreScreen;
+	s_look.portrait = challengePortrait;
+	s_look.portraitTitle = challengeWinLossText;
+	s_look.portraitText = challengeRemarks;
+	ScoreScreenLook::open(s_look);
+}
+
 void startNextCampaignGame()
 {
 	// TheSuperHackers @bugfix DarBaala 28/12/2026 Do not open the main menu in between: it asked for the scene behind the menu,
@@ -268,6 +401,7 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 
 	DontShowMainMenu = TRUE; //KRIS
 	buttonIsFinishCampaign = FALSE;
+	rememberMatch();
 
 	//Store the keys so we have them later
 	parentID = TheNameKeyGenerator->nameToKey( "ScoreScreen.wnd:ParentScoreScreen" );
@@ -326,13 +460,13 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		if (TheRecorder->isMultiplayer())
 		{
 			initReplayMultiPlayer();
-			TheTransitionHandler->setGroup("ScoreScreenShow");
+			showOldTransition();
 		}
 		else
 		{
 			overidePlayerDisplayName = TRUE;
 			initReplaySinglePlayer();
-			TheTransitionHandler->setGroup("ScoreScreenShow");
+			showOldTransition();
 		}
 	}
 	else
@@ -340,17 +474,17 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		if(TheGameLogic->isInInternetGame())
 		{
 			initInternetMultiPlayer();
-			TheTransitionHandler->setGroup("ScoreScreenShow");
+			showOldTransition();
 		}
 		else if( TheGameLogic->isInLanGame())
 		{
 			initLANMultiPlayer();
-			TheTransitionHandler->setGroup("ScoreScreenShow");
+			showOldTransition();
 		}
 		else if( TheGameLogic->isInSkirmishGame())
 		{
 			initSkirmish();
-			TheTransitionHandler->setGroup("ScoreScreenShow");
+			showOldTransition();
 		}
 		else
 		{
@@ -368,6 +502,9 @@ void ScoreScreenInit( WindowLayout *layout, void *userData )
 		buttonSaveReplay->winHide(TRUE);
 	}
 
+	// a mission is only complete in finishSinglePlayerInit
+	if (!s_needToFinishSinglePlayerInit)
+		openLook();
 
 	// Make Sure the layout is visible
 	layout->hide( FALSE );
@@ -843,6 +980,7 @@ void finishSinglePlayerInit()
 		if(TheCampaignManager->getCurrentMap().isEmpty())
 		{
 			GadgetButtonSetText(buttonContinue, TheGameText->fetch("GUI:EndCampaign"));
+			s_look.nextTitle = MenuText::SCORE_END_CAMPAIGN;
 			buttonIsFinishCampaign = TRUE;
 			// mark us as having completed the campaign
 			Campaign* campaign = TheCampaignManager->getCurrentCampaign();
@@ -956,6 +1094,7 @@ void finishSinglePlayerInit()
 		}
 
 		GadgetButtonSetText(buttonContinue, TheGameText->fetch("GUI:Retry"));
+		s_look.nextTitle = MenuText::SCORE_RETRY;
 
 	}
 
@@ -997,7 +1136,8 @@ void finishSinglePlayerInit()
 	// need to do this here
 	if ( TheCampaignManager->getCurrentCampaign() &&
 	 !TheCampaignManager->getCurrentCampaign()->isChallengeCampaign())
-		TheTransitionHandler->setGroup("ScoreScreenShow");
+		showOldTransition();
+	openLook();
 }
 
 /** Special Init path for making this a single player replay Score Screen */
@@ -1520,6 +1660,8 @@ void populatePlayerInfo( Player *player, Int pos)
 
 	if( player == ThePlayerList->getLocalPlayer() )
 	{
+		s_look.ownRow = pos;
+
 		//Handle academy stats
 		if( listboxAcademyWindowScoreScreen )
 		{

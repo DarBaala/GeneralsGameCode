@@ -58,6 +58,8 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
@@ -89,6 +91,72 @@ void ShowReplaySavedPopup(Bool show)
 		} else {
 			replaySavedParent->winHide(TRUE);
 		}
+	}
+}
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The window in the look of MenuStyle, over the score screen.
+static const Real BOX_WIDTH = 1200.0f;
+static const Real BOX_HEIGHT = 780.0f;
+static const Real SAVED_WIDTH = 520.0f;
+static const Real SAVED_HEIGHT = 130.0f;
+
+static void paintReplayBox(GameWindow *, const MenuStyle::Page &page)
+{
+	const Real x = (page.width() - BOX_WIDTH) * 0.5f;
+	const Real y = (page.height() - BOX_HEIGHT) * 0.5f;
+	page.shade(0.6f);
+	page.glass(x, y, BOX_WIDTH, BOX_HEIGHT);
+	page.text(UnicodeString(MenuText::get(MenuText::SCORE_SAVE_REPLAY)), x + 40.0f, y + 28.0f, BOX_WIDTH - 80.0f, 52.0f, 34.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+}
+
+static void paintReplaySaved(GameWindow *, const MenuStyle::Page &page)
+{
+	const Real x = (page.width() - SAVED_WIDTH) * 0.5f;
+	const Real y = (page.height() - SAVED_HEIGHT) * 0.5f;
+	page.shade(0.6f);
+	page.glass(x, y, SAVED_WIDTH, SAVED_HEIGHT);
+	page.text(UnicodeString(MenuText::get(MenuText::SCORE_REPLAY_SAVED)), x, y, SAVED_WIDTH, SAVED_HEIGHT, 28.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER);
+}
+
+static GameWindow *showControl(const MenuStyle::Page &page, NameKeyType key, Real x, Real y, Real width, Real height)
+{
+	GameWindow *control = TheWindowManager->winGetWindowFromId(parent, key);
+	if (control->winGetParent() != parent)
+	{
+		control->winSetParent(parent);
+		control->winSetOwner(parent);
+	}
+	page.place(control, x, y, width, height);
+	control->winHide(FALSE);
+	return control;
+}
+
+static void openLook()
+{
+	if (!MenuStyle::isActive() || parent == nullptr)
+		return;
+	const MenuStyle::Page page;
+	const Real x = (page.width() - BOX_WIDTH) * 0.5f + 40.0f;
+	const Real y = (page.height() - BOX_HEIGHT) * 0.5f;
+	const Real width = BOX_WIDTH - 80.0f;
+	MenuStyle::hideAll(parent);
+	MenuStyle::Page::placeFullScreen(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintReplayBox;
+
+	GameWindow *list = showControl(page, listboxGamesKey, x, y + 100.0f, width, 12.0f * 40.0f + 8.0f);
+	MenuStyle::dress(list, MenuStyle::LIST);
+	MenuStyle::setRowHeight(list, 40.0f);
+	MenuStyle::dress(showControl(page, textEntryReplayNameKey, x, y + 612.0f, width, 48.0f), MenuStyle::ENTRY).hint = UnicodeString(MenuText::get(MenuText::SCORE_REPLAY_NAME));
+	MenuStyle::dress(showControl(page, buttonBackKey, x, y + 684.0f, 200.0f, 64.0f), MenuStyle::BUTTON).title = UnicodeString(MenuText::get(MenuText::BACK));
+	MenuStyle::dress(showControl(page, buttonSaveKey, x + width - 300.0f, y + 684.0f, 300.0f, 64.0f), MenuStyle::PRIMARY).title = UnicodeString(MenuText::get(MenuText::SAVE));
+
+	if (replaySavedParent != nullptr)
+	{
+		if (replaySavedParent->winGetParent() != nullptr && replaySavedParent->winGetParent() != parent)
+			replaySavedParent->winSetParent(parent);	// its old frame is hidden
+		MenuStyle::hideAll(replaySavedParent);
+		MenuStyle::Page::placeFullScreen(replaySavedParent);
+		MenuStyle::dress(replaySavedParent, MenuStyle::PAGE).paint = paintReplaySaved;
 	}
 }
 
@@ -128,6 +196,7 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 	}
 
 	ShowReplaySavedPopup(FALSE);
+	openLook();
 
 	// enable the menu action buttons
 	GameWindow *buttonFrame = TheWindowManager->winGetWindowFromId( parent, NAMEKEY( "PopupReplay.wnd:MenuButtonFrame" ) );

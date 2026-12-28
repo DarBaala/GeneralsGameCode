@@ -788,6 +788,17 @@ public:
 	void triggerRadarAttackGlow();
 
 	void drawSpecialPowerShortcutMultiplierText();
+	/// The place of the shown shortcuts on the screen. FALSE if there are none.
+	Bool getSpecialPowerShortcutRegion( IRegion2D *region ) const;
+
+	// For the new look, see BattlePanel.
+	ControlBarStages getControlBarStage() const { return m_currentControlBarStage; }
+	GameWindow *getSpecialPowerShortcutParent() const { return m_specialPowerShortcutParent; }
+	GameWindow *getSpecialPowerShortcutButton( Int index ) const { return m_specialPowerShortcutButtons[ index ]; }
+	GameWindow *getSpecialPowerShortcutFrame( Int index ) const { return m_specialPowerShortcutButtonParents[ index ]; }
+	Bool isPurchaseScienceVisible() const;
+	/// Nothing slides in or out.
+	Bool isStill() const;
 
 protected:
 	void updateRadarAttackGlow ();

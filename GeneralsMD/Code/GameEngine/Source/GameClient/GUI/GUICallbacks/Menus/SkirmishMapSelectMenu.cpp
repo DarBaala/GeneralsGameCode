@@ -44,6 +44,7 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchSetupLook.h"
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 static NameKeyType buttonBack = NAMEKEY_INVALID;
@@ -66,6 +67,7 @@ static NameKeyType winMapPreviewID = NAMEKEY_INVALID;
 
 static void NullifyControls()
 {
+	MatchSetupLook::closeMapChoice();
 	parent = nullptr;
 	mapList = nullptr;
 	if (winMapPreview)
@@ -252,6 +254,9 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 	// set keyboard focus to main parent
 	NameKeyType parentID = TheNameKeyGenerator->nameToKey( "SkirmishMapSelectMenu.wnd:SkrimishMapSelectMenuParent" );
 	parent = TheWindowManager->winGetWindowFromId( nullptr, parentID );
+	// TheSuperHackers @bugfix DarBaala 28/12/2026 The layout files have the name without the slip, so the window was never found.
+	if (parent == nullptr)
+		parent = TheWindowManager->winGetWindowFromId( nullptr, TheNameKeyGenerator->nameToKey( "SkirmishMapSelectMenu.wnd:SkirmishMapSelectMenuParent" ) );
 
 	TheWindowManager->winSetFocus( parent );
 
@@ -297,6 +302,17 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 	// get the listbox window
 	NameKeyType mapListID = TheNameKeyGenerator->nameToKey( "SkirmishMapSelectMenu.wnd:ListboxMap" );
 	mapList = TheWindowManager->winGetWindowFromId( parent, mapListID );
+	MatchSetupLook::MapChoice choice;
+	choice.parent = parent;
+	choice.list = mapList;
+	choice.map = winMapPreview;
+	choice.startSpot = buttonMapStartPosition;
+	choice.gameMaps = radioButtonSystemMaps;
+	choice.ownMaps = radioButtonUserMaps;
+	choice.choose = TheWindowManager->winGetWindowFromId( parent, buttonOK );
+	choice.back = TheWindowManager->winGetWindowFromId( parent, buttonBack );
+	choice.notes = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "LanMapSelectMenu.wnd:StaticTextMapTags" ) );	// the mod Contra uses this name in both layouts
+	MatchSetupLook::openMapChoice(choice);
 	if( mapList )
 	{
 		if (TheMapCache)

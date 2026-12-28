@@ -378,6 +378,8 @@ extern void destroyQuitMenu();
 extern Bool canOpenQuitMenu();
 extern void ToggleQuitMenu();
 extern void HideQuitMenu();
+enum { QUIT_MENU_COVERS_LEFT = -1, QUIT_MENU_COVERS_ALL = -2 };	///< the menu over a battle that stands still, the settings
+extern Int GetQuitMenuCover();	///< pixels at the left edge that it covers in a running match, or one of these
 extern WindowMsgHandledType QuitMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 
 // Message of the Day -----------------------------------------------------------------------------

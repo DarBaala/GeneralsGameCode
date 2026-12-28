@@ -640,6 +640,8 @@ GlobalData::GlobalData()
 	m_renderFpsLimit = -1;
 	m_cameraWASD = FALSE;
 	m_cameraDrag = FALSE;
+	m_showFps = FALSE;
+	m_newBattlePanel = TRUE;
 	m_newLight = TRUE;
 	m_chipSetType = 0;
 	m_headless = FALSE;
@@ -1271,6 +1273,10 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional CameraDrag key of Options.ini.
 	TheWritableGlobalData->m_cameraDrag = optionPref.getCameraDrag();
+
+	// TheSuperHackers @feature Optional ShowFps key of Options.ini.
+	TheWritableGlobalData->m_showFps = optionPref.getShowFps();
+	TheWritableGlobalData->m_newBattlePanel = optionPref.getNewBattlePanel();
 
 	// TheSuperHackers @feature Optional NewLight key of Options.ini, on if absent.
 	TheWritableGlobalData->m_newLight = optionPref.getNewLight();

@@ -76,6 +76,27 @@
 // PRIVATE PROTOTYPES /////////////////////////////////////////////////////////
 
 // PRIVATE FUNCTIONS //////////////////////////////////////////////////////////
+/// Height of the open list with the given number of lines.
+static Int getListHeight( GameWindow *listBox, Int lines )
+{
+	const Int fontHeight = TheWindowManager->winFontHeight( listBox->winGetInstanceData()->getFont() );
+	const Int rowPad = ((const ListboxData *)listBox->winGetUserData())->rowPad;
+	if (rowPad > 0)
+		return (fontHeight + rowPad + 1) * lines;
+
+	return fontHeight * lines + lines * 2 + 4;
+}
+
+/// The menus of MenuStyle: the open list lies over the controls below it and starts near the chosen line.
+static void finishOpenList( GameWindow *comboBox, GameWindow *listBox )
+{
+	const ListboxData *list = (const ListboxData *)listBox->winGetUserData();
+	if (list->rowPad <= 0)
+		return;
+	comboBox->winBringToTop();
+	const Int shownLines = ((const ComboBoxData *)comboBox->winGetUserData())->maxDisplay;
+	GadgetListBoxSetTopVisibleEntry( listBox, clamp( 0, list->selectPos - shownLines / 2, max( 0, list->endPos - shownLines ) ) );
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
@@ -169,7 +190,6 @@ WindowMsgHandledType GadgetComboBoxInput( GameWindow *window, UnsignedInt msg,
 					{
 						listBox->winHide(FALSE);
 						window->winGetSize(&winSize.x, &winSize.y);
-						WinInstanceData *listInstData = listBox->winGetInstanceData();
 						ListboxData *listData = (ListboxData *)listBox->winGetUserData();
 						// If we have less entries then our max display is set to, only show
 						// those entries and not additional blank lines.  Also, just so it looks
@@ -199,11 +219,12 @@ WindowMsgHandledType GadgetComboBoxInput( GameWindow *window, UnsignedInt msg,
 
 						}
 
-						newSize.y = ((TheWindowManager->winFontHeight( listInstData->getFont() ) ) * multiplier) + multiplier * 2 + 4;
+						newSize.y = getListHeight( listBox, multiplier );
 						window->winSetSize(winSize.x , winSize.y + newSize.y );
 						listBox->winSetPosition(0, winSize.y);
 
 						listBox->winSetSize(listX , newSize.y);
+						finishOpenList( window, listBox );
 					}
 					// if the Listbox was showing, hide it.
 					else
@@ -516,7 +537,6 @@ WindowMsgHandledType GadgetComboBoxSystem( GameWindow *window, UnsignedInt msg,
 				ICoord2D editBoxSize;
 				Int listX;
 				Int multiplier;
-				WinInstanceData *listInstData = listBox->winGetInstanceData();
 				GameWindow *editBox = GadgetComboBoxGetEditBox(window);
 				window->winGetSize(&winSize.x, &winSize.y);
 				editBox->winGetSize(&editBoxSize.x, &editBoxSize.y);
@@ -544,7 +564,7 @@ WindowMsgHandledType GadgetComboBoxSystem( GameWindow *window, UnsignedInt msg,
 					if(listData->slider)
 						listData->slider->winHide(FALSE);
 				}
-				newSize.y = ((TheWindowManager->winFontHeight( listInstData->getFont() ) ) * multiplier) + multiplier * 2 + 4;
+				newSize.y = getListHeight( listBox, multiplier );
 				listBox->winSetPosition(0, editBoxSize.y);
 				listBox->winSetSize(listX , newSize.y);
 			}
@@ -651,7 +671,6 @@ WindowMsgHandledType GadgetComboBoxSystem( GameWindow *window, UnsignedInt msg,
 					{
 						listBox->winHide(FALSE);
 						window->winGetSize(&winSize.x, &winSize.y);
-						WinInstanceData *listInstData = listBox->winGetInstanceData();
 						ListboxData *listData = (ListboxData *)listBox->winGetUserData();
 						// If we have less entries then our max display is set to, only show
 						// those entries and not additional blank lines.  Also, just so it looks
@@ -681,11 +700,12 @@ WindowMsgHandledType GadgetComboBoxSystem( GameWindow *window, UnsignedInt msg,
 
 						}
 
-						newSize.y = ((TheWindowManager->winFontHeight( listInstData->getFont() ) ) * multiplier) + multiplier * 2 + 4;
+						newSize.y = getListHeight( listBox, multiplier );
 						window->winSetSize(winSize.x , winSize.y + newSize.y );
 						listBox->winSetPosition(0, winSize.y);
 
 						listBox->winSetSize(listX , newSize.y);
+						finishOpenList( window, listBox );
 					}
 					// if the Listbox was showing, hide it.
 					else

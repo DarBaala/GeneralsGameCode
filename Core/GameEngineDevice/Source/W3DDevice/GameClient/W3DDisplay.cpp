@@ -71,6 +71,8 @@ static void drawFramerateBar();
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/ModelState.h"
 #include "Lib/BaseType.h"
+#include <stb_image.h>
+
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
@@ -87,6 +89,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DDebugDisplay.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DScreenshot.h"
+#include "W3DDevice/GameClient/StartScreen.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WWMath/wwmath.h"
 #include "WWLib/registry.h"
@@ -1062,6 +1065,8 @@ void W3DDisplay::init()
 
 	// we're now online
 	m_initialized = true;
+	if (!TheGlobalData->m_headless)
+		StartScreen::drawFirstFrame();
 	m_lastUpdateTime64 = getPerformanceCounter();
 	if( TheGlobalData->m_displayDebug )
 	{
@@ -3107,6 +3112,104 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 		tex->Release_Ref();
 	}
 
+}
+
+//============================================================================
+// W3DDisplay::createMaskImage
+//============================================================================
+
+Image *W3DDisplay::createMaskImage( Int width, Int height, const UnsignedByte *opacity )
+{
+	std::vector<UnsignedInt> pixels(width * height);
+	for (size_t i = 0; i < pixels.size(); ++i)
+		pixels[i] = ((UnsignedInt)opacity[i] << 24) | 0x00FFFFFF;
+	return createColorImage(width, height, &pixels[0]);
+}
+
+//============================================================================
+// W3DDisplay::readPicture
+//============================================================================
+
+Bool W3DDisplay::readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels )
+{
+	const HRSRC resource = FindResourceA(nullptr, name, RT_RCDATA);
+	const HGLOBAL data = resource != nullptr ? LoadResource(nullptr, resource) : nullptr;
+	if (data == nullptr)
+		return FALSE;
+	int channels = 0;
+	unsigned char *bytes = stbi_load_from_memory((const unsigned char *)LockResource(data), (int)SizeofResource(nullptr, resource), &width, &height, &channels, 4);
+	if (bytes == nullptr)
+		return FALSE;
+	pixels.resize(width * height);
+	for (size_t i = 0; i < pixels.size(); ++i)
+		pixels[i] = ((UnsignedInt)bytes[i * 4 + 3] << 24) | (bytes[i * 4] << 16) | (bytes[i * 4 + 1] << 8) | bytes[i * 4 + 2];
+	stbi_image_free(bytes);
+	return TRUE;
+}
+
+//============================================================================
+// W3DDisplay::createColorImage
+//============================================================================
+
+Image *W3DDisplay::createColorImage( Int width, Int height, const UnsignedInt *pixels )
+{
+	Int textureWidth = 1;
+	Int textureHeight = 1;
+	while (textureWidth < width)
+		textureWidth *= 2;
+	while (textureHeight < height)
+		textureHeight *= 2;
+
+	TextureClass *texture = NEW_REF(TextureClass, (textureWidth, textureHeight, WW3D_FORMAT_A8R8G8B8, MIP_LEVELS_1));
+	texture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+	texture->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+	SurfaceClass *surface = texture->Get_Surface_Level();
+	int pitch = 0;
+	UnsignedByte *bits = surface != nullptr ? (UnsignedByte *)surface->Lock(&pitch) : nullptr;
+	if (bits == nullptr)
+	{
+		REF_PTR_RELEASE(surface);
+		REF_PTR_RELEASE(texture);
+		return nullptr;
+	}
+	for (Int y = 0; y < textureHeight; ++y)
+	{
+		UnsignedInt *line = (UnsignedInt *)(bits + y * pitch);
+		for (Int x = 0; x < textureWidth; ++x)
+		{
+			// around the picture its edge goes on without opacity, so the smoothing brings no other color in
+			const UnsignedInt pixel = pixels[min(y, height - 1) * width + min(x, width - 1)];
+			line[x] = x < width && y < height ? pixel : pixel & 0x00FFFFFF;
+		}
+	}
+	surface->Unlock();
+	REF_PTR_RELEASE(surface);
+
+	Image *image = newInstance(Image);
+	image->setStatus(IMAGE_STATUS_RAW_TEXTURE);
+	image->setRawTextureData(texture);
+	Region2D uv;
+	uv.lo.x = 0.0f;
+	uv.lo.y = 0.0f;
+	uv.hi.x = (Real)width / (Real)textureWidth;
+	uv.hi.y = (Real)height / (Real)textureHeight;
+	image->setUV(&uv);
+	image->setTextureWidth(textureWidth);
+	image->setTextureHeight(textureHeight);
+	ICoord2D size;
+	size.x = width;
+	size.y = height;
+	image->setImageSize(&size);
+	return image;
+}
+
+void W3DDisplay::freeMaskImage( Image *image )
+{
+	if (image == nullptr)
+		return;
+	TextureClass *texture = (TextureClass *)image->getRawTextureData();
+	REF_PTR_RELEASE(texture);
+	deleteInstance(image);
 }
 
 //============================================================================

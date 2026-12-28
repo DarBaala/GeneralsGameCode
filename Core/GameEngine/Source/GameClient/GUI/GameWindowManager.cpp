@@ -35,6 +35,7 @@
 #include "Common/Language.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MessageBox.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/DisplayStringManager.h"
@@ -1788,6 +1789,7 @@ GameWindow *GameWindowManager::gogoMessageBox(Int x, Int y, Int width, Int heigh
 	//make sure the dialog is showing and bring it to the top
 	parent->winHide(FALSE);
 	parent->winBringToTop();
+	MessageBoxSetStyle(trueParent);
 
 	//Changed By Chris
 	return trueParent;
@@ -2148,6 +2150,7 @@ GameWindow *GameWindowManager::gogoGadgetListBox( GameWindow *parent,
 
 	// store display height
 	listboxData->displayHeight = height;
+	listboxData->rowPad = 0;
 
 	if( title )
 		listboxData->displayHeight -= winFontHeight( instData->getFont() );

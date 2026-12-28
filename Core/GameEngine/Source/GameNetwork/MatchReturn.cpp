@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameClient/MenuText.h"
 #include "GameNetwork/MatchReturn.h"
 
 #include "Common/CommandLine.h"
@@ -88,20 +89,20 @@ namespace
 	Bool s_starting = FALSE;
 	UnsignedByte s_startToken[TOKEN_SIZE];
 
-	const WideChar *const s_texts[TEXT_COUNT] =
+	const MenuText::Id s_texts[TEXT_COUNT] =
 	{
-		L"\x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x0438\x0434\x0443\x0449\x0438\x0439 \x043C\x0430\x0442\x0447 / Return to the running match",
-		L"\x041D\x0435\x0442 \x043C\x0430\x0442\x0447\x0430, \x0432 \x043A\x043E\x0442\x043E\x0440\x044B\x0439 \x043C\x043E\x0436\x043D\x043E \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F. / There is no match to return to.",
-		L"\x041C\x0430\x0442\x0447 \x0431\x044B\x043B \x0441\x043B\x0438\x0448\x043A\x043E\x043C \x0434\x0430\x0432\x043D\x043E: \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0443\x0436\x0435 \x043D\x0435\x043B\x044C\x0437\x044F. / The match was too long ago to return to.",
-		L"\x042D\x0442\x0430 \x0432\x0435\x0440\x0441\x0438\x044F \x0438\x0433\x0440\x044B \x043D\x0435 \x0442\x0430, \x0447\x0442\x043E \x0431\x044B\x043B\x0430 \x0432 \x043C\x0430\x0442\x0447\x0435. / This version of the game is not the one of the match.",
-		L"\x041A\x0430\x0440\x0442\x0430 \x043C\x0430\x0442\x0447\x0430 \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x0430 \x0438\x043B\x0438 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C. / The map of the match is missing or changed.",
-		L"\x0421\x0435\x0442\x0435\x0432\x043E\x0439 \x0430\x0434\x0440\x0435\x0441 \x044D\x0442\x043E\x0433\x043E \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0430 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0441\x044F. / The network address of this computer changed.",
-		L"\x0424\x0430\x0439\x043B \x0432\x043E\x0437\x0432\x0440\x0430\x0442\x0430 \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0451\x043D. / The return file is damaged.",
-		L"\x041C\x0430\x0442\x0447 \x043D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442: \x0434\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x043D\x0435 \x043D\x0430\x0439\x0434\x0435\x043D\x044B. / The match does not answer: the other players were not found.",
-		L"\x0414\x0440\x0443\x0433\x0438\x0435 \x0438\x0433\x0440\x043E\x043A\x0438 \x043D\x0435 \x043C\x043E\x0433\x0443\x0442 \x0432\x0437\x044F\x0442\x044C \x044D\x0442\x043E\x0442 \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440 \x043E\x0431\x0440\x0430\x0442\x043D\x043E. / The other players cannot take this computer back.",
-		L"\x0412\x0430\x0448 \x043C\x0430\x0442\x0447 \x0435\x0449\x0451 \x0438\x0434\x0451\x0442. \x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F? / Your match is still running. Go back?",
-		L"\x0421\x0435\x0442\x0435\x0432\x043E\x0433\x043E \x0430\x0434\x0440\x0435\x0441\x0430 \x043C\x0430\x0442\x0447\x0430 \x043F\x043E\x043A\x0430 \x043D\x0435\x0442 \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435: Radmin VPN \x0438\x043B\x0438 Hamachi \x0435\x0449\x0451 \x043D\x0435 \x043F\x043E\x0434\x043A\x043B\x044E\x0447\x0451\x043D. \x041F\x043E\x0434\x043A\x043B\x044E\x0447\x0438\x0442\x0435 \x0435\x0433\x043E \x0438 \x043F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0441\x043D\x043E\x0432\x0430. / The network address of the match is not on this computer yet: Radmin VPN or Hamachi is not connected. Connect it and try again.",
-		L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x043A\x043E\x043C\x043D\x0430\x0442\x0443 \x043C\x0430\x0442\x0447\x0430. \x041F\x043E\x043F\x0440\x043E\x0431\x0443\x0439\x0442\x0435 \x0435\x0449\x0451 \x0440\x0430\x0437. / Could not enter the room of the match again. Try again.",
+		MenuText::RETURN_BUTTON,
+		MenuText::RETURN_NO_FILE,
+		MenuText::RETURN_TOO_OLD,
+		MenuText::RETURN_OTHER_BUILD,
+		MenuText::RETURN_NO_MAP,
+		MenuText::RETURN_OTHER_ADDRESS,
+		MenuText::RETURN_DAMAGED,
+		MenuText::RETURN_NOT_FOUND,
+		MenuText::RETURN_REFUSED,
+		MenuText::RETURN_QUESTION,
+		MenuText::RETURN_NO_ADDRESS,
+		MenuText::RETURN_NO_ROOM,
 	};
 
 	Int64 nowUtc()
@@ -210,7 +211,7 @@ namespace
 
 const WideChar *getText(TextId id)
 {
-	return (id >= 0 && id < TEXT_COUNT) ? s_texts[id] : L"";
+	return (id >= 0 && id < TEXT_COUNT) ? MenuText::get(s_texts[id]) : L"";
 }
 
 void update(const GameInfo *game, Int localSlot, const UnsignedByte *token)
@@ -284,6 +285,15 @@ Bool isUnfinished(Bool contra)
 		return FALSE;
 	const Int64 age = nowUtc() - loaded.header.writtenUtc;
 	return age >= 0 && age <= MAX_AGE;
+}
+
+Int getSecondsLeft()
+{
+	Loaded loaded;
+	if (load(&loaded, GameChoice::isContra()) != LOAD_OK)
+		return 0;
+	const Int64 seconds = (nowUtc() - loaded.header.writtenUtc) / 10000000;
+	return seconds >= 0 ? (Int)max((Int64)0, (Int64)(RETURN_ABSENT_TIME / 1000) - seconds) : 0;
 }
 
 Bool isOffered(UnicodeString *why)
