@@ -1198,6 +1198,20 @@ void ChallengeLoadScreen::setProgressRange( Int min, Int max )
 // TheSuperHackers @feature DarBaala 28/12/2026 The picture of the start stays, with the progress of the load on it.
 static Image *s_startPicture = nullptr;
 static Int s_startPercent = 0;
+static MenuText::Id s_startText = MenuText::START_MENU;
+
+/// This screen also stands before saves, replays and missions without a campaign.
+static MenuText::Id getStartText()
+{
+	if (TheGameState->isInLoadGame())
+		return MenuText::LOADING_SAVE;
+	switch (TheGameLogic->getGameMode())
+	{
+		case GAME_SHELL: return MenuText::START_MENU;
+		case GAME_REPLAY: return MenuText::LOADING_REPLAY;
+		default: return MenuText::LOADING;
+	}
+}
 
 static void paintMenuLoad(GameWindow *, const MenuStyle::Page &page)
 {
@@ -1209,7 +1223,7 @@ static void paintMenuLoad(GameWindow *, const MenuStyle::Page &page)
 	const Real x = 96.0f;
 	const Real y = page.height() * 500.0f / 1080.0f;
 	const Real width = 420.0f;
-	page.text(UnicodeString(MenuText::get(MenuText::START_MENU)), x, y, width, 44.0f, 34.0f, MenuStyle::LIGHT, MenuStyle::TEXT);
+	page.text(UnicodeString(MenuText::get(s_startText)), x, y, width, 44.0f, 34.0f, MenuStyle::LIGHT, MenuStyle::TEXT);
 	UnicodeString percent;
 	percent.format(MenuText::isRussian() ? L"%d\u00A0%%" : L"%d%%", s_startPercent);
 	page.text(percent, x, y + 2.0f, width, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT, MenuStyle::RIGHT);
@@ -1262,6 +1276,7 @@ void ShellGameLoadScreen::init( GameInfo *game )
 	{
 		s_startPicture = TheDisplay->createStartPicture(FALSE);
 		s_startPercent = 0;
+		s_startText = getStartText();
 		MenuStyle::hideAll(m_loadScreen);
 		MenuStyle::Page::placeFullScreen(m_loadScreen);
 		MenuStyle::dress(m_loadScreen, MenuStyle::PAGE).paint = paintMenuLoad;
