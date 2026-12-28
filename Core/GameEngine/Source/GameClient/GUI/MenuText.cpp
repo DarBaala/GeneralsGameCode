@@ -601,6 +601,34 @@ namespace
 			L"New save" }, // SAVES_NEW
 		{ L"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435",
 			L"Name" }, // SAVES_NAME
+		{ L"\u0432 \u043c\u0438\u043d\u0443\u0442\u0443",
+			L"per minute" }, // PANEL_PER_MINUTE
+		{ L"\u0438\u0437 %d",
+			L"of %d" }, // PANEL_OF
+		{ L"\u0437\u0430\u043f\u0430\u0441 %d",
+			L"%d to spare" }, // PANEL_SPARE
+		{ L"\u043d\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 %d",
+			L"%d short" }, // PANEL_SHORT
+		{ L"\u043e\u0447\u043a\u043e \u0433\u0435\u043d\u0435\u0440\u0430\u043b\u0430",
+			L"general's point" }, // PANEL_POINT_ONE
+		{ L"\u043e\u0447\u043a\u0430 \u0433\u0435\u043d\u0435\u0440\u0430\u043b\u0430",
+			L"general's points" }, // PANEL_POINT_FEW
+		{ L"\u043e\u0447\u043a\u043e\u0432 \u0433\u0435\u043d\u0435\u0440\u0430\u043b\u0430",
+			L"general's points" }, // PANEL_POINT_MANY
+		{ L"\u0441\u0442\u0440\u043e\u0438\u0442\u0441\u044f",
+			L"under construction" }, // PANEL_BUILDING
+		{ L"\u0438\u0437\u0443\u0447\u0430\u0435\u0442\u0441\u044f",
+			L"being researched" }, // PANEL_RESEARCH
+		{ L"\u043f\u0440\u043e\u0447\u043d\u043e\u0441\u0442\u044c",
+			L"health" }, // PANEL_HEALTH
+		{ L"\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0432\u044b\u0431\u0440\u0430\u043d\u043e",
+			L"Nothing selected" }, // PANEL_NOTHING
+		{ L"\u0420\u0430\u0437\u043d\u044b\u0435 \u0432\u043e\u0439\u0441\u043a\u0430",
+			L"Mixed forces" }, // PANEL_MIXED
+		{ L"\u0421\u0442\u0435\u0440\u0435\u0442\u044c \u0442\u0435\u043a\u0441\u0442",
+			L"Clear the text" }, // PANEL_BEACON_CLEAR
+		{ L"\u0423\u0431\u0440\u0430\u0442\u044c \u043c\u0430\u044f\u043a",
+			L"Remove the beacon" }, // PANEL_BEACON_DELETE
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
