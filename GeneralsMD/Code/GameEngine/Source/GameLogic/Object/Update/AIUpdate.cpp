@@ -2054,6 +2054,16 @@ void AIUpdateInterface::friend_endingMove()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The move that just ended goes on with its path. Unlike friend_startingMove this keeps the blocked state, so that a unit
+that is stuck still finds a new way. */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::friend_resumeMove()
+{
+	m_movementComplete = FALSE;
+	m_isMoving = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * This is used by the jetai to set a specific path.
  */

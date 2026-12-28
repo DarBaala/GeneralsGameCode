@@ -491,6 +491,7 @@ public:
 	// jba.
 	void friend_startingMove();
 	void friend_endingMove();
+	void friend_resumeMove();	///< Takes back friend_endingMove, before the path is destroyed for it.
 
 	void friend_setPath(Path *newPath);
 	Path* friend_getPath() { return m_path; }

@@ -3595,6 +3595,35 @@ AsciiString AIAttackMoveToState::getName(  ) const
 #endif
 
 //----------------------------------------------------------------------------------------------------------
+/**
+ * Start to attack a target that was seen on the way. The attack can be refused at once, for example because a computer player
+ * does not chase aircraft.
+ * TheSuperHackers @bugfix The refused attack ended the move, so the unit stopped, lost its path and searched the whole way
+ * again, every 3 frames for as long as the target was in sight. Returns true if the unit can go on along its path.
+ */
+static Bool isDrivingOnAfterRefusedAttack(StateMachine *attackMachine, AIUpdateInterface *ai, Object *target, Bool endMoveFirst)
+{
+	const Path *path = ai->getPath();
+	const Bool isComputer = attackMachine->getOwner()->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER;
+	const Bool wasDriving = isComputer && path != nullptr && ai->isMoving() && !ai->isWaitingForPath();
+
+	if (endMoveFirst)
+		ai->friend_endingMove();
+	attackMachine->setGoalObject(target);
+	attackMachine->setState( AI_ATTACK_OBJECT );
+
+#if RETAIL_COMPATIBLE_CRC
+	return false;
+#else
+	if (!wasDriving || !attackMachine->isInIdleState() || ai->getPath() != path || ai->isWaitingForPath())
+		return false;
+
+	ai->friend_resumeMove();
+	return true;
+#endif
+}
+
+//----------------------------------------------------------------------------------------------------------
 StateReturnType AIAttackMoveToState::onEnter()
 {
 	Object *owner = getMachineOwner();
@@ -3664,14 +3693,14 @@ StateReturnType AIAttackMoveToState::update()
 		nextObjectToAttack = ai->getNextMoodTarget( !forceRetargetThisFrame, false );
 		if (nextObjectToAttack != nullptr)
 		{
-			ai->friend_endingMove();
-			m_attackMoveMachine->setGoalObject(nextObjectToAttack);
-			m_attackMoveMachine->setState( AI_ATTACK_OBJECT );
-			shouldRepathThisFrame = false;	// we're about to drop out of this function, but this is semantic emphasis.
-			// Note that we picked up this command from the ai.
-			ai->friend_setLastCommandSource(CMD_FROM_AI);
-			// we don't want an update to take place 'till next frame.
-			return STATE_CONTINUE;
+			if (!isDrivingOnAfterRefusedAttack(m_attackMoveMachine, ai, nextObjectToAttack, true))
+			{
+				shouldRepathThisFrame = false;	// we're about to drop out of this function, but this is semantic emphasis.
+				// Note that we picked up this command from the ai.
+				ai->friend_setLastCommandSource(CMD_FROM_AI);
+				// we don't want an update to take place 'till next frame.
+				return STATE_CONTINUE;
+			}
 		}
 	}
 
@@ -4509,12 +4538,13 @@ StateReturnType AIAttackFollowWaypointPathState::update()
 		}
 		if (nextObjectToAttack != nullptr)
 		{
-			m_attackFollowMachine->setGoalObject(nextObjectToAttack);
-			m_attackFollowMachine->setState( AI_ATTACK_OBJECT );
-			shouldRepathThisFrame = false;	// we're about to drop out of this function, but this is semantic emphasis.
+			if (!isDrivingOnAfterRefusedAttack(m_attackFollowMachine, ai, nextObjectToAttack, false))
+			{
+				shouldRepathThisFrame = false;	// we're about to drop out of this function, but this is semantic emphasis.
 
-			// we don't want an update to take place 'till next frame.
-			return STATE_CONTINUE;
+				// we don't want an update to take place 'till next frame.
+				return STATE_CONTINUE;
+			}
 		}
 	}
 
