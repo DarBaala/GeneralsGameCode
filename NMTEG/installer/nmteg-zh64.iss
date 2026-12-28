@@ -108,6 +108,8 @@ LanguageDetectionMethod=uilanguage
 ; the game (original and 64-bit) holds this mutex while it runs: setup and uninstall ask to close it
 AppMutex={#GameMutex}
 CloseApplications=no
+; the exe was replaced: Windows forgets the old pictures of its icons (a white page in the taskbar after 3.1.0)
+ChangesAssociations=yes
 
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "INFO_RU.txt"
