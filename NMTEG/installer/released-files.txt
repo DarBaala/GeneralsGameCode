@@ -1,0 +1,7 @@
+# The big files of a release. After publishing it, copy this file to NMTEG\installer and commit it: the next light setup leaves out what is unchanged.
+version 3.0.0
+424313753 2f96a3f5304ddd026c781a843e3e65d83f2c702ae6681c8c749a63beb7c56bde !ZH_HD_Textures.big
+879920048 75e4a0d0c37a85259583f2dbec4c7c941390bd21bbed644570f21657b39c670f NMTEG64\Contra\Contra1_Data.ctr
+522019345 8d6aadd7edb8eb1f2c9f5382ffeb6d7fefac0f9647ae9ac94d392f2fe4fa4c32 NMTEG64\Contra\Contra2_Sounds.ctr
+208264885 448a5f94ef9e66b3d765867af641f88e3ef981acf020d6a7993d318f30a07d8d NMTEG64\Contra\Contra3_Music.ctr
+92008855 06490d4acd13236fbfc2aa7931e3b4f00087db2448b33d512cd93ed8eceda6b8 NMTEG64\Contra\Contra4_Icons.ctr
