@@ -855,6 +855,8 @@ namespace
 			L"Special powers" }, // PANEL_POWERS
 		{ L"\u041f\u043e\u043a\u0430 \u043f\u0443\u0441\u0442\u043e. \u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e\u0441\u0442\u0438 \u043f\u043e\u043a\u0443\u043f\u0430\u044e\u0442\u0441\u044f \u0437\u0430 \u043e\u0447\u043a\u0438 \u0433\u0435\u043d\u0435\u0440\u0430\u043b\u0430.",
 			L"Nothing here yet. Powers are bought with general's points." }, // PANEL_NO_POWERS
+		{ L"\u0410\u0434\u0440\u0435\u0441 \u0432\u0432\u0435\u0434\u0451\u043d \u043d\u0435 \u043f\u043e\u043b\u043d\u043e\u0441\u0442\u044c\u044e. \u041f\u0440\u0438\u043c\u0435\u0440: 192.168.0.5",
+			L"The address is incomplete. Example: 192.168.0.5" }, // DIRECT_ADDRESS_WRONG
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

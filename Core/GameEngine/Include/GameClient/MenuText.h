@@ -440,6 +440,7 @@ namespace MenuText
 		LAN_CHOOSE,
 		PANEL_POWERS,
 		PANEL_NO_POWERS,
+		DIRECT_ADDRESS_WRONG,
 		COUNT
 	};
 

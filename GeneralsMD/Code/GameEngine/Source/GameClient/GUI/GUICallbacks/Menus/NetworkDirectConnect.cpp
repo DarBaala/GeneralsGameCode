@@ -211,8 +211,42 @@ void HostDirectConnectGame()
 	TheLAN->RequestGameCreate(localIPString, TRUE);
 }
 
+static Bool s_addressWrong = FALSE;	///< the player asked to join without a whole address: a line below the field says so
+static UnicodeString s_wrongAddress;	///< what stood in the field then, the line goes with the next letter
+
+/// The address at the start of the field, a name in brackets or a port may follow. 0: it is not a whole address.
+static UnsignedInt readAddress(const UnicodeString &text)
+{
+	Int part[4] = { 0, 0, 0, 0 };
+	Int length = 0;
+	if (swscanf(text.str(), L"%d.%d.%d.%d%n", &part[0], &part[1], &part[2], &part[3], &length) != 4)
+		return 0;
+	for (Int i = 0; i < 4; ++i)
+	{
+		if (part[i] < 0 || part[i] > 255)
+			return 0;
+	}
+	const WideChar *rest = text.str() + length;
+	while (iswspace(*rest))
+		++rest;
+	if (part[0] == 0 || (*rest != 0 && *rest != L'(' && *rest != L':'))
+		return 0;
+	return ((UnsignedInt)part[0] << 24) | (part[1] << 16) | (part[2] << 8) | part[3];
+}
+
 void JoinDirectConnectGame()
 {
+	// TheSuperHackers @fix DarBaala 28/12/2026 Without a whole address the game asked a random one and waited for its answer.
+	const UnsignedInt ipaddress = readAddress(GadgetComboBoxGetText(comboboxRemoteIP));
+	s_addressWrong = ipaddress == 0;
+	if (s_addressWrong)
+	{
+		s_wrongAddress = GadgetComboBoxGetText(comboboxRemoteIP);
+		if (!MenuStyle::isActive())
+			MessageBoxOk(UnicodeString(MenuText::get(MenuText::DIRECT_TITLE)), UnicodeString(MenuText::get(MenuText::DIRECT_ADDRESS_WRONG)), nullptr);
+		return;
+	}
+
 	// Init LAN API Singleton
 
 	if (!TheLAN)
@@ -220,22 +254,7 @@ void JoinDirectConnectGame()
 		TheLAN = NEW LANAPI();
 	}
 
-	UnsignedInt ipaddress = 0;
-	UnicodeString ipunistring = GadgetComboBoxGetText(comboboxRemoteIP);
-	AsciiString asciientry;
-	asciientry.translate(ipunistring);
-
-	AsciiString ipstring;
-	asciientry.nextToken(&ipstring, "(");
-
-	Int ip1, ip2, ip3, ip4;
-	Int numFields = sscanf(ipstring.str(), "%d.%d.%d.%d", &ip1, &ip2, &ip3, &ip4);
-	(void)numFields; DEBUG_ASSERTCRASH(numFields == 4, ("JoinDirectConnectGame - invalid IP address format: %s", ipstring.str()));
-
-	DEBUG_LOG(("JoinDirectConnectGame - joining at %d.%d.%d.%d", ip1, ip2, ip3, ip4));
-
-	ipaddress = (ip1 << 24) + (ip2 << 16) + (ip3 << 8) + ip4;
-//	ipaddress = htonl(ipaddress);
+	DEBUG_LOG(("JoinDirectConnectGame - joining at %d.%d.%d.%d", PRINTF_IP_AS_4_INTS(ipaddress)));
 
 	UnicodeString name;
 	name = GadgetTextEntryGetText(editPlayerName);
@@ -544,6 +563,8 @@ static void paintConnect(GameWindow *, const MenuStyle::Page &page)
 	{
 		page.text(getMenuText(MenuText::DIRECT_ADDRESS), LOOK_LEFT, 646.0f, LOOK_WIDTH, 40.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 		page.text(state, LOOK_LEFT, 646.0f, LOOK_WIDTH, 40.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::WHITE, MenuStyle::RIGHT);
+		if (s_addressWrong && GadgetComboBoxGetText(comboboxRemoteIP).compare(s_wrongAddress) == 0)
+			page.text(getMenuText(MenuText::DIRECT_ADDRESS_WRONG), LOOK_LEFT, 590.0f, LOOK_WIDTH, 32.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::ACCENT);
 	}
 }
 
@@ -722,6 +743,7 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	}
 
 	PopulateRemoteIPComboBox();
+	s_addressWrong = FALSE;
 
 	UnicodeString ipstr;
 
