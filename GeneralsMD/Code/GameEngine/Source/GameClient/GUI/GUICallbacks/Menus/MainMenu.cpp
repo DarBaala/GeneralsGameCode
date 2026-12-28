@@ -750,6 +750,8 @@ static const Real FOOTER_HEIGHT = 78.0f;	///< from the lower edge
 static Real s_sideTop = 0.0f;
 static Real s_sideBottom = 0.0f;
 static GameWindow *buttonThisGame = nullptr;	///< the name of the running game beside buttonSwitchGame
+static GameWindow *buttonUpdate = nullptr;	///< looks for a newer version, see placeUpdateButton
+static AsciiString s_updateShown;	///< the newer version on it
 
 static UnicodeString getMenuText(MenuText::Id id)
 {
@@ -803,6 +805,13 @@ static void paintMainMenu(GameWindow *, const MenuStyle::Page &page)
 		page.image(MenuStyle::getLogo(), 70.0f, 64.0f, 390.0f, 400.0f, FALSE);
 	page.picture(MenuStyle::PICTURE_LOGO, LEFT_MARGIN, page.height() - FOOTER_HEIGHT + 14.0f - LOGO_HEIGHT * 0.5f, LOGO_WIDTH, LOGO_HEIGHT);
 	page.text(getFooterText(), LEFT_MARGIN + LOGO_WIDTH + 28.0f, page.height() - FOOTER_HEIGHT, 900.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+	if (buttonUpdate != nullptr)
+	{
+		// the scene can be bright here
+		Real x, y, width, height;
+		page.getPlace(buttonUpdate, x, y, width, height);
+		page.fill(x, y, width, height, MenuStyle::fade(MenuStyle::SHADE, 0.6f));
+	}
 
 	if (s_part == PART_NONE)
 		return;
@@ -847,6 +856,26 @@ static GameWindow *findPartBack(MenuPart part)
 {
 	const NameKeyType id = part == PART_SINGLE ? buttonSingleBackID : part == PART_MULTIPLAYER ? buttonMultiBackID : buttonLoadReplayBackID;
 	return TheWindowManager->winGetWindowFromId(parentMainMenu, id);
+}
+
+/// At the end of the line with the version: quiet, or yellow while a newer version is known.
+static void placeUpdateButton(const MenuStyle::Page &page, Real x)
+{
+	if (buttonUpdate == nullptr)
+		return;
+	s_updateShown = UpdateCheck::getNewerVersion();
+	const Bool isNewer = !s_updateShown.isEmpty();
+	UnicodeString title = getMenuText(MenuText::UPDATE_CHECK);
+	if (isNewer)
+		title.format(MenuText::get(MenuText::UPDATE_TO), s_updateShown.str());
+	const Real width = page.textWidth(title, 20.0f, isNewer ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR);
+	const Real height = isNewer ? 46.0f : 40.0f;
+	page.place(buttonUpdate, x, page.height() - FOOTER_HEIGHT + 14.0f - height * 0.5f, width + 48.0f, height);
+	MenuStyle::Look &look = MenuStyle::dress(buttonUpdate, isNewer ? MenuStyle::PRIMARY : MenuStyle::BUTTON);
+	look.title = title;
+	look.size = 20.0f;
+	buttonUpdate->winEnable(TRUE);
+	buttonUpdate->winHide(FALSE);
 }
 
 /// Shows the main list and, beside the pressed item, the list of this part.
@@ -987,17 +1016,19 @@ static void showMenuPart(MenuPart part)
 		}
 	}
 
+	Real footerX = LEFT_MARGIN + LOGO_WIDTH + 28.0f + page.textWidth(getFooterText(), 20.0f, MenuStyle::REGULAR) + 12.0f;
 	if (buttonCredits != nullptr)
 	{
 		const UnicodeString title = getMenuText(MenuText::CREDITS);
-		page.place(buttonCredits, LEFT_MARGIN + LOGO_WIDTH + 28.0f
-			+ page.textWidth(getFooterText(), 20.0f, MenuStyle::REGULAR) + 12.0f, page.height() - FOOTER_HEIGHT - 6.0f,
-			page.textWidth(title, 20.0f, MenuStyle::REGULAR) + 8.0f, 40.0f);
+		const Real width = page.textWidth(title, 20.0f, MenuStyle::REGULAR) + 8.0f;
+		page.place(buttonCredits, footerX, page.height() - FOOTER_HEIGHT - 6.0f, width, 40.0f);
+		footerX += width + 32.0f;
 		MenuStyle::Look &look = MenuStyle::dress(buttonCredits, MenuStyle::LINK);
 		look.title = title;
 		look.size = 20.0f;
 		buttonCredits->winHide(FALSE);
 	}
+	placeUpdateButton(page, footerX);
 }
 
 /// "2:35 left" on the return button.
@@ -1015,6 +1046,7 @@ static void updateReturnTime(UnsignedInt now)
 static void styleMainMenu()
 {
 	buttonThisGame = buttonSwitchGame != nullptr ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonThisGameNMTEG") : nullptr;
+	buttonUpdate = UpdateCheck::canCheck() ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonUpdateNMTEG") : nullptr;
 
 	MenuStyle::Page::placeFullScreen(parentMainMenu);
 	MenuStyle::dress(parentMainMenu, MenuStyle::PAGE).paint = paintMainMenu;
@@ -1538,6 +1570,8 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	if (buttonSwitchGame != nullptr)
 		followExitButton(buttonSwitchGame, TRUE);
 	updateReturnMatchButton();
+	if (s_styled && buttonUpdate != nullptr && s_updateShown != UpdateCheck::getNewerVersion())
+		showMenuPart(s_part);
 	// not when another screen is on top: this function runs for all screens of the shell
 	if (s_styled && !layout->isHidden())
 		hideMenuUnderOptions();
@@ -2227,6 +2261,12 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 					break;
 				MatchLog::event("ui: main menu switch button pressed");
 				askSwitchGame();
+			}
+			else if( buttonUpdate != nullptr && control == buttonUpdate )
+			{
+				if(dontAllowTransitions)
+					break;
+				UpdateCheck::checkByHand();
 			}
 			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
 			{

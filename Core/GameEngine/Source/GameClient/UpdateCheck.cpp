@@ -34,6 +34,7 @@
 #include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
+#include "GameClient/Mouse.h"
 
 #include <bcrypt.h>
 #include <shellapi.h>
@@ -87,6 +88,12 @@ namespace
 	Bool s_started = FALSE;
 	Bool s_offer = FALSE;							// a newer version was found and the player was not asked yet
 	Bool s_wantDownload = FALSE;			// waits for an earlier worker to end
+	Bool s_isDownload = FALSE;				// what the last worker was started for
+	char s_newer[VERSION_TEXT_SIZE] = "";	// the newer version that is known, also after No
+	Bool s_byHand = FALSE;						// the player pressed the button and waits for the answer in s_box
+	Bool s_noQuestion = FALSE;				// the player gave up waiting: the late answer only changes the button
+	UnsignedInt s_byHandStart = 0;
+	const UnsignedInt BY_HAND_MS = 20000;	// Windows itself may try for minutes when the server is silent
 	GameWindow *s_box = nullptr;			// the progress box
 	GameWindow *s_bar = nullptr;			// in it
 	SpeedMeter s_meter;
@@ -582,6 +589,7 @@ namespace
 		InterlockedExchange64(&s_totalBytes, 0);
 		InterlockedExchange(&s_working, 1);
 		s_error = 0;
+		s_isDownload = wantsDownload;
 		HANDLE thread = CreateThread(nullptr, 0, workerMain, wantsDownload ? &s_info : nullptr, 0, nullptr);
 		if (thread == nullptr)
 		{
@@ -662,13 +670,21 @@ namespace
 		return bar;
 	}
 
-	void showBox()
+	void cancelByHand()
+	{
+		s_box = nullptr;
+		s_byHand = FALSE;
+		s_noQuestion = TRUE;
+		MatchLog::event("update: the player does not wait for the answer");
+	}
+
+	void showBox(GameWinMsgBoxFunc cancelled)
 	{
 		if (s_box == nullptr)
 		{
 			s_bar = nullptr;
 			s_meterPhase = -1;
-			s_box = MessageBoxCancel(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_SEARCH)), cancelDownload);
+			s_box = MessageBoxCancel(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_SEARCH)), cancelled);
 			if (s_box != nullptr)
 				s_bar = addBar(s_box);
 		}
@@ -783,6 +799,59 @@ namespace
 		else
 			MessageBoxYesNo(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NO_NETWORK)), beginDownload, nullptr);
 	}
+
+	void logResult(Result result)
+	{
+		static const char *const names[] = { "none", "up to date", "newer version", "downloaded", "no network", "no disk", "damaged", "cancelled", "the full setup is needed" };
+		MatchLog::event("update: %s, this is %s, latest %s, error %u, light setup: %s", names[result], NMTEG_VERSION, s_info.version, s_error,
+			s_useLight ? "yes" : s_lightRefusal);
+		if (result == RESULT_NEWER)
+			strcpy_s(s_newer, s_info.version);
+		else if (result == RESULT_CURRENT && s_error != 404)
+			s_newer[0] = 0;
+	}
+
+	/// The answer to the button. The look at the start counts as well when it is still under way.
+	void updateByHand()
+	{
+		if (s_working)
+		{
+			if (timeGetTime() - s_byHandStart < BY_HAND_MS)
+				return;
+			MatchLog::event("update: no answer in time");
+			s_noQuestion = TRUE;
+		}
+		else
+		{
+			const Result result = (Result)InterlockedExchange(&s_result, RESULT_NONE);
+			if (result == RESULT_NONE || s_isDownload)
+			{
+				startWorker(FALSE);	// also after a download that was cancelled
+				return;
+			}
+			logResult(result);
+			if (result == RESULT_NEWER)
+			{
+				closeBox();
+				s_byHand = FALSE;
+				s_offer = TRUE;
+				ask();
+				return;
+			}
+			if (result == RESULT_CURRENT && s_error != 404)	// 404: the file about the newest version was not there
+			{
+				closeBox();
+				s_byHand = FALSE;
+				UnicodeString body;
+				body.format(MenuText::get(MenuText::UPDATE_LATEST), NMTEG_VERSION);
+				MessageBoxOk(titleText(), body, nullptr);
+				return;
+			}
+		}
+		closeBox();
+		s_byHand = FALSE;
+		MessageBoxOk(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_CHECK_FAILED)), nullptr);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -821,6 +890,37 @@ void start()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool canCheck()
+{
+	static const Bool s_enabled = isEnabled();
+	return s_enabled;
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *getNewerVersion()
+{
+	return s_newer;
+}
+
+//-------------------------------------------------------------------------------------------------
+void checkByHand()
+{
+	if (!canCheck() || s_box != nullptr || s_wantDownload)
+		return;
+	MatchLog::event("update: the player asks for a newer version%s", s_newer[0] != 0 ? ", one is known" : "");
+	s_noQuestion = FALSE;
+	if (s_newer[0] != 0 && !s_working && s_result == RESULT_NONE && strcmp(s_newer, s_info.version) == 0)
+	{
+		s_offer = TRUE;
+		ask();
+		return;
+	}
+	s_byHand = TRUE;
+	s_byHandStart = timeGetTime();
+	showBox(cancelByHand);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ask()
 {
 	if (!s_offer || s_box != nullptr)
@@ -831,6 +931,7 @@ void ask()
 	body.format(MenuText::get(MenuText::UPDATE_ASK),
 		s_info.version, NMTEG_VERSION, megabytesUp(s_useLight ? s_info.light.size : s_info.full.size));
 	MatchLog::event("update: the player is asked about %s, %s setup (%s)", s_info.version, s_useLight ? "light" : "full", s_useLight ? "only what changed" : s_lightRefusal);
+	TheMouse->setVisibility(TRUE);
 	MessageBoxYesNo(titleText(), body, beginDownload, nullptr);
 }
 
@@ -840,13 +941,23 @@ void update()
 	if (s_box != nullptr)
 	{
 		if (!isThere(s_box))
-			cancelDownload();	// as if the player had pressed Cancel
-		else if (!s_wantDownload)
+		{
+			if (s_byHand)	// as if the player had pressed Cancel
+				cancelByHand();
+			else
+				cancelDownload();
+		}
+		else if (!s_wantDownload && !s_byHand)
 			updateBoxText();
+	}
+	if (s_byHand)
+	{
+		updateByHand();
+		return;
 	}
 	if (s_wantDownload)
 	{
-		showBox();
+		showBox(cancelDownload);
 		if (s_working)
 			return;	// the look at the start, or a cancelled download that still waits for the server
 		s_wantDownload = FALSE;
@@ -859,13 +970,11 @@ void update()
 		return;
 
 	const Result result = (Result)InterlockedExchange(&s_result, RESULT_NONE);
-	static const char *const names[] = { "none", "up to date", "newer version", "downloaded", "no network", "no disk", "damaged", "cancelled", "the full setup is needed" };
-	MatchLog::event("update: %s, this is %s, latest %s, error %u, light setup: %s", names[result], NMTEG_VERSION, s_info.version, s_error,
-		s_useLight ? "yes" : s_lightRefusal);
+	logResult(result);
 	if (s_box == nullptr)
 	{
 		// the look at the start is silent when it finds nothing; a cancelled download never starts the setup
-		if (result == RESULT_NEWER)
+		if (result == RESULT_NEWER && !s_noQuestion)
 			s_offer = TRUE;
 		if (s_setupFile != INVALID_HANDLE_VALUE)
 		{
