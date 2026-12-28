@@ -577,6 +577,30 @@ namespace
 			L"Unofficial version.\nNot connected with Electronic Arts and not approved by it." }, // START_UNOFFICIAL
 		{ L"\u041d\u0435\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f. \u041d\u0435 \u0441\u0432\u044f\u0437\u0430\u043d\u0430 \u0441 Electronic Arts\n\u0438 \u043a\u043e\u043c\u0430\u043d\u0434\u043e\u0439 Contra, \u043d\u0435 \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0430 \u0438\u043c\u0438.",
 			L"Unofficial version. Not connected with Electronic Arts\nand the Contra team, not approved by them." }, // START_UNOFFICIAL_CONTRA
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c",
+			L"Load" }, // SAVES_LOAD
+		{ L"\u0423\u0434\u0430\u043b\u0438\u0442\u044c",
+			L"Delete" }, // SAVES_DELETE
+		{ L"\u0417\u0430\u043c\u0435\u043d\u0438\u0442\u044c",
+			L"Replace" }, // SAVES_REPLACE
+		{ L"\u0421\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0439 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442",
+			L"No saves yet" }, // SAVES_NONE
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435?",
+			L"Load this save?" }, // SAVES_LOAD_ASK
+		{ L"\u0422\u0435\u043a\u0443\u0449\u0430\u044f \u0438\u0433\u0440\u0430 \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u0442\u0441\u044f. \u0412\u0441\u0451, \u0447\u0442\u043e \u0432\u044b \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u043b\u0438, \u043f\u0440\u043e\u043f\u0430\u0434\u0451\u0442.",
+			L"The current game ends. Everything you have not saved is lost." }, // SAVES_LOAD_TEXT
+		{ L"\u0417\u0430\u043c\u0435\u043d\u0438\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435?",
+			L"Replace this save?" }, // SAVES_REPLACE_ASK
+		{ L"\u0412\u043c\u0435\u0441\u0442\u043e \u00ab%ls\u00bb \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0441\u044f \u0442\u0435\u043a\u0443\u0449\u0430\u044f \u0438\u0433\u0440\u0430.",
+			L"The current game is saved instead of \u201c%ls\u201d." }, // SAVES_REPLACE_TEXT
+		{ L"\u0423\u0434\u0430\u043b\u0438\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435?",
+			L"Delete this save?" }, // SAVES_DELETE_ASK
+		{ L"\u00ab%ls\u00bb \u043d\u0435\u043b\u044c\u0437\u044f \u0431\u0443\u0434\u0435\u0442 \u0432\u0435\u0440\u043d\u0443\u0442\u044c.",
+			L"\u201c%ls\u201d cannot be brought back." }, // SAVES_DELETE_TEXT
+		{ L"\u041d\u043e\u0432\u043e\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u0435",
+			L"New save" }, // SAVES_NEW
+		{ L"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435",
+			L"Name" }, // SAVES_NAME
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

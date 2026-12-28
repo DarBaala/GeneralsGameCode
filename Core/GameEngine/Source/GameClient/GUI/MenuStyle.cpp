@@ -904,9 +904,21 @@ namespace
 		page.fill(b.x, b.y, b.width * part, b.height, ACCENT);
 	}
 
+	/// FALSE while all lines of the list fit: then its scroll bar is not drawn.
+	Bool isScrollBarNeeded(GameWindow *slider)
+	{
+		GameWindow *listWindow = slider != nullptr ? slider->winGetParent() : nullptr;
+		if (listWindow == nullptr || !BitIsSet(listWindow->winGetStyle(), GWS_SCROLL_LISTBOX))
+			return TRUE;
+		const ListboxData *list = (const ListboxData *)listWindow->winGetUserData();
+		return list->totalHeight > list->displayHeight;
+	}
+
 	/// The thumb of a scroll bar.
 	void drawScrollThumb(GameWindow *window, WinInstanceData *)
 	{
+		if (!isScrollBarNeeded(window->winGetParent()))
+			return;
 		const Page page;
 		const Box b = getBox(window, page);
 		page.fill(b.x + b.width * 0.25f, b.y, b.width * 0.5f, b.height, (Color)0x80FFFFFF);
@@ -914,6 +926,8 @@ namespace
 
 	void drawScrollBar(GameWindow *window, WinInstanceData *)
 	{
+		if (!isScrollBarNeeded(window))
+			return;
 		const Page page;
 		const Box b = getBox(window, page);
 		page.fill(b.x + b.width * 0.25f, b.y, b.width * 0.5f, b.height, (Color)0x1AFFFFFF);
