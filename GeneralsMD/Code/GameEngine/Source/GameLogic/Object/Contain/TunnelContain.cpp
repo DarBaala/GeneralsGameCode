@@ -344,7 +344,11 @@ const ContainedItemsList* TunnelContain::getContainedItemsList() const
 	{
 		return owningPlayer->getTunnelSystem()->getContainedItemsList();
 	}
-	return nullptr;
+
+	// TheSuperHackers @bugfix A tunnel of a player without a tunnel system, such as the neutral player, holds nobody.
+	// Callers read the list without looking for null, for example when the computer player searches a target for a command button.
+	static const ContainedItemsList s_nobody;
+	return &s_nobody;
 }
 
 UnsignedInt TunnelContain::getFullTimeForHeal() const
