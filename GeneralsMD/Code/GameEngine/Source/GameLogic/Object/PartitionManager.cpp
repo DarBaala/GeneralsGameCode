@@ -3533,6 +3533,21 @@ Object *PartitionManager::getClosestObjects(
 
 
 //-----------------------------------------------------------------------------
+void PartitionManager::getObjectTemplates(PartitionFilter **filters, std::vector<const ThingTemplate *> &templates) const
+{
+	templates.clear();
+	for (PartitionData *mod = m_moduleList; mod; mod = mod->getNext())
+	{
+		Object *obj = mod->getObject();
+		if (obj == nullptr || !filtersAllow(filters, obj))
+			continue;
+		const ThingTemplate *thing = obj->getTemplate();
+		if (std::find(templates.begin(), templates.end(), thing) == templates.end())
+			templates.push_back(thing);
+	}
+}
+
+//-----------------------------------------------------------------------------
 Object *PartitionManager::getClosestObject(
 	const Object *obj,
 	Real maxDist,

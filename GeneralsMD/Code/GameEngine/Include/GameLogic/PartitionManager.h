@@ -1381,6 +1381,10 @@ public:
 	// given a distance in world coords, return the number of cells needed to cover that distance (rounding up)
 	Int worldToCellDist(Real w);
 
+	/// TheSuperHackers @performance Collects the distinct templates of all objects that the filters allow. Tells cheaply whether
+	/// a search over the whole map for one kind of thing can find anything at all.
+	void getObjectTemplates(PartitionFilter **filters, std::vector<const ThingTemplate *> &templates) const;
+
 	Object *getClosestObject(
 		const Object *obj,
 		Real maxDist,
