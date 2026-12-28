@@ -977,6 +977,8 @@ void drawPoints(GameWindow *window, WinInstanceData *instData)
 	const Box box = getBox(window);
 	const Bool enabled = BitIsSet(window->winGetStatus(), WIN_STATUS_ENABLED);
 	const Player *player = ThePlayerList->getLocalPlayer();
+	if (!enabled && TheControlBar->getCurrentlyViewedPlayer() == nullptr)
+		return;	// somebody who only watches has no points
 	const Int points = !enabled ? -1 : player != nullptr && player->isPlayerActive() ? player->getSciencePurchasePoints() : 0;
 	drawPointsField(page, toUnits(page, box.x), toUnits(page, box.y), toUnits(page, box.width), toUnits(page, box.height), points,
 		enabled && BitIsSet(instData->getState(), WIN_STATE_HILITED));
@@ -1732,9 +1734,15 @@ void drawEmblem(const MenuStyle::Page &page, Real x, Real y, Real size, const Pl
 {
 	page.icon(MenuStyle::ICON_DISC, x - size * 0.5f, y - size * 0.5f, size, size, DISC);
 	BattleSigns::drawRing(page, x, y, size, 8.0f, 1.0f, (Color)0xFF343F4A);
-	if (player != nullptr)
-		BattleSigns::drawRing(page, x, y, size, 8.0f, (Real)getRank(player).percent / 100.0f, MenuStyle::ACCENT);
-	page.image(getEmblem(player != nullptr ? player : ThePlayerList->getLocalPlayer()), x - size * 0.35f, y - size * 0.28f, size * 0.7f, size * 0.56f, TRUE);
+	if (player == nullptr)
+	{
+		// somebody who only watches has no side
+		const Real eye = size * 0.42f;
+		BattleSigns::draw(page, BattleSigns::SPOTTED, x - eye * 0.5f, y - eye * 0.5f, eye, MenuStyle::TEXT);
+		return;
+	}
+	BattleSigns::drawRing(page, x, y, size, 8.0f, (Real)getRank(player).percent / 100.0f, MenuStyle::ACCENT);
+	page.image(getEmblem(player), x - size * 0.35f, y - size * 0.28f, size * 0.7f, size * 0.56f, TRUE);
 }
 
 void drawPointsField(const MenuStyle::Page &page, Real x, Real y, Real width, Real height, Int points, Bool hilited)
