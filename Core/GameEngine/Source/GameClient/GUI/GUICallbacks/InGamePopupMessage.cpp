@@ -62,6 +62,8 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Display.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/DisplayStringManager.h"
 
 //-----------------------------------------------------------------------------
@@ -82,6 +84,40 @@ static Bool pause = FALSE;
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle, with letters of a readable size at every resolution.
+static const Real POPUP_EDGE = 26.0f;
+static const Real POPUP_TEXT = 24.0f;
+static const Real POPUP_BUTTON = 54.0f;
+
+static void paintPopup(GameWindow *window, const MenuStyle::Page &page)
+{
+	Real x, y, width, height;
+	page.getPlace(window, x, y, width, height);
+	page.glass(x, y, width, height);
+	page.fill(x, y, 4.0f, height, MenuStyle::ACCENT);
+	const PopupMessageData *data = TheInGameUI->getPopupMessageData();
+	if (data != nullptr)
+		page.paragraph(data->message, x + POPUP_EDGE, y + POPUP_EDGE - 6.0f, width - 2.0f * POPUP_EDGE, POPUP_TEXT, MenuStyle::REGULAR, data->textColor);
+}
+
+static void openLook(const PopupMessageData &data)
+{
+	const MenuStyle::Page page;
+	const Real unit = page.width() / TheDisplay->getWidth();
+	// the missions give the width for a screen of 800
+	const Real width = min(max(data.width * 1.6f, 480.0f), 900.0f);
+	const Real text = page.paragraphHeight(data.message, width - 2.0f * POPUP_EDGE, POPUP_TEXT, MenuStyle::REGULAR);
+	const Real height = POPUP_EDGE + text + 18.0f + POPUP_BUTTON + POPUP_EDGE;
+	const Real x = max(24.0f, min(data.x * unit, page.width() - width - 24.0f));
+	const Real y = max(24.0f, min(data.y * unit, page.height() - height - 24.0f));
+	page.place(parent, x, y, width, height);
+	MenuStyle::hideAll(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintPopup;
+	page.place(buttonOk, x + width - POPUP_EDGE - 130.0f, y + height - POPUP_EDGE - POPUP_BUTTON, 130.0f, POPUP_BUTTON);
+	MenuStyle::dress(buttonOk, MenuStyle::PRIMARY).title = UnicodeString(L"OK");
+	buttonOk->winHide(FALSE);
+}
 
 //-------------------------------------------------------------------------------------------------
 /** Initialize the InGamePopupMessageInit menu */
@@ -124,6 +160,8 @@ void InGamePopupMessageInit( WindowLayout *layout, void *userData )
 	staticTextMessage->winSetSize( pMData->width - 4, height + 7);
 	buttonOk->winSetPosition(pMData->width - widthOk - 2, height + 7 + 2 + 2);
 	staticTextMessage->winSetEnabledTextColors(pMData->textColor, 0);
+	if (MenuStyle::isActive())
+		openLook(*pMData);
 	pause = pMData->pause;
 	if(pMData->pause)
 		TheWindowManager->winSetModal( parent );
