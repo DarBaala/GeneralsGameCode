@@ -101,6 +101,7 @@ public:
 	FirewallHelperClass::FirewallBehaviorType getNATBehavior() const { return m_NATBehavior; }
 
 	void saveOriginalSetup();
+	void restoreOriginalSetup();															///< Color, position and faction as chosen before the first start, if they were saved
 	Bool hasSavedOriginalSetup() const { return m_hasSavedOriginalSetup; }
 	Int getOriginalPlayerTemplate() const	{ return m_origPlayerTemplate; }
 	Int getOriginalColor() const						{ return m_origColor; }

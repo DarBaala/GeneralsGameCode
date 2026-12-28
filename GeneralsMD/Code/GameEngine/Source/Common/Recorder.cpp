@@ -702,6 +702,14 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	{
     if(TheSkirmishGameInfo)
     {
+			// TheSuperHackers @bugfix DarBaala 28/12/2026 A restarted match draws its random colors, positions and factions again, see
+			// GameLogic::startNewGame. The recording is started before that and got the drawn values of the match before. The replay
+			// then left these draws out, had another logic seed and stopped with a mismatch in frame 0.
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (GameSlot *slot = TheSkirmishGameInfo->getSlot(i))
+					slot->restoreOriginalSetup();
+			}
 			TheSkirmishGameInfo->setCRCInterval(REPLAY_CRC_INTERVAL);
       theSlotList = GameInfoToAsciiString(TheSkirmishGameInfo);
       DEBUG_LOG(("GameInfo String: %s",theSlotList.str()));

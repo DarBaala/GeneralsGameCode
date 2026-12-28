@@ -91,6 +91,16 @@ void GameSlot::saveOriginalSetup()
 	m_hasSavedOriginalSetup = TRUE;
 }
 
+void GameSlot::restoreOriginalSetup()
+{
+	if (!m_hasSavedOriginalSetup)
+		return;
+
+	setColor(m_origColor);
+	setStartPos(m_origStartPos);
+	setPlayerTemplate(m_origPlayerTemplate);
+}
+
 static Int getSlotIndex(const GameSlot *slot)
 {
 	for (Int i=0; i<MAX_SLOTS; ++i)
