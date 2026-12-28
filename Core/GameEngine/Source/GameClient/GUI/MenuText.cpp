@@ -567,6 +567,16 @@ namespace
 			L"Starting the game" }, // START_GAME
 		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043c\u0435\u043d\u044e",
 			L"Loading the menu" }, // START_MENU
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430",
+			L"Loading" }, // LOADING
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0431\u043e\u044f",
+			L"Loading the match" }, // LOADING_MATCH
+		{ L"\u041a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440",
+			L"Computer" }, // LOADING_COMPUTER
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f",
+			L"Loading the saved game" }, // LOADING_SAVE
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043f\u043e\u0432\u0442\u043e\u0440\u0430",
+			L"Loading the replay" }, // LOADING_REPLAY
 		{ L"64-\u0431\u0438\u0442\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f %hs",
 			L"64-bit version %hs" }, // START_VERSION
 		{ L"\u0418\u0433\u0440\u0443 \u0434\u043e\u0440\u0430\u0431\u043e\u0442\u0430\u043b\u0438",
@@ -823,6 +833,18 @@ namespace
 			L"The computers no longer agree on the battle" }, // END_MISMATCH
 		{ L"\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u044d\u0442\u043e\u0442 \u0431\u043e\u0439 \u043d\u0435\u043b\u044c\u0437\u044f, \u0441\u0435\u0439\u0447\u0430\u0441 \u043e\u0442\u043a\u0440\u043e\u044e\u0442\u0441\u044f \u0438\u0442\u043e\u0433\u0438. \u041d\u0430\u0447\u043d\u0438\u0442\u0435 \u043d\u043e\u0432\u044b\u0439 \u0431\u043e\u0439.",
 			L"This match cannot go on, the results open now. Please start a new one." }, // END_MISMATCH_TEXT
+		{ L"\u0418\u0433\u0440\u044b",
+			L"Games" }, // LAN_GAMES
+		{ L"\u0418\u0433\u0440 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u0421\u043e\u0437\u0434\u0430\u0439\u0442\u0435 \u0441\u0432\u043e\u044e \u0438\u043b\u0438 \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435 \u0434\u0440\u0443\u0437\u0435\u0439.",
+			L"No games yet. Create one or wait for your friends." }, // LAN_NO_GAMES
+		{ L"\u0412\u044b\u0431\u0440\u0430\u043d\u043d\u0430\u044f \u0438\u0433\u0440\u0430",
+			L"Chosen game" }, // LAN_GAME
+		{ L"\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0433\u0440\u0443 \u0432 \u0441\u043f\u0438\u0441\u043a\u0435",
+			L"Choose a game in the list" }, // LAN_CHOOSE
+		{ L"\u0421\u043f\u0435\u0446\u0432\u043e\u0437\u043c\u043e\u0436\u043d\u043e\u0441\u0442\u0438",
+			L"Special powers" }, // PANEL_POWERS
+		{ L"\u041f\u043e\u043a\u0430 \u043f\u0443\u0441\u0442\u043e. \u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e\u0441\u0442\u0438 \u043f\u043e\u043a\u0443\u043f\u0430\u044e\u0442\u0441\u044f \u0437\u0430 \u043e\u0447\u043a\u0438 \u0433\u0435\u043d\u0435\u0440\u0430\u043b\u0430.",
+			L"Nothing here yet. Powers are bought with general's points." }, // PANEL_NO_POWERS
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
