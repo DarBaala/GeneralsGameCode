@@ -383,6 +383,7 @@ typedef struct _ListboxData
 																// of a title or not.
 	UnsignedInt doubleClickTime;	//
 	Int					displayPos;				// Position of current display entry in pixels
+	Int					rowPad;						// Extra height of each line in pixels, for the menus of MenuStyle
 
 } ListboxData;
 

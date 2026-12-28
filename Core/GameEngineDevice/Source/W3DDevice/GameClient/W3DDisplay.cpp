@@ -3110,6 +3110,70 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 }
 
 //============================================================================
+// W3DDisplay::createMaskImage
+//============================================================================
+
+Image *W3DDisplay::createMaskImage( Int width, Int height, const UnsignedByte *opacity )
+{
+	Int textureWidth = 1;
+	Int textureHeight = 1;
+	while (textureWidth < width)
+		textureWidth *= 2;
+	while (textureHeight < height)
+		textureHeight *= 2;
+
+	TextureClass *texture = NEW_REF(TextureClass, (textureWidth, textureHeight, WW3D_FORMAT_A8R8G8B8, MIP_LEVELS_1));
+	texture->Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+	texture->Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
+	SurfaceClass *surface = texture->Get_Surface_Level();
+	int pitch = 0;
+	UnsignedByte *bits = surface != nullptr ? (UnsignedByte *)surface->Lock(&pitch) : nullptr;
+	if (bits == nullptr)
+	{
+		REF_PTR_RELEASE(surface);
+		REF_PTR_RELEASE(texture);
+		return nullptr;
+	}
+	for (Int y = 0; y < textureHeight; ++y)
+	{
+		UnsignedInt *line = (UnsignedInt *)(bits + y * pitch);
+		for (Int x = 0; x < textureWidth; ++x)
+		{
+			const UnsignedInt alpha = x < width && y < height ? opacity[y * width + x] : 0;
+			line[x] = (alpha << 24) | 0x00FFFFFF;
+		}
+	}
+	surface->Unlock();
+	REF_PTR_RELEASE(surface);
+
+	Image *image = newInstance(Image);
+	image->setStatus(IMAGE_STATUS_RAW_TEXTURE);
+	image->setRawTextureData(texture);
+	Region2D uv;
+	uv.lo.x = 0.0f;
+	uv.lo.y = 0.0f;
+	uv.hi.x = (Real)width / (Real)textureWidth;
+	uv.hi.y = (Real)height / (Real)textureHeight;
+	image->setUV(&uv);
+	image->setTextureWidth(textureWidth);
+	image->setTextureHeight(textureHeight);
+	ICoord2D size;
+	size.x = width;
+	size.y = height;
+	image->setImageSize(&size);
+	return image;
+}
+
+void W3DDisplay::freeMaskImage( Image *image )
+{
+	if (image == nullptr)
+		return;
+	TextureClass *texture = (TextureClass *)image->getRawTextureData();
+	REF_PTR_RELEASE(texture);
+	deleteInstance(image);
+}
+
+//============================================================================
 // W3DDisplay::createVideoBuffer
 //============================================================================
 

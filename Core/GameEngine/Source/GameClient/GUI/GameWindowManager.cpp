@@ -2148,6 +2148,7 @@ GameWindow *GameWindowManager::gogoGadgetListBox( GameWindow *parent,
 
 	// store display height
 	listboxData->displayHeight = height;
+	listboxData->rowPad = 0;
 
 	if( title )
 		listboxData->displayHeight -= winFontHeight( instData->getFont() );

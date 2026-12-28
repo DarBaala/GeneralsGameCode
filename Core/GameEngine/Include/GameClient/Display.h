@@ -117,6 +117,10 @@ public:
 
 	virtual VideoBuffer*	createVideoBuffer() = 0;							///< Create a video buffer that can be used for this display
 
+	/// Make a white image from opacity values (one byte per pixel), to be drawn in any color. Give it back with freeMaskImage.
+	virtual Image *createMaskImage( Int width, Int height, const UnsignedByte *opacity ) { return nullptr; }
+	virtual void freeMaskImage( Image *image ) {}
+
 	//---------------------------------------------------------------------------------------
 	// Drawing management
 	virtual void setClipRegion( IRegion2D *region ) = 0;	///< Set clip rectangle for 2D draw operations.

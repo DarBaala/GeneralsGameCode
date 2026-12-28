@@ -1235,6 +1235,7 @@ FontCharsClass::FontCharsClass () :
 	IsBold (false)
 {
 	AlternateUnicodeFont = nullptr;
+	UsesOwnUnicode = false;
 	::memset( ASCIICharArray, 0, sizeof (ASCIICharArray) );
 }
 
@@ -1327,6 +1328,12 @@ FontCharsClass::Get_Char_Font (WCHAR ch) const
 	//	Characters outside the first 256 come from the alternate Unicode font, if there is one
 	//
 	if ( ch >= 256 && AlternateUnicodeFont && this != AlternateUnicodeFont ) {
+		if ( UsesOwnUnicode ) {
+			WORD glyph = 0xFFFF;
+			if ( ::GetGlyphIndicesW( MemDC, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS ) == 1 && glyph != 0xFFFF ) {
+				return this;
+			}
+		}
 		return AlternateUnicodeFont;
 	}
 

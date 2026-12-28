@@ -96,6 +96,8 @@ public:
 
 	// TR: Hack for unicode font support
 	FontCharsClass					*AlternateUnicodeFont;
+	// Letters outside the first 256 come from this font too when it has them, not from the alternate one.
+	bool									UsesOwnUnicode;
 
 
 	bool	Initialize_GDI_Font( const char *font_name, int point_size, bool is_bold );

@@ -97,6 +97,8 @@ Bool W3DFontLibrary::loadFontData( GameFont *font )
 	// load Unicode of same point size
 	name = TheGlobalLanguageData ? TheGlobalLanguageData->m_unicodeFontName.str() : "Arial Unicode MS";
 	fontChar->AlternateUnicodeFont = WW3DAssetManager::Get_Instance()->Get_FontChars( name, size, bold );
+	// The font of the menus (MenuStyle) has Cyrillic letters of its own. The old screens keep the look of their fonts.
+	fontChar->UsesOwnUnicode = strncmp( font->nameString.str(), "Segoe UI", 8 ) == 0;
 
 	return TRUE;
 }
