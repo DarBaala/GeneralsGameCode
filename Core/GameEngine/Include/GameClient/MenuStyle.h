@@ -187,6 +187,8 @@ namespace MenuStyle
 	Look *getLook(GameWindow *window);
 	/// The lines of a dressed list are so high. Before the list is filled.
 	void setRowHeight(GameWindow *list, Real height);
+	/// Other columns than in the layout file, in percent of the width. Empties the list.
+	void setColumns(GameWindow *list, const Int *percent, Int count);
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);

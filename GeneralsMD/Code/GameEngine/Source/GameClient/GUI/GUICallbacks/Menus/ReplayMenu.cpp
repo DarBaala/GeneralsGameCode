@@ -42,6 +42,8 @@
 #include "GameClient/Shell.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
@@ -53,6 +55,22 @@ typedef UnicodeString TooltipString;
 typedef std::map<ReplayName, TooltipString> ReplayTooltipMap;
 
 static ReplayTooltipMap replayTooltipCache;
+
+// The lines of the list in the look of MenuStyle.
+struct ReplayEntry
+{
+	AsciiString file;
+	UnicodeString name, date, map, players, length, tooltip;
+	ULONGLONG time;
+	Bool isLast, hasMap, isSameVersion;
+
+	Bool operator<(const ReplayEntry &other) const
+	{
+		return time != other.time ? time > other.time : isLast && !other.isLast;
+	}
+};
+static std::vector<ReplayEntry> s_replays;	///< the lines of the list
+static Int s_copiedReplay = -1;							///< the line that was copied last, until another one is chosen
 
 // window ids -------------------------------------------------------------------------------------
 static NameKeyType parentReplayMenuID = NAMEKEY_INVALID;
@@ -181,6 +199,12 @@ static void showReplayTooltip(GameWindow* window, WinInstanceData* instData, Uns
 	if (row == -1 || col == -1)
 	{
 		TheMouse->setCursorTooltip(UnicodeString::TheEmptyString);
+		return;
+	}
+
+	if (MenuStyle::isActive())
+	{
+		TheMouse->setCursorTooltip(row < (Int)s_replays.size() ? s_replays[row].tooltip : UnicodeString::TheEmptyString, -1, nullptr, 1.5f);
 		return;
 	}
 
@@ -381,6 +405,279 @@ void PopulateReplayFileListbox(GameWindow *listbox)
 	GadgetListBoxSetSelected(listbox, 0);
 }
 
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle: own columns, the newest replay first, and what is wrong with
+// the chosen one in a line below the list. The windows of the layout file and their handlers stay.
+static const Real REPLAYS_LEFT = 96.0f;
+static const Real REPLAYS_WIDTH = 1728.0f;
+static const Real REPLAYS_TOP = 184.0f;
+static const Real REPLAYS_ROW = 44.0f;
+static const Real REPLAYS_FOOTER = 132.0f;	///< from the lower edge
+static const Real REPLAYS_BUTTON = 72.0f;
+static const Real REPLAYS_NOTE = 48.0f;
+static const Color REPLAYS_MISSING = (Color)0xFFE58A7C;
+static const Int REPLAYS_COLUMNS[] = { 30, 14, 20, 26, 10 };
+static const Int REPLAYS_MAX = 5000;
+
+static UnicodeString getReplayText(MenuText::Id id)
+{
+	return UnicodeString(MenuText::get(id));
+}
+
+static Int getChosenReplay()
+{
+	Int selected = -1;
+	GadgetListBoxGetSelected(listboxReplayFiles, &selected);
+	return selected >= 0 && selected < (Int)s_replays.size() ? selected : -1;
+}
+
+static Real getReplaysHeight(const MenuStyle::Page &page)
+{
+	return floorf((page.height() - REPLAYS_FOOTER - 24.0f - REPLAYS_NOTE - REPLAYS_TOP) / REPLAYS_ROW) * REPLAYS_ROW;
+}
+
+static void paintReplays(GameWindow *, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	const Real height = getReplaysHeight(page);
+	page.shade(0.955f);
+	page.text(getReplayText(MenuText::REPLAY_LIST), REPLAYS_LEFT, 52.0f, 1200.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+	page.fill(REPLAYS_LEFT, REPLAYS_TOP, REPLAYS_WIDTH, height, (Color)0x0DFFFFFF);
+	if (s_replays.empty())
+	{
+		page.text(getReplayText(MenuText::REPLAY_NONE), REPLAYS_LEFT + 20.0f, REPLAYS_TOP, REPLAYS_WIDTH - 40.0f, REPLAYS_ROW + 16.0f, 23.0f,
+			MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+		return;
+	}
+
+	static const MenuText::Id titles[] = { MenuText::SAVES_NAME, MenuText::REPLAY_DATE, MenuText::REPLAY_MAP, MenuText::REPLAY_PLAYERS, MenuText::REPLAY_LENGTH };
+	static_assert(ARRAY_SIZE(titles) == ARRAY_SIZE(REPLAYS_COLUMNS), "A title for each column");
+	Int pixels = 0, unused = 0;
+	listboxReplayFiles->winGetSize(&pixels, &unused);
+	Real x = REPLAYS_LEFT;
+	for (Int i = 0; i < ARRAY_SIZE(titles); ++i)
+	{
+		const Real width = GadgetListBoxGetColumnWidth(listboxReplayFiles, i) * REPLAYS_WIDTH / max(1, pixels);
+		page.text(getReplayText(titles[i]), x + 10.0f, REPLAYS_TOP - 40.0f, width - 16.0f, 36.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+		x += width;
+	}
+
+	const Int chosen = getChosenReplay();
+	if (chosen != s_copiedReplay)
+		s_copiedReplay = -1;
+	if (chosen < 0)
+		return;
+	const ReplayEntry &replay = s_replays[chosen];
+	UnicodeString note;
+	if (s_copiedReplay >= 0)
+		note = getReplayText(MenuText::REPLAY_COPIED);
+	else if (!replay.hasMap)
+		note = getReplayText(MenuText::REPLAY_NO_MAP);
+	else if (!replay.isSameVersion)
+		note = getReplayText(MenuText::REPLAY_OTHER_VERSION);
+	page.text(note, REPLAYS_LEFT + 10.0f, REPLAYS_TOP + height + 8.0f, REPLAYS_WIDTH - 20.0f, REPLAYS_NOTE - 8.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+}
+
+static GameWindow *showReplaysControl(const MenuStyle::Page &page, GameWindow *control, Real x, Real y, Real width, Real height)
+{
+	if (control->winGetParent() != parentReplayMenu)
+	{
+		control->winSetParent(parentReplayMenu);
+		control->winSetOwner(parentReplayMenu);
+	}
+	page.place(control, x, y, width, height);
+	control->winHide(FALSE);
+	return control;
+}
+
+/// Before the list is filled.
+static void openLook()
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	MenuStyle::hideAll(parentReplayMenu);
+	MenuStyle::Page::placeFullScreen(parentReplayMenu);
+	MenuStyle::dress(parentReplayMenu, MenuStyle::PAGE).paint = paintReplays;
+
+	showReplaysControl(page, listboxReplayFiles, REPLAYS_LEFT, REPLAYS_TOP, REPLAYS_WIDTH, getReplaysHeight(page));
+	listboxReplayFiles->winSetStatus(WIN_STATUS_ONE_LINE);
+	MenuStyle::dress(listboxReplayFiles, MenuStyle::LIST).arrow = TRUE;
+	MenuStyle::setRowHeight(listboxReplayFiles, REPLAYS_ROW);
+	MenuStyle::setColumns(listboxReplayFiles, REPLAYS_COLUMNS, ARRAY_SIZE(REPLAYS_COLUMNS));
+
+	struct Button { GameWindow *window; MenuText::Id title; };
+	const Button buttons[] = { { buttonBack, MenuText::BACK }, { buttonDelete, MenuText::SAVES_DELETE }, { buttonCopy, MenuText::REPLAY_COPY } };
+	const Real top = page.height() - REPLAYS_FOOTER;
+	Real x = REPLAYS_LEFT;
+	for (Int i = 0; i < ARRAY_SIZE(buttons); ++i)
+	{
+		const UnicodeString title = getReplayText(buttons[i].title);
+		const Real width = page.textWidth(title, 26.0f, MenuStyle::REGULAR) + 76.0f;
+		MenuStyle::dress(showReplaysControl(page, buttons[i].window, x, top, width, REPLAYS_BUTTON), MenuStyle::BUTTON).title = title;
+		x += width + 16.0f;
+	}
+	const Real main = 300.0f;
+	MenuStyle::dress(showReplaysControl(page, buttonLoad, REPLAYS_LEFT + REPLAYS_WIDTH - main, top, main, REPLAYS_BUTTON), MenuStyle::PRIMARY).title
+		= getReplayText(MenuText::REPLAY_WATCH);
+}
+
+/// The game writes the names of its files as UTF-8. A file that was named in Windows has the letters of the code page.
+static UnicodeString getReadableFileName(const AsciiString &file)
+{
+	UnicodeString name;
+	name.translate(file);
+	AsciiString back;
+	back.translate(name);
+	WideChar buffer[MAX_PATH];
+	if (back != file && MultiByteToWideChar(CP_ACP, 0, file.str(), -1, buffer, ARRAY_SIZE(buffer)) != 0)
+		name.set(buffer);
+	return name;
+}
+
+static UnicodeString getReplayPlayers(const ReplayGameInfo &info, const WideChar *between, Bool eachComputer)
+{
+	UnicodeString text;
+	Int computers = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = info.getConstSlot(i);
+		if (slot == nullptr || !slot->isOccupied())
+			continue;
+		if (!slot->isHuman() && !eachComputer)
+		{
+			++computers;
+			continue;
+		}
+		if (!text.isEmpty())
+			text.concat(between);
+		text.concat(slot->getName());
+	}
+	if (computers > 0)
+	{
+		UnicodeString number;
+		number.format(MenuText::get(MenuText::REPLAY_COMPUTERS), computers);
+		if (!text.isEmpty())
+			text.concat(between);
+		text.concat(number);
+	}
+	return text;
+}
+
+static void readReplays()
+{
+	s_replays.clear();
+	if (!TheMapCache)
+		return;
+	AsciiString search = "*";
+	search.concat(TheRecorder->getReplayExtention());
+	AsciiString last = TheRecorder->getLastReplayFileName();
+	last.concat(TheRecorder->getReplayExtention());
+	FilenameList files;
+	TheFileSystem->getFileListInDirectory(TheRecorder->getReplayDir(), search, files, FALSE);
+	TheMapCache->updateCache();
+	for (FilenameListIter it = files.begin(); it != files.end() && s_replays.size() < REPLAYS_MAX; ++it)
+	{
+		const AsciiString file = getFileName(it->str());
+		RecorderClass::ReplayHeader header;
+		ReplayGameInfo info;
+		const MapMetaData *mapData = nullptr;
+		if (!readReplayMapInfo(file, header, info, mapData))
+			continue;
+		ReplayEntry replay;
+		replay.file = file;
+		replay.isLast = last.compareNoCase(file) == 0;
+		if (replay.isLast)
+			replay.name = getReplayText(MenuText::REPLAY_LAST);
+		else
+		{
+			replay.name = getReadableFileName(file);
+			removeReplayExtension(replay.name);
+		}
+		FILETIME time = {};
+		SystemTimeToFileTime(&header.timeVal, &time);
+		replay.time = ((ULONGLONG)time.dwHighDateTime << 32) | time.dwLowDateTime;
+		replay.date.format(L"%ls  %ls", getUnicodeDateBuffer(header.timeVal).str(), getUnicodeTimeBuffer(header.timeVal).str());
+		replay.map = createMapName(file, info, mapData);
+		replay.hasMap = mapData != nullptr;
+		if (!replay.hasMap && replay.map.getLength() > 4)
+			replay.map.truncateBy(4);	// the .map of its file
+		replay.isSameVersion = RecorderClass::replayMatchesGameVersion(header);
+		replay.players = getReplayPlayers(info, L", ", FALSE);
+		// the time of the battle as its clock shows it. A game that ended by a crash has no length in its file
+		const UnsignedInt seconds = header.frameCount / LOGICFRAMES_PER_SECOND;
+		if (seconds == 0)
+			replay.length = L"\x2013";
+		else if (seconds >= 3600)
+			replay.length.format(L"%u:%02u:%02u", seconds / 3600, seconds / 60 % 60, seconds % 60);
+		else
+			replay.length.format(L"%02u:%02u", seconds / 60, seconds % 60);
+		replay.tooltip.format(L"%ls\n%ls\n%ls", replay.name.str(), replay.map.str(), getReplayPlayers(info, L"\n", TRUE).str());
+		s_replays.push_back(replay);
+	}
+	std::stable_sort(s_replays.begin(), s_replays.end());
+}
+
+/// Fills the list and chooses this line, or the last one when there are fewer.
+static void fillReplays(Int chosen)
+{
+	s_copiedReplay = -1;
+	GadgetListBoxReset(listboxReplayFiles);
+	readReplays();
+	const Int count = (Int)s_replays.size();
+	if (count > GadgetListBoxGetListLength(listboxReplayFiles))
+		GadgetListBoxSetListLength(listboxReplayFiles, count);
+	for (Int i = 0; i < count; ++i)
+	{
+		const ReplayEntry &replay = s_replays[i];
+		const Color color = replay.isSameVersion ? MenuStyle::TEXT_SOFT : MenuStyle::fade(MenuStyle::TEXT_DIM, 0.7f);
+		const Int row = GadgetListBoxAddEntryText(listboxReplayFiles, replay.name, replay.isSameVersion ? MenuStyle::WHITE : MenuStyle::TEXT_DIM, -1, 0);
+		GadgetListBoxAddEntryText(listboxReplayFiles, replay.date, color, row, 1);
+		GadgetListBoxAddEntryText(listboxReplayFiles, replay.map, replay.hasMap ? color : REPLAYS_MISSING, row, 2);
+		GadgetListBoxAddEntryText(listboxReplayFiles, replay.players, color, row, 3);
+		GadgetListBoxAddEntryText(listboxReplayFiles, replay.length, color, row, 4);
+	}
+	GadgetListBoxSetSelected(listboxReplayFiles, count > 0 ? min(chosen, count - 1) : -1);
+	buttonLoad->winEnable(count > 0);
+	buttonDelete->winEnable(count > 0);
+	buttonCopy->winEnable(count > 0);
+}
+
+static AsciiString getReplayFile(Int index)
+{
+	AsciiString file;
+	if (!MenuStyle::isActive())
+		file.translate(GetReplayFilenameFromListbox(listboxReplayFiles, index));
+	else if (index >= 0 && index < (Int)s_replays.size())
+		file = s_replays[index].file;
+	return file;
+}
+
+static void refreshReplays(Int chosen)
+{
+	if (MenuStyle::isActive())
+	{
+		fillReplays(chosen);
+		return;
+	}
+	GadgetListBoxReset(listboxReplayFiles);
+	PopulateReplayFileListbox(listboxReplayFiles);
+}
+
+static void showNoReplayChosen()
+{
+	if (MenuStyle::isActive())
+		MessageBoxOk(getReplayText(MenuText::REPLAY_CHOOSE), getReplayText(MenuText::REPLAY_CHOOSE_TEXT), nullptr);
+	else
+		MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+}
+
+/// The arrows and Enter belong to the list, also after a message box took the keyboard.
+static void keepFocusOnList()
+{
+	static const NameKeyType messageBox = TheNameKeyGenerator->nameToKey("MessageBox.wnd:MessageBoxParent");
+	if (MenuStyle::isActive() && !isShuttingDown && !parentReplayMenu->winIsHidden() && TheWindowManager->winGetFocus() == nullptr
+		&& TheWindowManager->winGetWindowFromId(nullptr, messageBox) == nullptr)
+		TheWindowManager->winSetFocus(listboxReplayFiles);
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Initialize the single player menu */
 //-------------------------------------------------------------------------------------------------
@@ -413,9 +710,11 @@ void ReplayMenuInit( WindowLayout *layout, void *userData )
 		std::swap(list->columnWidth[1], list->columnWidth[2]);
 #endif
 
+	if (MenuStyle::isActive())
+		openLook();
+
 	//Load the listbox shiznit
-	GadgetListBoxReset(listboxReplayFiles);
-	PopulateReplayFileListbox(listboxReplayFiles);
+	refreshReplays(0);
 
 #if defined(RTS_DEBUG)
 	WinInstanceData instData;
@@ -434,8 +733,8 @@ void ReplayMenuInit( WindowLayout *layout, void *userData )
 	layout->hide( FALSE );
 
 	// set keyboard focus to main parent
-	TheWindowManager->winSetFocus( parentReplayMenu );
-	justEntered = TRUE;
+	TheWindowManager->winSetFocus( MenuStyle::isActive() ? listboxReplayFiles : parentReplayMenu );
+	justEntered = !MenuStyle::isActive();
 	initialGadgetDelay = 2;
 	GameWindow *win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("ReplayMenu.wnd:GadgetParent"));
 	if(win)
@@ -451,7 +750,7 @@ void ReplayMenuShutdown( WindowLayout *layout, void *userData )
 {
 
 	Bool popImmediate = *(Bool *)userData;
-	if( popImmediate )
+	if( popImmediate || MenuStyle::isActive() )
 	{
 
 		layout->hide( TRUE );
@@ -487,6 +786,7 @@ void ReplayMenuUpdate( WindowLayout *layout, void *userData )
 		copyReplay();
 	if(callDelete)
 		deleteReplay();
+	keepFocusOnList();
 		// We'll only be successful if we've requested to
 	if(isShuttingDown && TheShell->isAnimFinished()&& TheTransitionHandler->isFinished())
 		TheShell->shutdownComplete( layout );
@@ -547,17 +847,26 @@ static void handleReplayLoadFailure()
 {
 	UnicodeString title = TheGameText->FETCH_OR_SUBSTITUTE("GUI:ReplayLoadFailedTitle", L"REPLAY CANNOT BE LOADED");
 	UnicodeString body = TheGameText->FETCH_OR_SUBSTITUTE("GUI:ReplayLoadFailed", L"The replay file could not be opened or is invalid.");
+	if (MenuStyle::isActive())
+	{
+		title = getReplayText(MenuText::REPLAY_FAILED);
+		body = getReplayText(MenuText::REPLAY_FAILED_TEXT);
+	}
 
 	MessageBoxOk(title, body, nullptr);
 
-	GadgetListBoxReset(listboxReplayFiles);
-	PopulateReplayFileListbox(listboxReplayFiles);
+	refreshReplays(max(0, getChosenReplay()));
 }
 
 static void showReplayMapNotFound()
 {
 	UnicodeString title = TheGameText->FETCH_OR_SUBSTITUTE("GUI:ReplayMapNotFoundTitle", L"MAP NOT FOUND");
 	UnicodeString body = TheGameText->FETCH_OR_SUBSTITUTE("GUI:ReplayMapNotFound", L"This replay cannot be loaded because the map was not found on this device.");
+	if (MenuStyle::isActive())
+	{
+		title = getReplayText(MenuText::REPLAY_NO_MAP_TITLE);
+		body = getReplayText(MenuText::REPLAY_NO_MAP);
+	}
 
 	MessageBoxOk(title, body, nullptr);
 }
@@ -566,19 +875,15 @@ static void showReplayMapNotFound()
 
 void reallyLoadReplay()
 {
-	UnicodeString filename;
 	Int selected;
 	GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 	if(selected < 0)
 	{
-		MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+		showNoReplayChosen();
 		return;
 	}
 
-	filename = GetReplayFilenameFromListbox(listboxReplayFiles, selected);
-
-	AsciiString asciiFilename;
-	asciiFilename.translate(filename);
+	const AsciiString asciiFilename = getReplayFile(selected);
 
 	// TheSuperHackers @bugfix bobtista 25/07/2026 Re-validate the replay before starting playback.
 	// The user can delete the file while the version mismatch prompt is open, in which case the
@@ -612,11 +917,8 @@ void reallyLoadReplay()
 	}
 }
 
-static void loadReplay(UnicodeString filename)
+static void loadReplay(const AsciiString &asciiFilename)
 {
-	AsciiString asciiFilename;
-	asciiFilename.translate(filename);
-
 	RecorderClass::ReplayHeader header;
 	ReplayGameInfo info;
 	const MapMetaData *mapData;
@@ -637,7 +939,10 @@ static void loadReplay(UnicodeString filename)
 	{
 		// Pressing OK loads the replay.
 
-		MessageBoxOkCancel(TheGameText->fetch("GUI:OlderReplayVersionTitle"), TheGameText->fetch("GUI:OlderReplayVersion"), reallyLoadReplay, nullptr);
+		if (MenuStyle::isActive())
+			MessageBoxOkCancel(getReplayText(MenuText::REPLAY_OLD_ASK), getReplayText(MenuText::REPLAY_OLD_TEXT), reallyLoadReplay, nullptr);
+		else
+			MessageBoxOkCancel(TheGameText->fetch("GUI:OlderReplayVersionTitle"), TheGameText->fetch("GUI:OlderReplayVersion"), reallyLoadReplay, nullptr);
 	}
 	else
 	{
@@ -706,8 +1011,7 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 
 					if (rowSelected >= 0)
 					{
-						UnicodeString filename = GetReplayFilenameFromListbox(listboxReplayFiles, rowSelected);
-						loadReplay(filename);
+						loadReplay(getReplayFile(rowSelected));
 					}
 				}
 				break;
@@ -715,7 +1019,6 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 		//---------------------------------------------------------------------------------------------
 		case GBM_SELECTED:
 		{
-			UnicodeString filename;
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
 
@@ -732,11 +1035,7 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 						break;
 					}
 
-					filename = GetReplayFilenameFromListbox(listboxReplayFiles, selected);
-
-					AsciiString asciiFilename;
-					asciiFilename.translate(filename);
-					if (TheRecorder->analyzeReplay(asciiFilename))
+					if (TheRecorder->analyzeReplay(getReplayFile(selected)))
 					{
 						do
 						{
@@ -755,12 +1054,11 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 					GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 					if(selected < 0)
 					{
-						MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+						showNoReplayChosen();
 						break;
 					}
 
-					filename = GetReplayFilenameFromListbox(listboxReplayFiles, selected);
-					loadReplay(filename);
+					loadReplay(getReplayFile(selected));
 				}
 			}
 			else if( controlID == buttonBackID )
@@ -776,11 +1074,17 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 				GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 				if(selected < 0)
 				{
-					MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+					showNoReplayChosen();
 					break;
 				}
-				filename = GetReplayFilenameFromListbox(listboxReplayFiles, selected);
-				MessageBoxYesNo(TheGameText->fetch("GUI:DeleteFile"), TheGameText->fetch("GUI:AreYouSureDelete"), deleteReplayFlag, nullptr);
+				if (MenuStyle::isActive())
+				{
+					UnicodeString text;
+					text.format(MenuText::get(MenuText::SAVES_DELETE_TEXT), GadgetListBoxGetText(listboxReplayFiles, selected).str());
+					MessageBoxYesNo(getReplayText(MenuText::REPLAY_DELETE_ASK), text, deleteReplayFlag, nullptr);
+				}
+				else
+					MessageBoxYesNo(TheGameText->fetch("GUI:DeleteFile"), TheGameText->fetch("GUI:AreYouSureDelete"), deleteReplayFlag, nullptr);
 			}
 			else if( controlID == buttonCopyID )
 			{
@@ -788,11 +1092,17 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 				GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 				if(selected < 0)
 				{
-					MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+					showNoReplayChosen();
 					break;
 				}
-				filename = GetReplayFilenameFromListbox(listboxReplayFiles, selected);
-				MessageBoxYesNo(TheGameText->fetch("GUI:CopyReplay"), TheGameText->fetch("GUI:AreYouSureCopy"), copyReplayFlag, nullptr);
+				if (MenuStyle::isActive())
+				{
+					UnicodeString text;
+					text.format(MenuText::get(MenuText::REPLAY_COPY_TEXT), getReadableFileName(getReplayFile(selected)).str());
+					MessageBoxYesNo(getReplayText(MenuText::REPLAY_COPY_ASK), text, copyReplayFlag, nullptr);
+				}
+				else
+					MessageBoxYesNo(TheGameText->fetch("GUI:CopyReplay"), TheGameText->fetch("GUI:AreYouSureCopy"), copyReplayFlag, nullptr);
 			}
 			break;
 		}
@@ -804,6 +1114,16 @@ WindowMsgHandledType ReplayMenuSystem( GameWindow *window, UnsignedInt msg,
 	return MSG_HANDLED;
 }
 
+static void showSystemError()
+{
+	WideChar buffer[1024] = L"";
+	FormatMessageW( FORMAT_MESSAGE_FROM_SYSTEM, nullptr, GetLastError(), 0, buffer, ARRAY_SIZE(buffer), nullptr);
+	UnicodeString errorStr;
+	errorStr.set(buffer);
+	errorStr.trim();
+	MessageBoxOk(TheGameText->fetch("GUI:Error"),errorStr, nullptr);
+}
+
 void deleteReplay()
 {
 	callDelete = FALSE;
@@ -811,25 +1131,15 @@ void deleteReplay()
 	GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 	if(selected < 0)
 	{
-		MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+		showNoReplayChosen();
 		return;
 	}
-	AsciiString filename, translate;
-	filename = TheRecorder->getReplayDir();
-	translate.translate(GetReplayFilenameFromListbox(listboxReplayFiles, selected));
-	filename.concat(translate);
+	AsciiString filename = TheRecorder->getReplayDir();
+	filename.concat(getReplayFile(selected));
 	if(DeleteFile(filename.str()) == 0)
-	{
-		char buffer[1024];
-		FormatMessage ( FORMAT_MESSAGE_FROM_SYSTEM, nullptr, GetLastError(), 0, buffer, sizeof(buffer), nullptr);
-		UnicodeString errorStr;
-		translate.set(buffer);
-		errorStr.translate(translate);
-		MessageBoxOk(TheGameText->fetch("GUI:Error"),errorStr, nullptr);
-	}
+		showSystemError();
 	//Load the listbox shiznit
-	GadgetListBoxReset(listboxReplayFiles);
-	PopulateReplayFileListbox(listboxReplayFiles);
+	refreshReplays(selected);
 }
 
 
@@ -840,30 +1150,22 @@ void copyReplay()
 	GadgetListBoxGetSelected( listboxReplayFiles,  &selected );
 	if(selected < 0)
 	{
-		MessageBoxOk(TheGameText->fetch("GUI:NoFileSelected"),TheGameText->fetch("GUI:PleaseSelectAFile"), nullptr);
+		showNoReplayChosen();
 		return;
 	}
-	AsciiString filename, translate;
-	filename = TheRecorder->getReplayDir();
-	translate.translate(GetReplayFilenameFromListbox(listboxReplayFiles, selected));
-	filename.concat(translate);
+	AsciiString filename = TheRecorder->getReplayDir();
+	filename.concat(getReplayFile(selected));
 
-	char path[1024];
-	LPITEMIDLIST pidl;
-	SHGetSpecialFolderLocation(nullptr, CSIDL_DESKTOPDIRECTORY, &pidl);
-	SHGetPathFromIDList(pidl,path);
-	AsciiString newFilename;
-	newFilename.set(path);
-	newFilename.concat("\\");
-	newFilename.concat(translate);
-	if(CopyFile(filename.str(),newFilename.str(), FALSE) == 0)
-	{
-		WideChar buffer[1024];
-		FormatMessageW( FORMAT_MESSAGE_FROM_SYSTEM, nullptr, GetLastError(), 0, buffer, ARRAY_SIZE(buffer), nullptr);
-		UnicodeString errorStr;
-		errorStr.set(buffer);
-		errorStr.trim();
-		MessageBoxOk(TheGameText->fetch("GUI:Error"),errorStr, nullptr);
-	}
+	// The copy gets the name that the list shows, also when the player wrote it with Russian letters.
+	WideChar source[MAX_PATH] = L"";
+	WideChar path[MAX_PATH] = L"";
+	MultiByteToWideChar(CP_ACP, 0, filename.str(), -1, source, ARRAY_SIZE(source));
+	SHGetSpecialFolderPathW(nullptr, path, CSIDL_DESKTOPDIRECTORY, FALSE);
+	UnicodeString newFilename;
+	newFilename.format(L"%ls\\%ls", path, getReadableFileName(getReplayFile(selected)).str());
+	if(CopyFileW(source, newFilename.str(), FALSE) == 0)
+		showSystemError();
+	else
+		s_copiedReplay = selected;
 
 }
