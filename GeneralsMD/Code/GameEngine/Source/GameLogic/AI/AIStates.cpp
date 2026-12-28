@@ -3600,6 +3600,7 @@ AsciiString AIAttackMoveToState::getName(  ) const
  * does not chase aircraft.
  * TheSuperHackers @bugfix The refused attack ended the move, so the unit stopped, lost its path and searched the whole way
  * again, every 3 frames for as long as the target was in sight. Returns true if the unit can go on along its path.
+ * A new building on the rest of the path still makes the unit search again, so that it goes round the building.
  */
 static Bool isDrivingOnAfterRefusedAttack(StateMachine *attackMachine, AIUpdateInterface *ai, Object *target, Bool endMoveFirst)
 {
@@ -3616,6 +3617,9 @@ static Bool isDrivingOnAfterRefusedAttack(StateMachine *attackMachine, AIUpdateI
 	return false;
 #else
 	if (!wasDriving || !attackMachine->isInIdleState() || ai->getPath() != path || ai->isWaitingForPath())
+		return false;
+
+	if (TheAI->pathfinder()->isRestOfPathBlockedByBuilding(attackMachine->getOwner(), ai->getLocomotorSet().getValidSurfaces(), path))
 		return false;
 
 	ai->friend_resumeMove();

@@ -6129,6 +6129,101 @@ struct LinePassableStruct
 
 //-----------------------------------------------------------------------------
 
+struct BuildingOnPathStruct
+{
+	LocomotorSurfaceTypeMask acceptableSurfaces;
+	ObjectID ignoreID;
+	Bool isCrusher;
+	Coord2D segmentStart;
+	Coord2D segmentDir;
+	Real minAlongDist;	///< Cells before this distance along the segment are behind the unit.
+};
+
+/*static*/ Int Pathfinder::buildingOnPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
+{
+	const BuildingOnPathStruct* d = (const BuildingOnPathStruct*)userData;
+
+	if (to->getType() != PathfindCell::CELL_OBSTACLE || to->isObstaclePresent(d->ignoreID))
+		return 0;	// keep going
+
+	if (pathfinder->validMovementPosition(d->isCrusher, d->acceptableSurfaces, to, from))
+		return 0;	// keep going
+
+	const Real dx = (to_x + 0.5f) * PATHFIND_CELL_SIZE_F - d->segmentStart.x;
+	const Real dy = (to_y + 0.5f) * PATHFIND_CELL_SIZE_F - d->segmentStart.y;
+	if (dx * d->segmentDir.x + dy * d->segmentDir.y < d->minAlongDist)
+		return 0;	// already passed
+
+	const Object *obstacle = TheGameLogic->findObjectByID(to->getObstacleID());
+	return obstacle != nullptr && obstacle->isKindOf(KINDOF_STRUCTURE) ? 1 : 0;
+}
+
+/**
+ * Checks whether a building was placed on a path after the path was found.
+ * This walks the same cells that the path search tested, so a building that merely stands close to the path does not count.
+ */
+Bool Pathfinder::isRestOfPathBlockedByBuilding( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfaces, const Path *path )
+{
+	BuildingOnPathStruct info = {};
+	info.acceptableSurfaces = acceptableSurfaces;
+	info.ignoreID = obj->getAI() ? obj->getAI()->getIgnoredObstacleID() : INVALID_ID;
+	info.isCrusher = obj->getCrusherLevel() > 0;
+
+	// The zero direction makes no cell count as passed.
+	const Coord3D *pos = obj->getPosition();
+	if (obj->getLayer() == LAYER_GROUND && iterateCellsAlongLine(*pos, *pos, LAYER_GROUND, buildingOnPathCallback, &info) != 0)
+		return true;
+
+	// Find the segment that the unit is on.
+	const PathNode *closeNode = nullptr;
+	Real closeDistSqr = 0.0f;
+	Real closeAlongDist = 0.0f;
+	Coord2D dir;
+	Real length;
+	const PathNode *node = path->getFirstNode();
+	while (node != nullptr)
+	{
+		const PathNode *next = node->getNextOptimized(&dir, &length);
+		if (next == nullptr)
+			break;
+
+		const Real toX = pos->x - node->getPosition()->x;
+		const Real toY = pos->y - node->getPosition()->y;
+		const Real alongDist = clamp(0.0f, toX * dir.x + toY * dir.y, length);
+		const Real distSqr = sqr(toX - alongDist * dir.x) + sqr(toY - alongDist * dir.y);
+		if (closeNode == nullptr || distSqr < closeDistSqr)
+		{
+			closeNode = node;
+			closeDistSqr = distSqr;
+			closeAlongDist = alongDist;
+		}
+		node = next;
+	}
+
+	info.minAlongDist = closeAlongDist;
+	for (node = closeNode; node != nullptr; )
+	{
+		const PathNode *next = node->getNextOptimized(&dir, &length);
+		if (next == nullptr)
+			break;
+
+		// Buildings stand on the ground only, not on bridges and walls.
+		if (node->getLayer() == LAYER_GROUND && next->getLayer() == LAYER_GROUND)
+		{
+			info.segmentStart.x = node->getPosition()->x;
+			info.segmentStart.y = node->getPosition()->y;
+			info.segmentDir = dir;
+			if (iterateCellsAlongLine(*node->getPosition(), *next->getPosition(), LAYER_GROUND, buildingOnPathCallback, &info) != 0)
+				return true;
+		}
+		info.minAlongDist = 0.0f;
+		node = next;
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
+
 struct GroundPathPassableStruct
 {
 	Int		diameter;

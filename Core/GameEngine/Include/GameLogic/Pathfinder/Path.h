@@ -41,6 +41,7 @@ public:
 	Path();
 
 	PathNode *getFirstNode() { return m_path; }
+	const PathNode *getFirstNode() const { return m_path; }
 	PathNode *getLastNode() { return m_pathTail; }
 
 	void updateLastNode( const Coord3D *pos );
