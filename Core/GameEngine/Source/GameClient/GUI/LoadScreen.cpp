@@ -76,6 +76,8 @@
 #include "GameClient/Keyboard.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/Shell.h"
 #include "GameClient/VideoPlayer.h"
@@ -1171,6 +1173,28 @@ void ChallengeLoadScreen::setProgressRange( Int min, Int max )
 
 // ShellGameLoadScreen Class //////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The picture of the start stays, with the progress of the load on it.
+static Image *s_startPicture = nullptr;
+static Int s_startPercent = 0;
+
+static void paintMenuLoad(GameWindow *, const MenuStyle::Page &page)
+{
+	if (s_startPicture != nullptr)
+		TheDisplay->drawImage(s_startPicture, 0, 0, TheDisplay->getWidth(), TheDisplay->getHeight());
+	else
+		page.fill(0.0f, 0.0f, page.width(), page.height(), MenuStyle::SHADE);
+
+	const Real x = 96.0f;
+	const Real y = page.height() * 500.0f / 1080.0f;
+	const Real width = 420.0f;
+	page.text(UnicodeString(MenuText::get(MenuText::START_MENU)), x, y, width, 44.0f, 34.0f, MenuStyle::LIGHT, MenuStyle::TEXT);
+	UnicodeString percent;
+	percent.format(MenuText::isRussian() ? L"%d\u00A0%%" : L"%d%%", s_startPercent);
+	page.text(percent, x, y + 2.0f, width, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT, MenuStyle::RIGHT);
+	page.fill(x, y + 60.0f, width, 6.0f, (Color)0x2EFFFFFF);
+	page.fill(x, y + 60.0f, width * (Real)s_startPercent / 100.0f, 6.0f, MenuStyle::ACCENT);
+}
+
 ShellGameLoadScreen::ShellGameLoadScreen()
 {
 	m_progressBar = nullptr;
@@ -1178,6 +1202,9 @@ ShellGameLoadScreen::ShellGameLoadScreen()
 
 ShellGameLoadScreen::~ShellGameLoadScreen()
 {
+	if (s_startPicture != nullptr)
+		TheDisplay->freeMaskImage(s_startPicture);
+	s_startPicture = nullptr;
 }
 
 void ShellGameLoadScreen::init( GameInfo *game )
@@ -1208,6 +1235,15 @@ void ShellGameLoadScreen::init( GameInfo *game )
 		firstLoad = FALSE;
 	}
 	m_progressBar->winHide(FALSE);
+
+	if (MenuStyle::isActive())
+	{
+		s_startPicture = TheDisplay->createStartPicture(FALSE);
+		s_startPercent = 0;
+		MenuStyle::hideAll(m_loadScreen);
+		MenuStyle::Page::placeFullScreen(m_loadScreen);
+		MenuStyle::dress(m_loadScreen, MenuStyle::PAGE).paint = paintMenuLoad;
+	}
 }
 
 void ShellGameLoadScreen::reset()
@@ -1220,6 +1256,7 @@ void ShellGameLoadScreen::update( Int percent )
 {
 	TheMouse->setCursorTooltip(UnicodeString::TheEmptyString);
 	GadgetProgressBarSetProgress(m_progressBar, percent);
+	s_startPercent = clamp(s_startPercent, percent, 100);
 
 	// Do this last!
 	LoadScreen::update( percent );

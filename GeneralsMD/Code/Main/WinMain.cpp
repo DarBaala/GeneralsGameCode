@@ -70,6 +70,7 @@
 #endif
 #include "Common/CrashRecord.h"
 #include "Common/GameChoice.h"
+#include "W3DDevice/GameClient/StartScreen.h"
 #include "Common/MatchLog.h"
 #include <exception>
 #include <signal.h>
@@ -657,7 +658,9 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 						Int savContext = ::SaveDC(dc);
 						HDC tmpDC = ::CreateCompatibleDC(dc);
 						HBITMAP savBitmap = (HBITMAP)::SelectObject(tmpDC, gLoadScreenBitmap);
-						::BitBlt(dc, 0, 0, DEFAULT_DISPLAY_WIDTH, DEFAULT_DISPLAY_HEIGHT, tmpDC, 0, 0, SRCCOPY);
+						RECT client;
+						::GetClientRect(hWnd, &client);
+						::BitBlt(dc, 0, 0, client.right, client.bottom, tmpDC, 0, 0, SRCCOPY);
 						::SelectObject(tmpDC, savBitmap);
 						::DeleteDC(tmpDC);
 						::RestoreDC(dc, savContext);
@@ -766,6 +769,16 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 		startWidth = DEFAULT_DISPLAY_WIDTH;
 		startHeight= DEFAULT_DISPLAY_HEIGHT;
 	}
+	else
+	{
+		// TheSuperHackers @feature DarBaala 28/12/2026 The picture of the start covers the whole screen, as the menu that follows.
+		startWidth = GetSystemMetrics( SM_CXSCREEN );
+		startHeight = GetSystemMetrics( SM_CYSCREEN );
+		rect.left = rect.top = 0;
+		rect.right = startWidth;
+		rect.bottom = startHeight;
+	}
+	gLoadScreenBitmap = StartScreen::createSplash(startWidth, startHeight);
 
 	gInitializing = true;
 
@@ -803,6 +816,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	ApplicationHWnd = hWnd;
 	CrashRecord::setWindow(hWnd);
 	gInitializing = false;
+	StartScreen::showCover(FALSE);
 	if (!runWindowed) {
 		gDoPaint = false;
 	}
@@ -959,7 +973,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		CommandLine::parseCommandLineForStartup();
 
 		// TheSuperHackers @feature DarBaala 27/12/2026 The player chooses between the original game and Contra at every start.
-		if (!GameChoice::choose(hInstance))
+		if (!GameChoice::choose(hInstance, StartScreen::showCover))
 			return exitcode;
 		GameChoice::apply();
 
@@ -978,33 +992,6 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	//	WWDebug_Install_Message_Handler(WWDebug_Message_Callback);
 	//	WWDebug_Install_Assert_Handler(WWAssert_Callback);
 
-
-// Force "splash image" to be loaded from a file, not a resource so same exe can be used in different localizations.
-#if defined(RTS_DEBUG) || defined RTS_PROFILE_LEGACY
-
-			// check both localized directory and root dir
-		char filePath[_MAX_PATH];
-		const char *fileName = "Install_Final.bmp";
-		static const char *localizedPathFormat = "Data/%s/";
-		sprintf(filePath,localizedPathFormat, GetRegistryLanguage().str());
-		strlcat(filePath, fileName, ARRAY_SIZE(filePath));
-		FILE *fileImage = fopen(filePath, "r");
-		if (fileImage) {
-			fclose(fileImage);
-			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, filePath, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
-		}
-		else {
-			gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, fileName, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
-		}
-#else
-
-		// in release, the file only ever lives in the root dir
-		// TheSuperHackers @feature A folder shared with Generals keeps one splash picture per game.
-		const char *splashFile = (GetFileAttributes("Install_Final_ZeroHour.bmp") != INVALID_FILE_ATTRIBUTES) ? "Install_Final_ZeroHour.bmp" : "Install_Final.bmp";
-		if (GameChoice::getSplashFile() != nullptr)
-			splashFile = GameChoice::getSplashFile();
-		gLoadScreenBitmap = (HBITMAP)LoadImage(hInstance, splashFile, IMAGE_BITMAP, 0, 0, LR_SHARED|LR_LOADFROMFILE);
-#endif
 
 #ifdef RTS_ENABLE_CRASHDUMP
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup

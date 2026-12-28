@@ -24,6 +24,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/ClientInstance.h"
 #include "GameNetwork/MatchReturn.h"
 
@@ -68,6 +69,7 @@ namespace
 	enum ContraState { CONTRA_READY, CONTRA_NOT_INSTALLED, CONTRA_DAMAGED };
 	ContraState s_contraState = CONTRA_NOT_INSTALLED;
 
+	Int s_lastTextRussian = -1;	///< not known yet
 	Bool s_remember = FALSE;	///< a start by a player: only such a start reads and writes what was played last
 
 	// the change of the game in the main menu
@@ -364,8 +366,11 @@ namespace
 		return ok;
 	}
 
+	void readLastLanguage();
+
 	void writeLastGame(Bool started)
 	{
+		readLastLanguage();
 		wchar_t path[MAX_PATH];
 		if (!s_remember || !getLastGamePath(path))
 			return;
@@ -374,9 +379,30 @@ namespace
 			return;
 		char text[32];
 		DWORD written = 0;
-		snprintf(text, sizeof(text), "%s %s", isContra() ? "contra" : "original", started ? "started" : "starting");
+		if (started)
+			s_lastTextRussian = MenuText::isRussian();
+		snprintf(text, sizeof(text), "%s %s %s", isContra() ? "contra" : "original", started ? "started" : "starting", isLastTextRussian() ? "ru" : "en");
 		WriteFile(file, text, (DWORD)strlen(text), &written, nullptr);
 		CloseHandle(file);
+	}
+
+	/// The language of the texts at the last start that reached the menu.
+	void readLastLanguage()
+	{
+		wchar_t path[MAX_PATH];
+		char text[32] = {};
+		if (s_lastTextRussian >= 0 || !s_remember || !getLastGamePath(path))
+			return;
+		HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return;
+		DWORD length = 0;
+		ReadFile(file, text, sizeof(text) - 1, &length, nullptr);
+		CloseHandle(file);
+		if (strstr(text, " ru") != nullptr)
+			s_lastTextRussian = 1;
+		else if (strstr(text, " en") != nullptr)
+			s_lastTextRussian = 0;
 	}
 
 	/// GAME_NONE when nothing is remembered, or nothing that can be read.
@@ -416,7 +442,7 @@ namespace
 	}
 
 	/// The new process: only one game may run, and both write the same options and logs.
-	Bool waitForOldGame()
+	Bool waitForOldGame(void (*cover)(Bool show))
 	{
 		wchar_t name[64];
 		getSwitchEventName(name, s_switchFrom);
@@ -425,14 +451,27 @@ namespace
 			return TRUE;	// nobody waits for this one: a usual start
 		HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, s_switchFrom);
 		if (old != nullptr)
+		{
+			cover(TRUE);
 			SetEvent(ready);
+		}
 		CloseHandle(ready);
 		if (old == nullptr)
 			return FALSE;	// the old game sees that this process ends, and goes on
-		const DWORD result = WaitForSingleObject(old, SWITCH_END_MS);
+		const DWORD start = GetTickCount();
+		DWORD result, waited = 0;
+		// the window of the cover has to answer, or Windows draws its own gray one over it
+		while ((result = MsgWaitForMultipleObjects(1, &old, FALSE, SWITCH_END_MS - waited, QS_ALLINPUT)) == WAIT_OBJECT_0 + 1)
+		{
+			MSG message;
+			while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+				DispatchMessageW(&message);
+			waited = min(GetTickCount() - start, (DWORD)SWITCH_END_MS);
+		}
 		CloseHandle(old);
 		if (result == WAIT_OBJECT_0)
 			return TRUE;
+		cover(FALSE);
 		if (!TheGlobalData->m_headless)
 			MessageBoxW(nullptr, L"\x041F\x0440\x0435\x0436\x043D\x044F\x044F \x0438\x0433\x0440\x0430 \x0432\x0441\x0451 \x0435\x0449\x0451 \x0437\x0430\x043A\x0440\x044B\x0432\x0430\x0435\x0442\x0441\x044F. \x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435 \x043D\x0435\x043C\x043D\x043E\x0433\x043E \x0438 \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x0435 \x0438\x0433\x0440\x0443 \x0441\x043D\x043E\x0432\x0430.\n\nThe other game is still closing. Wait a moment and start the game again.",
 				L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
@@ -558,7 +597,7 @@ Bool switchGame()
 	return isReady;
 }
 
-Bool choose(HINSTANCE__ *instance)
+Bool choose(HINSTANCE__ *instance, void (*cover)(Bool show))
 {
 	findContra();
 	// Not a start by a player: tests, replay runs and mods given on the command line.
@@ -566,7 +605,7 @@ Bool choose(HINSTANCE__ *instance)
 		&& !rts::ClientInstance::isMultiInstance();
 	if (s_switchFrom != 0 && s_game != GAME_NONE)
 	{
-		if (!isAvailable(s_game) || !waitForOldGame())
+		if (!isAvailable(s_game) || !waitForOldGame(cover))
 			return FALSE;
 		writeLastGame(FALSE);
 		return TRUE;
@@ -649,6 +688,12 @@ void apply()
 const char *getCommonUserDataDir()
 {
 	return s_commonDir[0] != '\0' ? s_commonDir : TheGlobalData->getPath_UserData().str();
+}
+
+Bool isLastTextRussian()
+{
+	readLastLanguage();
+	return s_lastTextRussian >= 0 ? s_lastTextRussian != 0 : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
 }
 
 const char *getSplashFile()

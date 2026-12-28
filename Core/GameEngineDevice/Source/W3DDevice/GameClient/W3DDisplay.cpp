@@ -89,6 +89,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DDebugDisplay.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DScreenshot.h"
+#include "W3DDevice/GameClient/StartScreen.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WWMath/wwmath.h"
 #include "WWLib/registry.h"
@@ -1064,6 +1065,8 @@ void W3DDisplay::init()
 
 	// we're now online
 	m_initialized = true;
+	if (!TheGlobalData->m_headless)
+		StartScreen::drawFirstFrame();
 	m_lastUpdateTime64 = getPerformanceCounter();
 	if( TheGlobalData->m_displayDebug )
 	{

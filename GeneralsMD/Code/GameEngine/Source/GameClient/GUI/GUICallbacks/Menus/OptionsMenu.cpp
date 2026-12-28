@@ -1261,7 +1261,7 @@ static void paintOptions(GameWindow *, const MenuStyle::Page &)
 
 	UnicodeString version;
 	version.format(L"%ls %hs", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
-	page.text(UnicodeString(L"NMTEG GAMES"), 96.0f, page.height() - 108.0f, 400.0f, 28.0f, 19.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	page.picture(MenuStyle::PICTURE_LOGO, 96.0f, page.height() - 150.0f, 212.0f, 56.0f);
 	page.text(version, 96.0f, page.height() - 80.0f, 400.0f, 28.0f, 19.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
 
 	Real y = OPTIONS_TOP;

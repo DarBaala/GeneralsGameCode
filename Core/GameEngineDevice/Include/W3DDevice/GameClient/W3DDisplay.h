@@ -162,6 +162,7 @@ public:
 	virtual Image *createMaskImage( Int width, Int height, const UnsignedByte *opacity ) override;
 	virtual Image *createColorImage( Int width, Int height, const UnsignedInt *pixels ) override;
 	virtual void freeMaskImage( Image *image ) override;
+	virtual Image *createStartPicture( Bool withStatus ) override;
 	virtual Bool readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels ) override;
 
 	virtual void takeScreenShot(ScreenshotFormat format, Int jpegQuality) override;	//save screenshot in specified format

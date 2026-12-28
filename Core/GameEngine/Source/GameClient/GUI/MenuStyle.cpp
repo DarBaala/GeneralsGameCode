@@ -342,6 +342,7 @@ namespace
 		"PICTURE_VICTORY", "PICTURE_DEFEAT",
 		"PICTURE_UNITS_BUILT", "PICTURE_UNITS_LOST", "PICTURE_UNITS_DESTROYED",
 		"PICTURE_BUILDINGS_BUILT", "PICTURE_BUILDINGS_LOST", "PICTURE_BUILDINGS_DESTROYED", "PICTURE_RESOURCES",
+		"PICTURE_LOGO",
 	};
 
 	/// The picture reduced to the size it is drawn with: each pixel is the mean of the area below it.

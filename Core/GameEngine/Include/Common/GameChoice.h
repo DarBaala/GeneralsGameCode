@@ -38,7 +38,8 @@ namespace GameChoice
 	Bool setFromCommandLine(const char *name);
 
 	/// Finds out which game to start. FALSE: none, the window was closed or the game runs already.
-	Bool choose(HINSTANCE__ *instance);
+	/// cover: called with TRUE before the other game ends and its picture goes, with FALSE when a message has to be seen.
+	Bool choose(HINSTANCE__ *instance, void (*cover)(Bool show));
 
 	/// The main menu is there: this start went well.
 	void setStarted();
@@ -57,6 +58,9 @@ namespace GameChoice
 
 	/// The folder for the options, the logs and the crash reports of both games, with a closing backslash.
 	const char *getCommonUserDataDir();
+
+	/// Whether the last start had Russian texts. For what is shown before the texts are loaded.
+	Bool isLastTextRussian();
 
 	/// The picture shown while the game loads, nullptr for the one of the original game.
 	const char *getSplashFile();

@@ -71,6 +71,7 @@ PICTURE_BUILDINGS_BUILT          RCDATA  "Pictures/buildings-built.png"
 PICTURE_BUILDINGS_LOST           RCDATA  "Pictures/buildings-lost.png"
 PICTURE_BUILDINGS_DESTROYED      RCDATA  "Pictures/buildings-destroyed.png"
 PICTURE_RESOURCES                RCDATA  "Pictures/resources.png"
+PICTURE_LOGO                     RCDATA  "Pictures/logo.png"
 
 
 #ifndef APSTUDIO_INVOKED

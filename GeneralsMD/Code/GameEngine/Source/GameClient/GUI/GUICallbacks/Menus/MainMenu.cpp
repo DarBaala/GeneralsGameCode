@@ -479,7 +479,7 @@ static void initLabelVersion()
 }
 
 //-------------------------------------------------------------------------------------------------
-// TheSuperHackers @feature DarBaala 26/12/2026 The third item of the network menu, "\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG" (rooms over the internet), under
+// TheSuperHackers @feature DarBaala 26/12/2026 The third item of the network menu, "Play with friends" (rooms over the internet), under
 // Online and LAN. The layout file has no such button: it is made at run time with the look of the LAN button where Back was, Back
 // and the frame of the menu move down by one row. It follows the LAN button when the menu group flashes in and out.
 //-------------------------------------------------------------------------------------------------
@@ -529,7 +529,7 @@ static void createRoomsButton()
 	if (buttonRooms == nullptr)
 		return;
 	buttonRooms->winSetWindowId(roomsID);
-	GadgetButtonSetText(buttonRooms, UnicodeString(L"\x041A\x041E\x041C\x041D\x0410\x0422\x042B NMTEG"));
+	GadgetButtonSetText(buttonRooms, UnicodeString(MenuText::get(MenuText::FRIENDS)));
 
 	// Back one row lower, the frame and its inner window one row taller
 	if (buttonBack != nullptr)
@@ -780,13 +780,14 @@ static UnicodeString getMenuText(MenuText::Id id)
 	return UnicodeString(MenuText::get(id));
 }
 
-static const wchar_t *const FOOTER_NAME = L"NMTEG GAMES";
+static const Real LOGO_WIDTH = 212.0f;
+static const Real LOGO_HEIGHT = 56.0f;
 
-/// What stands behind the name.
+/// What stands behind the logo.
 static UnicodeString getFooterText()
 {
 	UnicodeString text;
-	text.format(L"  \x00B7  %ls %hs  \x00B7  t.me/nmteg  \x00B7", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+	text.format(L"%ls %hs  \x00B7  t.me/nmteg  \x00B7", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
 	return text;
 }
 
@@ -824,8 +825,8 @@ static void paintMainMenu(GameWindow *, const MenuStyle::Page &page)
 		page.image(MenuStyle::getLogo(), 1.0f, 44.0f, 500.0f, 400.0f, FALSE);
 	else
 		page.image(MenuStyle::getLogo(), 70.0f, 64.0f, 390.0f, 400.0f, FALSE);
-	const Real nameWidth = page.text(UnicodeString(FOOTER_NAME), LEFT_MARGIN, page.height() - FOOTER_HEIGHT, 400.0f, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	page.text(getFooterText(), LEFT_MARGIN + nameWidth, page.height() - FOOTER_HEIGHT, 900.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+	page.picture(MenuStyle::PICTURE_LOGO, LEFT_MARGIN, page.height() - FOOTER_HEIGHT + 14.0f - LOGO_HEIGHT * 0.5f, LOGO_WIDTH, LOGO_HEIGHT);
+	page.text(getFooterText(), LEFT_MARGIN + LOGO_WIDTH + 28.0f, page.height() - FOOTER_HEIGHT, 900.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
 
 	if (s_part == PART_NONE)
 		return;
@@ -1000,7 +1001,7 @@ static void showMenuPart(MenuPart part)
 	if (buttonCredits != nullptr)
 	{
 		const UnicodeString title = getMenuText(MenuText::CREDITS);
-		page.place(buttonCredits, LEFT_MARGIN + page.textWidth(UnicodeString(FOOTER_NAME), 20.0f, MenuStyle::SEMIBOLD)
+		page.place(buttonCredits, LEFT_MARGIN + LOGO_WIDTH + 28.0f
 			+ page.textWidth(getFooterText(), 20.0f, MenuStyle::REGULAR) + 12.0f, page.height() - FOOTER_HEIGHT - 6.0f,
 			page.textWidth(title, 20.0f, MenuStyle::REGULAR) + 8.0f, 40.0f);
 		MenuStyle::Look &look = MenuStyle::dress(buttonCredits, MenuStyle::LINK);
@@ -1463,7 +1464,8 @@ static void returnAskYes()
 	if (canRetry)
 	{
 		UnicodeString body = why;
-		body.concat(L"\n\n\x041F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0441\x043D\x043E\x0432\x0430? / Try again?");
+		body.concat(L"\n\n");
+		body.concat(MenuText::get(MenuText::RETURN_AGAIN));
 		MessageBoxYesNo(title, body, returnAskYes, nullptr);
 	}
 	else
@@ -1493,7 +1495,7 @@ static void askOtherGameOnce()
 	UnicodeString body;
 	body.format(russian ? L"\x0412 %ls \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439. \x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0442\x0443\x0434\x0430?\n\n\x042D\x0442\x0430 \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x0438 \x0441\x0440\x0430\x0437\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F %ls."
 		: L"An unfinished match waits for you in %ls. Go there?\n\nThis game will close, and %ls opens at once.", getOtherGameName(), getOtherGameName());
-	MessageBoxYesNo(UnicodeString(russian ? L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447" : L"Return to the match"), body, switchGameYes, nullptr);
+	MessageBoxYesNo(UnicodeString(MenuText::get(MenuText::RETURN_TITLE)), body, switchGameYes, nullptr);
 }
 
 static void askReturnOnce()
@@ -1519,7 +1521,7 @@ static void askReturnOnce()
 	}
 	MatchLog::event("ui: the main menu asks about the running match");
 	// a short title of its own: the text of the button takes two lines here and was cut
-	GameWindow *box = MessageBoxYesNo(UnicodeString(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447"),
+	GameWindow *box = MessageBoxYesNo(UnicodeString(MenuText::get(MenuText::RETURN_TITLE)),
 		UnicodeString(MatchReturn::getText(MatchReturn::TEXT_QUESTION)), returnAskYes, nullptr);
 	GameWindow *yes = box ? TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:ButtonYes")) : nullptr;
 	if (yes != nullptr)
