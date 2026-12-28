@@ -65,6 +65,7 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameClient/Anim2D.h"
+#include "GameClient/BattleHud.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
@@ -358,13 +359,6 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 
 	m_expirationDate = 0;  // 0 == never expires
 
-	m_lastConstructDisplayed = -1.0f;
-	//Fix for the building percent
-	m_constructDisplayString = TheDisplayStringManager->newDisplayString();
-	m_constructDisplayString->setFont(TheFontLibrary->getFont(TheInGameUI->getDrawableCaptionFontName(),
-																TheGlobalLanguageData->adjustFontSize(TheInGameUI->getDrawableCaptionPointSize()),
-																TheInGameUI->isDrawableCaptionBold() ));
-
 	m_ambientSound = nullptr;
   m_ambientSoundEnabled = true;
   m_ambientSoundEnabledFromScript = true;
@@ -521,10 +515,6 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 Drawable::~Drawable()
 {
 	Int i;
-
-	if( m_constructDisplayString )
-		TheDisplayStringManager->freeDisplayString( m_constructDisplayString );
-	m_constructDisplayString = nullptr;
 
 	if ( m_captionDisplayString )
 		TheDisplayStringManager->freeDisplayString( m_captionDisplayString );
@@ -3630,44 +3620,11 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
 
 	if( obj == nullptr || !obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
 			obj->getStatusBits().test( OBJECT_STATUS_SOLD ) )
-	{
-		// no object, or we are now complete get rid of the string if we have one
-		if( m_constructDisplayString )
-		{
-
-			TheDisplayStringManager->freeDisplayString( m_constructDisplayString );
-			m_constructDisplayString = nullptr;
-		}
 		return;
-	}
 
 	// the battle stands still behind the menu, and its words would shine through
 	if( GetQuitMenuCover() < 0 )
 		return;
-
-	//if( obj->isEffectivelyDead() )
-	//{
-		//Don't render icons for dead things.
-	//	return;
-	//}
-
-	// construction is partially complete, allocate a display string if we need one
-	if( m_constructDisplayString == nullptr )
-		m_constructDisplayString = TheDisplayStringManager->newDisplayString();
-
-	// set the string if the value has changed
-	if( m_lastConstructDisplayed != obj->getConstructionPercent() )
-	{
-		UnicodeString buffer;
-
-
-		buffer.format( TheGameText->fetch("CONTROLBAR:UnderConstructionDesc"), obj->getConstructionPercent());
-		m_constructDisplayString->setText( buffer );
-
-		// record this percent as our last displayed so we don't un-necessarily rebuild the string
-		m_lastConstructDisplayed = obj->getConstructionPercent();
-
-	}
 
 	// get center position in drawable
 	ICoord2D screen;
@@ -3680,11 +3637,7 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
   if ( screen.x < 1 )
     return;
 
-	// draw the text
-	Color color = GameMakeColor( 255, 255, 255, 255 );
-	Color dropColor = GameMakeColor( 0, 0, 0, 255 );
-	screen.x -= (m_constructDisplayString->getWidth() / 2);
-	m_constructDisplayString->draw( screen.x, screen.y, color, dropColor );
+	BattleHud::drawConstruction( screen.x, screen.y, obj->getConstructionPercent(), isSelected() );
 
 }
 

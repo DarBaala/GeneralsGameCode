@@ -68,6 +68,26 @@ namespace BattleHud
 	/// The oldest first. top: first free pixel line. left: pixels at the left edge that are covered.
 	void drawEvents(const Event *events, Int count, Int top = 0, Int left = 0);
 
+	/// How far a building is, in the middle over its site. words: the whole sentence, else only the number, because sites stand close.
+	void drawConstruction(Int centerX, Int centerY, Real percent, Bool words);
+
+	struct Watched
+	{
+		UnicodeString name;
+		Color color;
+		Int team;					///< 0: none
+		UnsignedInt money;
+		UnsignedInt moneyPerMinute;
+		Int rank;
+		Int experience;
+		Bool isOut;				///< defeated
+	};
+	/// The players for those who only watch. left, middle: pixels. The list ends above bottom.
+	void drawWatched(const Watched *players, Int count, Bool withMoneyPerMinute, Int left, Int middle, Int bottom);
+
+	/// The color of a player, but lighter when it would vanish on the dark plates. brightness: 0 to 255.
+	Color getReadableColor(Color color, Real brightness);
+
 	/// Before the display goes, and after a match, because a map can bring weapons and buttons of its own.
 	void freeResources();
 }

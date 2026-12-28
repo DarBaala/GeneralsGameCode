@@ -32,7 +32,10 @@
 
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "GameClient/BattlePanel.h"
+#include "GameClient/BattleSigns.h"
 #include "GameClient/DisconnectMenu.h"
+#include "GameClient/Display.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetTextEntry.h"
@@ -42,6 +45,8 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LanguageFilter.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
@@ -51,6 +56,100 @@ static GameWindow *chatTextEntry = nullptr;
 static GameWindow *chatTypeStaticText = nullptr;
 static UnicodeString s_savedChat;
 static InGameChatType inGameChatType;
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The chat line in the look of the battle panel. The windows of InGameChat.wnd and their
+// handlers stay, only their places and their drawing are other ones. It stands beside the description of a button, not over it.
+namespace
+{
+	using MenuStyle::Page;
+
+	const Real CHAT_WIDTH = 740.0f;
+	const Real CHAT_HEIGHT = 98.0f;
+	const Real CHAT_PADDING = 14.0f;
+	const Real CHAT_HEAD_HEIGHT = 40.0f;
+
+	/// The lower edge, in units of the page.
+	Real getChatBottom( const Page &page )
+	{
+		// the metal panel is as high as in the layout file of the chat: the lower 30 percent of the screen
+		return BattlePanel::isOn() ? BattlePanel::getTopEdge() - 14.0f : page.height() * 0.69f;
+	}
+
+	void drawChat( GameWindow *window, WinInstanceData * )
+	{
+		const Page page = BattlePanel::getPage();
+		Real x, y, width, height;
+		page.getPlace( window, x, y, width, height );
+		page.fill( x, y, width, height, (Color)0xF0060C14 );
+		page.frame( x, y, width, height, 1.0f, (Color)0x33FFFFFF );
+	}
+
+	void drawReceivers( GameWindow *window, WinInstanceData * )
+	{
+		const Page page = BattlePanel::getPage();
+		Real x, y, width, height;
+		page.getPlace( window, x, y, width, height );
+
+		// who reads it must be clear at a glance: a word for the allies only has another color
+		MenuText::Id text = MenuText::CHAT_TO_ALL;
+		Color color = MenuStyle::ACCENT;
+		if (inGameChatType == INGAME_CHAT_ALLIES)
+		{
+			text = MenuText::CHAT_TO_ALLIES;
+			color = (Color)0xFF8FDB95;
+		}
+		else
+		{
+			const Player *player = ThePlayerList->getLocalPlayer();
+			if (player != nullptr && !player->isPlayerActive())
+				text = MenuText::CHAT_TO_OBSERVERS;
+		}
+		BattleSigns::draw( page, BattleSigns::CHAT, x, y + (height - 20.0f) * 0.5f, 20.0f, color );
+		const Real used = 30.0f + page.text( MenuText::get( text ), x + 30.0f, y, 190.0f, height, 19.0f, MenuStyle::SEMIBOLD, color );
+		page.text( MenuText::get( MenuText::CHAT_KEYS ), x + used + 18.0f, y + 1.0f, width - used - 18.0f, height, 15.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM );
+	}
+
+	void drawClear( GameWindow *window, WinInstanceData *instance )
+	{
+		const Page page = BattlePanel::getPage();
+		Real x, y, width, height;
+		page.getPlace( window, x, y, width, height );
+		const Bool hasText = chatTextEntry != nullptr && !GadgetTextEntryGetText( chatTextEntry ).isEmpty();
+		const Bool hilited = hasText && BitIsSet( instance->getState(), WIN_STATE_HILITED );
+		if (hilited)
+			page.fill( x, y + 5.0f, width, height - 10.0f, MenuStyle::FIELD );
+		page.text( MenuText::get( MenuText::CHAT_CLEAR ), x, y, width, height, 16.0f, MenuStyle::REGULAR,
+			hilited ? MenuStyle::WHITE : hasText ? MenuStyle::TEXT_SOFT : MenuStyle::fade( MenuStyle::TEXT_DIM, 0.5f ), MenuStyle::CENTER );
+	}
+
+	void arrangeChat()
+	{
+		if (!MenuStyle::isActive() || chatWindow == nullptr || chatTextEntry == nullptr || chatTypeStaticText == nullptr)
+			return;
+		static const NameKeyType clearID = TheNameKeyGenerator->nameToKey( "InGameChat.wnd:ButtonClear" );
+		GameWindow *clearButton = TheWindowManager->winGetWindowFromId( chatWindow, clearID );
+
+		const Page page = BattlePanel::getPage();
+		// the description of a button stands at the right edge of the new panel and at the left edge of the old one
+		const Real x = BattlePanel::isOn() ? 24.0f : page.width() * 0.29f;
+		const Real y = getChatBottom( page ) - CHAT_HEIGHT;
+		const Real inside = CHAT_WIDTH - 2.0f * CHAT_PADDING;
+		const Real clearWidth = 100.0f;
+		page.place( chatWindow, x, y, CHAT_WIDTH, CHAT_HEIGHT );
+		page.place( chatTypeStaticText, x + CHAT_PADDING, y + 4.0f, inside - clearWidth, CHAT_HEAD_HEIGHT );
+		page.place( chatTextEntry, x + CHAT_PADDING, y + CHAT_HEAD_HEIGHT + 4.0f, inside, CHAT_HEIGHT - CHAT_HEAD_HEIGHT - 4.0f - CHAT_PADDING );
+		MenuStyle::dress( chatTextEntry, MenuStyle::ENTRY );
+		// a dressed field has the letters of the menus, which are smaller than those of the panel on a narrow screen
+		chatTextEntry->winSetFont( TheFontLibrary->getFont( "Segoe UI", max( 7, REAL_TO_INT( page.pixels( 20.0f ) * 0.75f + 0.5f ) ), FALSE ) );
+		chatWindow->winSetDrawFunc( drawChat );
+		chatTypeStaticText->winSetDrawFunc( drawReceivers );
+		if (clearButton != nullptr)
+		{
+			page.place( clearButton, x + CHAT_WIDTH - CHAT_PADDING - clearWidth, y + 4.0f, clearWidth, CHAT_HEAD_HEIGHT );
+			clearButton->winSetDrawFunc( drawClear );
+		}
+	}
+}
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
@@ -85,6 +184,7 @@ void ShowInGameChat( Bool immediate )
 		static NameKeyType chatTypeStaticTextID = TheNameKeyGenerator->nameToKey( "InGameChat.wnd:StaticTextChatType" );
 		chatTypeStaticText = TheWindowManager->winGetWindowFromId( nullptr, chatTypeStaticTextID );
 	}
+	arrangeChat();
 	TheWindowManager->winSetFocus( chatTextEntry );
 	SetInGameChatType( INGAME_CHAT_EVERYONE );
 }
@@ -151,6 +251,20 @@ Bool IsInGameChatActive() {
 		}
 	}
 	return FALSE;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+Int GetInGameChatTop()
+{
+	if (IsInGameChatActive())
+	{
+		Int x = 0, y = 0;
+		chatWindow->winGetScreenPosition( &x, &y );
+		return y - 8;
+	}
+	const Page page = BattlePanel::getPage();
+	return page.pixelY( getChatBottom( page ) );
 }
 
 // Slash commands -------------------------------------------------------------------------

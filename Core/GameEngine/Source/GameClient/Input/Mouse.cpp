@@ -44,6 +44,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Keyboard.h"
+#include "GameClient/BattleHud.h"
 #include "GameClient/MenuStyle.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GlobalLanguage.h"
@@ -1223,18 +1224,6 @@ namespace
 	const Color TIP_TEXT = (Color)0xFFC3CFDA;
 
 	/// Mixed with white until it is bright enough for the dark plate.
-	Color getReadableColor(Color color, Real brightness)
-	{
-		UnsignedByte red, green, blue, alpha;
-		GameGetColorComponents(color, &red, &green, &blue, &alpha);
-		const Real own = 0.299f * red + 0.587f * green + 0.114f * blue;
-		if (own >= brightness)
-			return color;
-		const Real part = (brightness - own) / (255.0f - own);
-		return GameMakeColor(red + REAL_TO_INT((255 - red) * part), green + REAL_TO_INT((255 - green) * part),
-			blue + REAL_TO_INT((255 - blue) * part), alpha);
-	}
-
 	/// The width of the longest line without a break of its own.
 	Real getLongestLine(const MenuStyle::Page &page, const UnicodeString &text)
 	{
@@ -1328,7 +1317,7 @@ void Mouse::drawStyledTooltip() const
 	page.fill(x, y, plateWidth, height, MenuStyle::fade((Color)0xF0060C14, opacity));
 	page.frame(x, y, plateWidth, height, 1.0f, MenuStyle::fade((Color)0x33FFFFFF, opacity));
 	if (m_isObjectTooltip && m_isTooltipOwned)
-		page.fill(x, y, 5.0f, height, MenuStyle::fade(getReadableColor(m_tooltipOwnerColor, 60.0f), opacity));
+		page.fill(x, y, 5.0f, height, MenuStyle::fade(BattleHud::getReadableColor(m_tooltipOwnerColor, 60.0f), opacity));
 
 	x += TIP_PADDING_X;
 	y += TIP_PADDING_Y;
@@ -1346,7 +1335,7 @@ void Mouse::drawStyledTooltip() const
 		y += textHeight + TIP_LINE_GAP;
 	}
 	if (!owner.isEmpty())
-		page.paragraph(owner, x, y, width, TIP_TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade(getReadableColor(m_tooltipOwnerColor, 145.0f), opacity));
+		page.paragraph(owner, x, y, width, TIP_TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade(BattleHud::getReadableColor(m_tooltipOwnerColor, 145.0f), opacity));
 }
 
 //-------------------------------------------------------------------------------------------------

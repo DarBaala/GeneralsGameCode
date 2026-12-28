@@ -342,6 +342,8 @@ extern void ShowInGameChat( Bool immediate = TRUE );
 void ResetInGameChat();
 void SetInGameChatType( InGameChatType chatType );
 Bool IsInGameChatActive();
+/// The pixel line above which the screen is free: the upper edge of the open chat, else that of the control bar.
+Int GetInGameChatTop();
 
 
 // Diplomacy Controls --------------------------------------------------------------------------------

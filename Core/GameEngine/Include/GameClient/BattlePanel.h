@@ -69,6 +69,8 @@ namespace BattlePanel
 	Real getLeftEdge();
 	Real getRightEdge();
 	Real getAxis();
+	/// Nothing of the panel is higher than this. The bar may be folded: then it is lower, but this stays.
+	Real getTopEdge();
 	/// takeOff() gives the window its place and its drawing of now back.
 	void saveWindow(GameWindow *window);
 

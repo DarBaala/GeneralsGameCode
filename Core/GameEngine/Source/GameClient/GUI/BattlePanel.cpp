@@ -281,6 +281,11 @@ Real getAxis()
 	return PANEL_X + getHalf();
 }
 
+Real getTopEdge()
+{
+	return MAP_TOP + getPage().height() - 1080.0f;
+}
+
 MenuStyle::Page getPage()
 {
 	return Page(0.0f, getRight() + MARGIN);

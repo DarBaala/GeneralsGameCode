@@ -22,6 +22,7 @@
 
 #include "Common/GameUtility.h"
 #include "Common/SpecialPower.h"
+#include "GameClient/BattlePanel.h"
 #include "GameClient/BattleSigns.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
@@ -46,12 +47,25 @@ static const Real BLOCK_WIDTH = 460.0f;
 static const Real ROW_HEIGHT = 44.0f;
 static const Real MORE_HEIGHT = 34.0f;
 static const Real TEXT_SIZE = 18.0f;
+static const Real BAR_BRIGHTNESS = 60.0f;
 
 /// Thinner than the glass of the menus, because the battle goes on behind it.
 static void drawBlock(const Page &page, Real x, Real y, Real width, Real height, Real opacity = 1.0f)
 {
 	page.fill(x, y, width, height, MenuStyle::fade((Color)0xD6060C14, opacity));
 	page.frame(x, y, width, height, 1.0f, MenuStyle::fade((Color)0x26FFFFFF, opacity));
+}
+
+Color getReadableColor(Color color, Real brightness)
+{
+	UnsignedByte red, green, blue, alpha;
+	GameGetColorComponents(color, &red, &green, &blue, &alpha);
+	const Real own = 0.299f * red + 0.587f * green + 0.114f * blue;
+	if (own >= brightness)
+		return color;
+	const Real part = (brightness - own) / (255.0f - own);
+	return GameMakeColor(red + REAL_TO_INT((255 - red) * part), green + REAL_TO_INT((255 - green) * part),
+		blue + REAL_TO_INT((255 - blue) * part), alpha);
 }
 
 static void drawSign(const Page &page, Sign sign, Real x, Real y, Real size, Color color)
@@ -69,6 +83,7 @@ namespace
 	std::vector<Superweapon> s_weapons;
 	Real s_listX = 0.0f;		///< where time and list were drawn the last time
 	Real s_listEnd = 0.0f;
+	Real s_eventsEnd = 0.0f;	///< where the events were drawn in this picture or the one before
 
 	typedef std::map<const SpecialPowerTemplate *, const Image *> PowerImageMap;
 	PowerImageMap s_powerImages;
@@ -198,7 +213,7 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right)
 	for (Int i = 0; i < shown; ++i)
 	{
 		const Real y = listY + (Real)i * ROW_HEIGHT;
-		page.fill(x + 1.0f, y, 5.0f, ROW_HEIGHT, s_weapons[i].color);
+		page.fill(x + 1.0f, y, 5.0f, ROW_HEIGHT, getReadableColor(s_weapons[i].color, BAR_BRIGHTNESS));
 		if (i > 0)
 			page.line(x + 6.0f, y, BLOCK_WIDTH - 7.0f, s_weapons[i - 1].side == OWN && s_weapons[i].side != OWN ? (Color)0x57FFFFFF : (Color)0x17FFFFFF);
 	}
@@ -305,6 +320,7 @@ Sign prepareEvent(UnicodeString &text)
 
 void drawEvents(const Event *events, Int count, Int top, Int left)
 {
+	s_eventsEnd = 0.0f;
 	if (count <= 0 || !MenuStyle::isActive())
 		return;
 	const Page page(0.0f, MIN_PAGE_WIDTH);
@@ -325,6 +341,7 @@ void drawEvents(const Event *events, Int count, Int top, Int left)
 		opacity = max(opacity, events[i].opacity);
 	TheDisplay->beginBatch();
 	drawBlock(page, x, blockY, BLOCK_WIDTH, height + 6.0f, opacity);
+	s_eventsEnd = blockY + height + 6.0f;
 	TheDisplay->endBatch();
 
 	Real y = blockY + 9.0f;
@@ -334,6 +351,105 @@ void drawEvents(const Event *events, Int count, Int top, Int left)
 		const Real shade = ceilf(events[i].opacity * 8.0f) / 8.0f;
 		drawSign(page, events[i].sign, x + 15.0f, y + 3.0f, 20.0f, MenuStyle::fade(events[i].signColor, shade));
 		y += page.paragraph(events[i].text, textX, y, textWidth, TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade((Color)0xFFE6EDF3, shade)) + between;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Building sites
+//-------------------------------------------------------------------------------------------------
+void drawConstruction(Int centerX, Int centerY, Real percent, Bool words)
+{
+	if (!MenuStyle::isActive())
+		return;
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	const Real unit = page.height() / (Real)TheDisplay->getHeight();
+	const Real size = 16.0f;
+	const Int number = REAL_TO_INT(percent + 0.5f);
+	UnicodeString text;
+	if (words)
+		text.format(MenuText::get(MenuText::HUD_CONSTRUCTION), number);
+	else
+		text.format(L"%d%%", number);
+	const Real width = max(64.0f, page.textWidth(text, size, MenuStyle::SEMIBOLD) + 20.0f);
+	const Real height = 34.0f;
+	const Real x = (Real)centerX * unit - width * 0.5f;
+	const Real y = (Real)centerY * unit - 4.0f;
+	const Real barWidth = width - 16.0f;
+
+	TheDisplay->beginBatch();
+	page.fill(x, y, width, height, (Color)0xB8060C14);
+	page.fill(x + 8.0f, y + 25.0f, barWidth, 3.0f, (Color)0x38FFFFFF);
+	page.fill(x + 8.0f, y + 25.0f, barWidth * clamp(0.0f, percent / 100.0f, 1.0f), 3.0f, MenuStyle::ACCENT);
+	TheDisplay->endBatch();
+	page.text(text, x, y + 1.0f, width, 23.0f, size, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER);
+}
+
+//-------------------------------------------------------------------------------------------------
+// The players for those who only watch
+//-------------------------------------------------------------------------------------------------
+void drawWatched(const Watched *players, Int count, Bool withMoneyPerMinute, Int left, Int middle, Int bottom)
+{
+	if (count <= 0 || !MenuStyle::isActive())
+		return;
+	enum Column { TEAM, MONEY, PER_MINUTE, RANK, EXPERIENCE, COLUMN_COUNT };
+	static const Real widths[COLUMN_COUNT] = { 78.0f, 84.0f, 84.0f, 52.0f, 62.0f };
+	static const MenuText::Id heads[COLUMN_COUNT] = { MenuText::TEAM, MenuText::WATCH_MONEY, MenuText::PANEL_PER_MINUTE, MenuText::WATCH_RANK, MenuText::WATCH_XP };
+	const Real nameWidth = 190.0f;
+	const Real headHeight = 28.0f;
+	const Real rowHeight = 36.0f;
+
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	const Real unit = page.height() / (Real)TheDisplay->getHeight();
+	Bool isUsed[COLUMN_COUNT] = { FALSE, TRUE, withMoneyPerMinute, TRUE, TRUE };
+	for (Int i = 0; i < count; ++i)
+		if (players[i].team > 0)
+			isUsed[TEAM] = TRUE;
+	Real width = 16.0f + nameWidth + 16.0f;
+	for (Int column = 0; column < COLUMN_COUNT; ++column)
+		if (isUsed[column])
+			width += widths[column];
+	const Real height = headHeight + (Real)count * rowHeight;
+	const Real x = max(MARGIN, (Real)left * unit);
+	Real y = max((Real)middle * unit - height * 0.5f, s_eventsEnd > 0.0f ? s_eventsEnd + GAP : MARGIN);
+	y = max(MARGIN, min(y, (Real)bottom * unit - height));
+
+	TheDisplay->beginBatch();
+	drawBlock(page, x, y, width, height);
+	for (Int i = 0; i < count; ++i)
+	{
+		const Real rowY = y + headHeight + (Real)i * rowHeight;
+		page.fill(x + 1.0f, rowY, 5.0f, rowHeight, MenuStyle::fade(getReadableColor(players[i].color, BAR_BRIGHTNESS), players[i].isOut ? 0.4f : 1.0f));
+		page.line(x + 6.0f, rowY, width - 7.0f, (Color)0x17FFFFFF);
+	}
+	TheDisplay->endBatch();
+
+	page.text(MenuText::get(MenuText::WATCH_PLAYER), x + 16.0f, y, nameWidth, headHeight, 14.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+	for (Int i = 0; i < count; ++i)
+		page.text(players[i].name, x + 16.0f, y + headHeight + (Real)i * rowHeight, nameWidth, rowHeight, TEXT_SIZE, MenuStyle::SEMIBOLD,
+			players[i].isOut ? MenuStyle::TEXT_DIM : MenuStyle::WHITE);
+	Real right = x + 16.0f + nameWidth;
+	for (Int column = 0; column < COLUMN_COUNT; ++column)
+	{
+		if (!isUsed[column])
+			continue;
+		const Real columnX = right;
+		right += widths[column];
+		page.text(MenuText::get(heads[column]), columnX, y, widths[column], headHeight, 14.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM, MenuStyle::RIGHT);
+		for (Int i = 0; i < count; ++i)
+		{
+			const Watched &player = players[i];
+			UnicodeString text;
+			switch (column)
+			{
+				case TEAM: if (player.team > 0) text.format(L"%d", player.team); break;
+				case MONEY: text = BattlePanel::makeAmount(player.money); break;
+				case PER_MINUTE: text = BattlePanel::makeAmount(player.moneyPerMinute); break;
+				case RANK: text.format(L"%d", player.rank); break;
+				default: text = BattlePanel::makeAmount(player.experience); break;
+			}
+			page.text(text, columnX, y + headHeight + (Real)i * rowHeight, widths[column], rowHeight, TEXT_SIZE, column == MONEY ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR,
+				player.isOut ? MenuStyle::TEXT_DIM : column == MONEY ? MenuStyle::WHITE : (Color)0xFFC3CFDA, MenuStyle::RIGHT);
+		}
 	}
 }
 

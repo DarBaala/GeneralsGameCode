@@ -883,97 +883,6 @@ namespace
 }
 
 //-------------------------------------------------------------------------------------------------
-InGameUI::PlayerInfoList::PlayerInfoList()
-{
-	for (Int label = 0; label < ARRAY_SIZE(labels); ++label)
-	{
-		std::fill(labels[label], labels[label] + ARRAY_SIZE(labels[label]), static_cast<DisplayString*>(nullptr));
-	}
-	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
-	{
-		std::fill(values[column], values[column] + ARRAY_SIZE(values[column]), static_cast<DisplayString*>(nullptr));
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void InGameUI::PlayerInfoList::init(const AsciiString &fontName, Int pointSize, Bool bold)
-{
-	Int i;
-	GameFont *listFont = TheWindowManager->winFindFont(fontName, pointSize, bold);
-
-	for (i = 0; i < ARRAY_SIZE(labels); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			if (!labels[i][j])
-			{
-				labels[i][j] = TheDisplayStringManager->newDisplayString();
-			}
-			labels[i][j]->setFont(listFont);
-		}
-	}
-
-	for (i = 0; i < ARRAY_SIZE(values); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			if (!values[i][j])
-			{
-				values[i][j] = TheDisplayStringManager->newDisplayString();
-			}
-			values[i][j]->setFont(listFont);
-		}
-	}
-
-	lastValues = LastValues();
-
-	for (i = 0; i < MAX_PLAYER_COUNT; ++i)
-	{
-		labels[LabelType_Team][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelTeam", L"T"));
-		labels[LabelType_Money][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoney", L"$"));
-		labels[LabelType_MoneyPerMinute][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelMoneyPerMinute", L"+"));
-		labels[LabelType_Rank][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelRank", L"*"));
-		labels[LabelType_Xp][i]->setText(TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:PlayerInfoListLabelXp", L"XP"));
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void InGameUI::PlayerInfoList::clear()
-{
-	Int i;
-
-	for (i = 0; i < ARRAY_SIZE(labels); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			TheDisplayStringManager->freeDisplayString(labels[i][j]);
-			labels[i][j] = nullptr;
-		}
-	}
-
-	for (i = 0; i < ARRAY_SIZE(values); ++i)
-	{
-		for (Int j = 0; j < MAX_PLAYER_COUNT; ++j)
-		{
-			TheDisplayStringManager->freeDisplayString(values[i][j]);
-			values[i][j] = nullptr;
-		}
-	}
-
-	lastValues = LastValues();
-}
-
-//-------------------------------------------------------------------------------------------------
-InGameUI::PlayerInfoList::LastValues::LastValues()
-{
-	for (Int column = 0; column < ARRAY_SIZE(values); ++column)
-	{
-		std::fill(values[column], values[column] + ARRAY_SIZE(values[column]), ~0u);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 InGameUI::InGameUI()
 {
 	Int i;
@@ -2213,8 +2122,6 @@ void InGameUI::freeCustomUiResources()
 	m_networkLatencyString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_renderFpsString);
 	m_renderFpsString = nullptr;
-
-	m_playerInfoList.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5940,8 +5847,6 @@ void InGameUI::refreshGameTimeResources()
 void InGameUI::refreshPlayerInfoListResources()
 {
 	m_playerInfoListPointSize = TheGlobalData->m_playerInfoListFontSize;
-	Int adjustedPlayerInfoListPointSize = TheGlobalLanguageData->adjustFontSize(m_playerInfoListPointSize);
-	m_playerInfoList.init(m_playerInfoListFont, adjustedPlayerInfoListPointSize, m_playerInfoListBold);
 }
 
 void InGameUI::disableTooltipsUntil(UnsignedInt frameNum)
@@ -6088,110 +5993,26 @@ void InGameUI::drawTimeAndSuperweapons(Int seconds)
 
 void InGameUI::drawPlayerInfoList()
 {
-	const Int baseX = (Int)(m_playerInfoListPosition.x * TheDisplay->getWidth());
-	const Int baseY = (Int)(m_playerInfoListPosition.y * TheDisplay->getHeight());
-	const Int lineH = m_playerInfoList.labels[PlayerInfoList::LabelType_Team][0]->getFont()->height;
-	const Int columnGap = static_cast<Int>(lineH * (6.0f / 12.0f) + 0.5f);
-
-	UnicodeString playerInfoListValue;
-	Int rowCount = 0;
-	Int maxValueWidths[PlayerInfoList::LabelType_Count] = {0};
-	Color rowColors[MAX_PLAYER_COUNT] = {0};
-	Int nameValueWidth[MAX_PLAYER_COUNT] = {0};
-	const Bool showMoneyPerMinute = TheGlobalData->m_showMoneyPerMinute;
-	Int column;
-
-	for (Int slotIndex = 0; slotIndex < MAX_SLOTS && rowCount < MAX_PLAYER_COUNT; ++slotIndex)
+	BattleHud::Watched players[MAX_SLOTS];
+	Int count = 0;
+	for (Int slotIndex = 0; slotIndex < MAX_SLOTS; ++slotIndex)
 	{
 		Player *player = ThePlayerList->getPlayerFromSlotIndex(slotIndex);
 		if (!player || player->isPlayerObserver())
 			continue;
 
 		const GameSlot *slot = TheGameInfo->getConstSlot(slotIndex);
-
-		const Int row = rowCount++;
-		const UnsignedInt teamValue = (slot && slot->getTeamNumber() >= 0) ? static_cast<UnsignedInt>(slot->getTeamNumber() + 1) : 0;
-		const Money *money = player->getMoney();
-		const UnsignedInt moneyValue = money->countMoney();
-		const UnsignedInt moneyPerMinuteValue = money->getCashPerMinute();
-		const UnsignedInt rankValue = static_cast<UnsignedInt>(player->getRankLevel());
-		const UnsignedInt xpValue = static_cast<UnsignedInt>(player->getSkillPoints());
-		const UnicodeString nameValue = player->getPlayerDisplayName();
-
-		const UnsignedInt currentValues[] = {
-			teamValue,
-			moneyValue,
-			moneyPerMinuteValue,
-			rankValue,
-			xpValue
-		};
-		static_assert(ARRAY_SIZE(currentValues) == PlayerInfoList::LabelType_Count, "Incorrect array size");
-		for (column = 0; column < ARRAY_SIZE(currentValues); ++column)
-		{
-			UnsignedInt &lastValue = m_playerInfoList.lastValues.values[column][row];
-			if (lastValue != currentValues[column])
-			{
-				if (column == PlayerInfoList::ValueType_MoneyPerMinute)
-				{
-					if (!showMoneyPerMinute)
-						continue;
-
-					playerInfoListValue = formatIncomeValue(currentValues[column]);
-				}
-				else
-				{
-					playerInfoListValue.format(L"%u", currentValues[column]);
-				}
-				m_playerInfoList.values[column][row]->setText(playerInfoListValue);
-				lastValue = currentValues[column];
-			}
-		}
-		if (m_playerInfoList.lastValues.name[row].isEmpty())
-		{
-			m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->setText(nameValue);
-			m_playerInfoList.lastValues.name[row] = nameValue;
-		}
-
-		for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-		{
-			const Int valueWidth = m_playerInfoList.values[column][row]->getWidth();
-			if (maxValueWidths[column] < valueWidth)
-				maxValueWidths[column] = valueWidth;
-		}
-
-		rowColors[row] = player->getPlayerColor();
-		nameValueWidth[row] = m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->getWidth();
+		BattleHud::Watched &watched = players[count++];
+		watched.name = player->getPlayerDisplayName();
+		watched.color = player->getPlayerColor();
+		watched.team = slot ? slot->getTeamNumber() + 1 : 0;
+		watched.money = player->getMoney()->countMoney();
+		watched.moneyPerMinute = player->getMoney()->getCashPerMinute();
+		watched.rank = player->getRankLevel();
+		watched.experience = player->getSkillPoints();
+		watched.isOut = !player->isPlayerActive();
 	}
 
-	Int labelWidths[PlayerInfoList::LabelType_Count];
-	Int columnLabelX[PlayerInfoList::LabelType_Count];
-	Int labelX = baseX;
-	for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-	{
-		if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
-			continue;
-
-		labelWidths[column] = m_playerInfoList.labels[column][0]->getWidth();
-		columnLabelX[column] = labelX;
-		labelX += labelWidths[column] + maxValueWidths[column] + columnGap;
-	}
-
-	Int drawY = baseY - ((rowCount * lineH) / 2);
-	for (Int row = 0; row < rowCount; ++row)
-	{
-		TheDisplay->drawFillRect(baseX, drawY, labelX - baseX + nameValueWidth[row], lineH, GameMakeColor(0, 0, 0, m_playerInfoListBackgroundAlpha));
-
-		for (column = 0; column < PlayerInfoList::LabelType_Count; ++column)
-		{
-			if (column == PlayerInfoList::LabelType_MoneyPerMinute && !showMoneyPerMinute)
-				continue;
-
-			m_playerInfoList.labels[column][row]->draw(columnLabelX[column], drawY, m_playerInfoListLabelColor, m_playerInfoListDropColor);
-			m_playerInfoList.values[column][row]->draw(columnLabelX[column] + labelWidths[column], drawY, m_playerInfoListValueColor, m_playerInfoListDropColor);
-		}
-
-		m_playerInfoList.values[PlayerInfoList::ValueType_Name][row]->draw(labelX, drawY, rowColors[row], m_playerInfoListDropColor);
-
-		drawY += lineH;
-	}
+	BattleHud::drawWatched(players, count, TheGlobalData->m_showMoneyPerMinute, (Int)(m_playerInfoListPosition.x * TheDisplay->getWidth()),
+		(Int)(m_playerInfoListPosition.y * TheDisplay->getHeight()), GetInGameChatTop());
 }

@@ -796,48 +796,6 @@ protected:
 	Color												m_gameTimeColor;
 	Color												m_gameTimeDropColor;
 
-	struct PlayerInfoList
-	{
-		PlayerInfoList();
-		void init(const AsciiString &fontName, Int pointSize, Bool bold);
-		void clear();
-
-		enum LabelType
-		{
-			LabelType_Team,
-			LabelType_Money,
-			LabelType_MoneyPerMinute,
-			LabelType_Rank,
-			LabelType_Xp,
-
-			LabelType_Count
-		};
-
-		enum ValueType
-		{
-			ValueType_Team,
-			ValueType_Money,
-			ValueType_MoneyPerMinute,
-			ValueType_Rank,
-			ValueType_Xp,
-			ValueType_Name,
-
-			ValueType_Count
-		};
-
-		struct LastValues
-		{
-			LastValues();
-			UnsignedInt values[LabelType_Count][MAX_PLAYER_COUNT];
-			UnicodeString name[MAX_PLAYER_COUNT];
-		};
-
-		DisplayString *labels[LabelType_Count][MAX_PLAYER_COUNT]; ///< One for each row, so that none has to be placed again in every frame.
-		DisplayString *values[ValueType_Count][MAX_PLAYER_COUNT];
-		LastValues lastValues;
-	};
-
-	PlayerInfoList								m_playerInfoList;
 	AsciiString										m_playerInfoListFont;
 	Int														m_playerInfoListPointSize;
 	Bool													m_playerInfoListBold;
