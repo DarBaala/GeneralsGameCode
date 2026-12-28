@@ -76,6 +76,9 @@
 #include "GameClient/Keyboard.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
+#if !RTS_GENERALS
+#include "GameClient/MatchLoadLook.h"
+#endif
 #include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
@@ -1306,6 +1309,9 @@ MultiPlayerLoadScreen::~MultiPlayerLoadScreen()
 	{
 		m_mapPreview->winSetUserData(nullptr);
 	}
+#if !RTS_GENERALS
+	MatchLoadLook::close();
+#endif
 
 	TheAudio->removeAudioEvent( AHSV_StopTheMusicFade );
 //	TheAudio->stopAudio( AudioAffect_Music );
@@ -1466,6 +1472,19 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		teamWin[i]->winHide(TRUE);
 	}
 
+#if !RTS_GENERALS
+	// TheSuperHackers @feature DarBaala 28/12/2026 The look of the menus. The windows above keep their work, only the picture is new.
+	MatchLoadLook::Screen look;
+	look.parent = m_loadScreen;
+	look.map = m_mapPreview;
+	look.startSpot = m_buttonMapStartPosition;
+	look.game = game;
+	look.portrait = portrait;
+	look.generalName = localName;
+	look.generalFeatures = GadgetStaticTextGetText( m_featuresLocalGeneral );
+	MatchLoadLook::open( look );
+#endif
+
 	if(m_mapPreview)
 	{
 		const MapMetaData *mmd = TheMapCache->findMap(game->getMap());
@@ -1534,6 +1553,9 @@ void MultiPlayerLoadScreen::processProgress(Int playerId, Int percentage)
 	//DEBUG_LOG(("Percentage %d was passed in for Player %d (in loadscreen position %d)", percentage, playerId, m_playerLookup[playerId]));
 	if(m_progressBars[m_playerLookup[playerId]])
 		GadgetProgressBarSetProgress(m_progressBars[m_playerLookup[playerId]], percentage );
+#if !RTS_GENERALS
+	MatchLoadLook::setProgress( playerId, percentage );
+#endif
 }
 
 // GameSpyLoadScreen Class //////////////////////////////////////////////////
