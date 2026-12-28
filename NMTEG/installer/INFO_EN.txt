@@ -1,4 +1,4 @@
-﻿NMTEG Zero Hour 64 - unofficial 64-bit version of Zero Hour
+﻿Generals NMTEG - unofficial 64-bit version of Zero Hour
 https://t.me/nmteg
 
 - A bought and installed Zero Hour is needed. The setup holds no original
@@ -12,7 +12,7 @@ https://t.me/nmteg
   Services (separate program NMTEGRooms.exe, details in README_EN.txt).
 - Replaced files are kept and put back on uninstall. Saves, replays and
   settings are not changed, except the choice "camera with W, A, S, D".
-- Start: the "Zero Hour 64 (NMTEG)" shortcut. The "Play" button in Steam
+- Start: the "Generals NMTEG" shortcut. The "Play" button in Steam
   starts the original game.
 - The setup is not signed: Windows may warn about an unknown publisher.
 

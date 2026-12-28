@@ -1,4 +1,4 @@
-﻿NMTEG Zero Hour 64 - unofficial 64-bit version of Zero Hour
+﻿Generals NMTEG - unofficial 64-bit version of Zero Hour
 https://t.me/nmteg
 
 This is a modified version of the game, not the original. It is not affiliated
@@ -15,7 +15,7 @@ What is installed:
 - there too: NMTEGRooms.exe with NMTEGRooms.ini and EOSSDK-Win64-Shipping.dll -
   a separate program for "Play with friends". The game starts it only when you
   open this menu item;
-- into the game folder: !ZH_HD_Textures.big - light HD textures;
+- into the game folder: !ZH_HD_Textures.big - light HD textures, and StartScreen_ZeroHour.jpg - the start picture;
 - into NMTEG64\Contra: the big mod Contra 009 Final (Patch 3), about 1.8 GB;
 - the Siberian Studio Russian localisation if it is not there yet (an existing
   one is neither replaced nor removed).
@@ -28,7 +28,7 @@ screen resolution is created.
 The original generalszh.exe is not changed. If the old 32-bit NMTEG Patch is
 found, the setup offers to remove it with its own uninstaller.
 
-Start: the "Zero Hour 64 (NMTEG)" shortcut on the desktop or in the Start menu.
+Start: the "Generals NMTEG" shortcut on the desktop or in the Start menu.
 The "Play" button in Steam starts the original game, not this version.
 
 Zero Hour or Contra: a button in the main menu changes between them. The game
@@ -42,7 +42,7 @@ https://www.moddb.com/mods/contra
 The setup has no digital signature, so Windows may warn about an "unknown
 publisher". That does not mean the file is harmful, but whether to trust it
 is your decision.
-Uninstall: Windows Settings - Apps - NMTEG Zero Hour 64.
+Uninstall: Windows Settings - Apps - Generals NMTEG.
 
 Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
