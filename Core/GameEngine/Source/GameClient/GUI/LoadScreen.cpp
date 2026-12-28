@@ -467,34 +467,6 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 	DEBUG_ASSERTCRASH(m_cameoText, ("Can't initialize the m_cameoText for the single player loadscreen"));
 
 */
-	m_ambientLoop.setEventName("LoadScreenAmbient");
-	// create the new stream
-	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
-	if ( m_videoStream == nullptr )
-	{
-		m_percent->winHide(TRUE);
-		return;
-	}
-
-	// Create the new buffer
-	m_videoBuffer = TheDisplay->createVideoBuffer();
-	if (	m_videoBuffer == nullptr ||
-				!m_videoBuffer->allocate(	m_videoStream->width(),
-													m_videoStream->height())
-		)
-	{
-		delete m_videoBuffer;
-		m_videoBuffer = nullptr;
-
-		if ( m_videoStream )
-		{
-			m_videoStream->close();
-			m_videoStream = nullptr;
-		}
-
-		return;
-	}
-
 	// format the progress bar: USA to blue, GLA to green, China to red
 	// and set the background image
 	AsciiString campaignName = TheCampaignManager->getCurrentCampaign()->m_name;
@@ -533,6 +505,34 @@ void SinglePlayerLoadScreen::init( GameInfo *game )
 		}
 	}
 	// else leave the default background screen
+
+	m_ambientLoop.setEventName("LoadScreenAmbient");
+	// create the new stream
+	m_videoStream = TheVideoPlayer->open( TheCampaignManager->getCurrentMission()->m_movieLabel );
+	if ( m_videoStream == nullptr )
+	{
+		m_percent->winHide(TRUE);
+		return;
+	}
+
+	// Create the new buffer
+	m_videoBuffer = TheDisplay->createVideoBuffer();
+	if (	m_videoBuffer == nullptr ||
+				!m_videoBuffer->allocate(	m_videoStream->width(),
+													m_videoStream->height())
+		)
+	{
+		delete m_videoBuffer;
+		m_videoBuffer = nullptr;
+
+		if ( m_videoStream )
+		{
+			m_videoStream->close();
+			m_videoStream = nullptr;
+		}
+
+		return;
+	}
 
 
 	if(TheGameLODManager && TheGameLODManager->didMemPass())
@@ -926,6 +926,14 @@ void ChallengeLoadScreen::activatePiecesMinSpec(const GeneralPersona *generalPla
 }
 
 
+// The "VS" between the two generals, in the place of its film.
+static void paintVersus( GameWindow *window, const MenuStyle::Page &page )
+{
+	Real x, y, width, height;
+	page.getPlace( window, x, y, width, height );
+	page.text( L"VS", x, y, width, height, 84.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER );
+}
+
 void ChallengeLoadScreen::init( GameInfo *game )
 {
 	const Campaign *campaign = TheCampaignManager->getCurrentCampaign();
@@ -1120,6 +1128,10 @@ void ChallengeLoadScreen::init( GameInfo *game )
 			m_loadScreen->winGetInstanceData()->setVideoBuffer(m_videoBuffer);
 
 		activatePiecesMinSpec(generalPlayer, generalOpponent);
+
+		// Contra has its own picture here and switches the pieces of this one off.
+		if (m_videoStream == nullptr && MenuStyle::isActive() && m_overlayVs->winGetEnabled())
+			MenuStyle::dress( m_overlayVs, MenuStyle::PAGE ).paint = paintVersus;
 
 		Int delay = mission->m_voiceLength * 1000;
 		Int begin = timeGetTime();
