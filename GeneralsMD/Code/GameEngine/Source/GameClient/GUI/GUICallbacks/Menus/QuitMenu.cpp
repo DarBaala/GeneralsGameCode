@@ -211,13 +211,9 @@ static void paintQuitMenu(GameWindow *window, const MenuStyle::Page &page)
 	page.text(UnicodeString(MenuText::get(isColumn ? MenuText::ESC_RUNNING : MenuText::ESC_PAUSE)), MENU_LEFT, 226.0f, MENU_WIDTH, 46.0f, 34.0f,
 		MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 
-	// the bar stands at the line under the mouse, or at the one whose question is open
+	// the bar stands at the line whose question is open
 	for (Int i = 0; i < s_rowCount; ++i)
-	{
-		GameWindow *button = s_rows[i].button;
-		s_rows[i].look->selected = quitConfirmationWindow != nullptr ? button == s_askedButton :
-			button->winGetEnabled() && BitIsSet(button->winGetInstanceData()->getState(), WIN_STATE_HILITED);
-	}
+		s_rows[i].look->selected = quitConfirmationWindow != nullptr && s_rows[i].button == s_askedButton;
 }
 
 static void addRow(const MenuStyle::Page &page, GameWindow *button, MenuText::Id title)

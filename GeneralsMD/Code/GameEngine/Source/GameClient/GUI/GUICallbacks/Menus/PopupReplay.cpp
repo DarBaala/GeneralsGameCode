@@ -144,7 +144,7 @@ static void openLook()
 	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintReplayBox;
 
 	GameWindow *list = showControl(page, listboxGamesKey, x, y + 100.0f, width, 12.0f * 40.0f + 8.0f);
-	MenuStyle::dress(list, MenuStyle::LIST);
+	MenuStyle::dress(list, MenuStyle::LIST).arrow = TRUE;
 	MenuStyle::setRowHeight(list, 40.0f);
 	MenuStyle::dress(showControl(page, textEntryReplayNameKey, x, y + 612.0f, width, 48.0f), MenuStyle::ENTRY).hint = UnicodeString(MenuText::get(MenuText::SCORE_REPLAY_NAME));
 	MenuStyle::dress(showControl(page, buttonBackKey, x, y + 684.0f, 200.0f, 64.0f), MenuStyle::BUTTON).title = UnicodeString(MenuText::get(MenuText::BACK));

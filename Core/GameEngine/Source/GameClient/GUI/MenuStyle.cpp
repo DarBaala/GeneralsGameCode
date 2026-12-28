@@ -244,6 +244,7 @@ namespace
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 		};
 		memcpy(points, s_points[icon], sizeof(s_points[icon]));
 	}
@@ -274,10 +275,13 @@ namespace
 			return found->second;
 
 		std::vector<UnsignedByte> opacity(width * height);
-		if (icon == ICON_SHADE)
+		if (icon == ICON_SHADE || icon == ICON_FADE)
 		{
 			for (Int x = 0; x < width; ++x)
-				opacity[x] = (UnsignedByte)roundToInt(255.0f * getShadeOpacity(((Real)x + 0.5f) / (Real)width * 1150.0f));
+			{
+				const Real part = ((Real)x + 0.5f) / (Real)width;
+				opacity[x] = (UnsignedByte)roundToInt(255.0f * (icon == ICON_FADE ? 1.0f - part : getShadeOpacity(part * 1150.0f)));
+			}
 			for (Int y = 1; y < height; ++y)
 				memcpy(&opacity[y * width], &opacity[0], width);
 		}
@@ -559,6 +563,12 @@ void Page::glow(Real centerX, Real centerY, Real width, Real height, Color color
 		pixelX(centerX + width * 0.5f), pixelY(centerY + height * 0.5f), color);
 }
 
+void Page::glowLine(Real x, Real y, Real width, Real height, Real opacity) const
+{
+	TheDisplay->drawImage(getIcon(ICON_FADE, 256, 2, 0.0f), pixelX(x), pixelY(y), pixelX(x + width), pixelY(y + height), fade(ACCENT, 0.4f * opacity));
+	fill(x, y, 6.0f, height, fade(ACCENT, opacity));
+}
+
 void Page::image(const Image *image, Real x, Real y, Real width, Real height, Bool centered) const
 {
 	if (image == nullptr || image->getImageWidth() <= 0 || image->getImageHeight() <= 0)
@@ -656,12 +666,57 @@ namespace
 		return BitIsSet(window->winGetStatus(), WIN_STATUS_ENABLED) && BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_HILITED);
 	}
 
+	/// 0 to 1: how far the light under the mouse has come, all of it after a tenth of a second.
+	Real getHover(Look &look, Bool hot)
+	{
+		const UnsignedInt now = timeGetTime();
+		const UnsignedInt passed = now - look.hoverTime;
+		look.hoverTime = now;
+		if (passed > 500)
+			look.hover = 0.0f;	// not drawn for a while: it starts anew
+		const Real step = (Real)min(passed, (UnsignedInt)50) / 100.0f;
+		look.hover = clamp(0.0f, look.hover + (hot ? step : -step), 1.0f);
+		return look.hover * (2.0f - look.hover);
+	}
+
+	/// So far the text goes to the right under the mouse, less when it would be cut off then.
+	Real getHoverShift(Real room, Real textWidth)
+	{
+		return clamp(0.0f, room - textWidth - 1.0f, 16.0f);
+	}
+
+	/// Under the mouse a button gets lighter, with a yellow edge below.
+	void drawHotField(const Page &page, const Box &b, Real hover)
+	{
+		if (hover <= 0.0f)
+			return;
+		page.fill(b.x, b.y, b.width, b.height, fade((Color)0x1AFFFFFF, hover));
+		page.fill(b.x, b.y, b.width, b.height, fade(ACCENT, 0.16f * hover));
+		page.fill(b.x, b.y + b.height - 4.0f, b.width, 4.0f, fade(ACCENT, hover));
+	}
+
 	Bool isMouseOver(Int x, Int y, Int width, Int height)
 	{
 		if (TheMouse == nullptr || !TheMouse->getVisibility())
 			return FALSE;
 		const ICoord2D &pos = TheMouse->getMouseStatus()->pos;
 		return pos.x >= x && pos.x < x + width && pos.y >= y && pos.y < y + height;
+	}
+
+	/// The mouse is over the window or one of its parts, and no other window lies between.
+	Bool hasMouse(GameWindow *window)
+	{
+		if (TheMouse == nullptr || !TheMouse->getVisibility())
+			return FALSE;
+		const ICoord2D &pos = TheMouse->getMouseStatus()->pos;
+		GameWindow *under = TheWindowManager->getWindowUnderCursor(pos.x, pos.y);
+		if (under != nullptr)
+			return under == window || window->winIsChild(under);
+		// none is said of a part without input, the text of a combo box is one
+		Int x = 0, y = 0, width = 0, height = 0;
+		window->winGetScreenPosition(&x, &y);
+		window->winGetSize(&width, &height);
+		return isMouseOver(x, y, width, height);
 	}
 
 	UnicodeString getTitle(GameWindow *window, const Look &look)
@@ -682,14 +737,15 @@ namespace
 
 	void drawButton(GameWindow *window, WinInstanceData *)
 	{
-		const LookMap::const_iterator found = s_looks.find(window);
+		const LookMap::iterator found = s_looks.find(window);
 		if (found == s_looks.end())
 			return;
-		const Look &look = found->second;
+		Look &look = found->second;
 		const Page page;
 		const Box b = getBox(window, page);
 		const Real opacity = getOpacity(window);
 		const Bool hot = isHot(window);
+		const Real hover = getHover(look, hot);
 		const UnicodeString title = getTitle(window, look);
 
 		switch (look.kind)
@@ -698,17 +754,24 @@ namespace
 				break;	// only its own picture
 
 			case MENU_ITEM:
+			{
+				if (hover > 0.0f)
+					page.glowLine(b.x - 28.0f, b.y, b.width + 28.0f, b.height, hover);
 				if (look.selected)
 					page.fill(b.x - 28.0f, b.y + (b.height - 38.0f) * 0.5f, 5.0f, 38.0f, ACCENT);
-				page.text(title, b.x, b.y, b.width - 30.0f, b.height, getSize(look, 34.0f), look.selected ? SEMIBOLD : LIGHT,
-					fade(look.selected || hot ? WHITE : TEXT, opacity));
+				const Real size = getSize(look, 34.0f);
+				const Real room = b.width - 30.0f;
+				const Weight weight = look.selected ? SEMIBOLD : hot && page.textWidth(title, size, REGULAR) < room ? REGULAR : LIGHT;
+				const Real shift = look.selected || hover <= 0.0f ? 0.0f : hover * getHoverShift(room, page.textWidth(title, size, weight));
+				page.text(title, b.x + shift, b.y, room - shift, b.height, size, weight, fade(look.selected || hot ? WHITE : TEXT, opacity));
 				if (look.arrow && (look.selected || hot))
-					page.icon(ICON_CHEVRON_RIGHT, b.x + b.width - 14.0f, b.y + (b.height - 24.0f) * 0.5f, 14.0f, 24.0f, fade(ACCENT, look.selected ? 1.0f : 0.6f));
+					page.icon(ICON_CHEVRON_RIGHT, b.x + b.width - 14.0f, b.y + (b.height - 24.0f) * 0.5f, 14.0f, 24.0f, ACCENT);
 				break;
+			}
 
 			case SIDE_ITEM:
 			{
-				if (hot || look.selected)
+				if (look.selected)
 				{
 					page.fill(b.x, b.y, b.width, b.height, 0x1AFFFFFF);
 					page.fill(b.x, b.y, 5.0f, b.height, ACCENT);
@@ -719,10 +782,13 @@ namespace
 				const Real top = b.y + (b.height - titleHeight - hintHeight) * 0.5f - (look.hint.isEmpty() ? 2.0f : 5.0f);
 				if (look.quiet)
 					page.line(b.x + 33.0f, b.y, b.width - 66.0f, LINE);
-				page.text(title, b.x + 33.0f, top, b.width - 60.0f, titleHeight, getSize(look, 27.0f), look.quiet ? REGULAR : SEMIBOLD,
+				if (hover > 0.0f)
+					page.glowLine(b.x, b.y, b.width, b.height, hover);
+				const Real left = b.x + 33.0f + 16.0f * hover;	// the room right of the text is wider than this
+				page.text(title, left, top, b.width - 60.0f, titleHeight, getSize(look, 27.0f), look.quiet && !hot ? REGULAR : SEMIBOLD,
 					fade(look.quiet && !hot ? TEXT_SOFT : WHITE, opacity));
 				if (!look.hint.isEmpty())
-					page.text(look.hint, b.x + 33.0f, top + titleHeight, b.width - 60.0f, hintHeight, 20.0f, REGULAR, fade(TEXT_SOFT, opacity));
+					page.text(look.hint, left, top + titleHeight, b.width - 60.0f, hintHeight, 20.0f, REGULAR, fade(hot ? TEXT : TEXT_SOFT, opacity));
 				break;
 			}
 
@@ -739,19 +805,30 @@ namespace
 				break;
 
 			case BUTTON:
-				page.fill(b.x, b.y, b.width, b.height, fade(hot ? FIELD_HOVER : FIELD, opacity));
+				page.fill(b.x, b.y, b.width, b.height, fade(FIELD, opacity));
+				drawHotField(page, b, hover);
 				page.text(title, b.x + 12.0f, b.y, b.width - 24.0f, b.height, getSize(look, 26.0f), look.weight, fade(WHITE, opacity), CENTER);
 				break;
 
 			case LINK:
-				page.text(title, b.x, b.y, b.width, b.height, getSize(look, 26.0f), look.weight, fade(hot ? WHITE : (Color)0xFFC4D0DB, opacity), look.align);
+			{
+				const Real size = getSize(look, 26.0f);
+				const Real width = page.text(title, b.x, b.y, b.width, b.height, size, look.weight, fade(hot ? WHITE : (Color)0xFFC4D0DB, opacity), look.align);
+				if (hover > 0.0f && !title.isEmpty())
+				{
+					const Real left = look.align == RIGHT ? b.x + b.width - width : look.align == CENTER ? b.x + (b.width - width) * 0.5f : b.x;
+					page.fill(left, b.y + b.height * 0.5f + size * 0.72f, width, 3.0f, fade(ACCENT, hover));
+				}
 				break;
+			}
 
 			case SEGMENT:
 			{
 				const Bool selected = look.selected || (BitIsSet(window->winGetStyle(), GWS_RADIO_BUTTON)
 					&& BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_SELECTED));
-				page.fill(b.x, b.y, b.width, b.height, selected ? WHITE : hot ? FIELD_HOVER : (Color)0x14FFFFFF);
+				page.fill(b.x, b.y, b.width, b.height, selected ? WHITE : (Color)0x14FFFFFF);
+				if (!selected)
+					drawHotField(page, b, hover);
 				page.text(title, b.x + 4.0f, b.y, b.width - 8.0f, b.height, getSize(look, 21.0f), selected ? SEMIBOLD : REGULAR,
 					selected ? (Color)0xFF0B1520 : hot ? WHITE : (Color)0xFFB9C6D4, CENTER);
 				break;
@@ -1004,10 +1081,10 @@ namespace
 
 	void drawCombo(GameWindow *window, WinInstanceData *)
 	{
-		const LookMap::const_iterator found = s_looks.find(window);
+		const LookMap::iterator found = s_looks.find(window);
 		if (found == s_looks.end())
 			return;
-		const Look &look = found->second;
+		Look &look = found->second;
 		const ComboBoxData *combo = (const ComboBoxData *)window->winGetUserData();
 		const Page page;
 		Box b = getBox(window, page);
@@ -1019,13 +1096,15 @@ namespace
 		window->winGetScreenPosition(&x, &y);
 		combo->editBox->winGetSize(&width, &height);
 		window->winGetSize(&width, &height);
-		const Bool hot = opacity == 1.0f && BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_HILITED);
+		const Bool hot = opacity == 1.0f && hasMouse(window);
+		const Real hover = getHover(look, hot && !open && (look.kind == COMBO_CELL || !look.quiet));
 		if (look.kind == COMBO_CELL)
 		{
 			// what the player cannot change is only a value: readable, but without the sign of a list
 			const Bool usable = opacity == 1.0f;
 			if (!look.quiet || (usable && (hot || open)))
 				page.fill(b.x, b.y, b.width, b.height, usable ? (hot ? FIELD : (Color)0x12FFFFFF) : (Color)0x08FFFFFF);
+			drawHotField(page, b, hover);
 			if (open)
 				page.frame(b.x, b.y, b.width, b.height, 2.0f, ACCENT);
 			if (usable)
@@ -1039,7 +1118,8 @@ namespace
 
 		const GameWindow *focus = TheWindowManager->winGetFocus();
 		const Bool isTyping = combo->isEditable && (focus == window || focus == combo->editBox);
-		page.fill(b.x, b.y, b.width, b.height, fade(hot ? FIELD_HOVER : FIELD, opacity));
+		page.fill(b.x, b.y, b.width, b.height, fade(FIELD, opacity));
+		drawHotField(page, b, hover);
 		if (combo->isEditable)
 			page.frame(b.x, b.y, b.width, b.height, 1.5f, isTyping ? ACCENT : fade((Color)0x66FFFFFF, opacity));
 		if (look.quiet)
@@ -1091,6 +1171,7 @@ namespace
 		const Int padding = inCombo ? page.pixels(getBox(parent, page).width < 300.0f ? 14.0f : 20.0f) : look.quiet ? 0 : page.pixels(10.0f);
 		GameFont *font = window->winGetFont();
 
+		const Bool isUnderMouse = inCombo || (look.arrow && hasMouse(window));	// a message box over the list takes the mouse from it
 		for (Int row = 0; row < list->endPos; ++row)
 		{
 			const ListEntryRow &data = list->listData[row];
@@ -1109,7 +1190,7 @@ namespace
 				for (Int i = 0; list->selections[i] >= 0 && !selected; ++i)
 					selected = list->selections[i] == row;
 			}
-			const Bool hot = isMouseOver(x, visibleTop, rowWidth, visibleHeight) && (inCombo || look.arrow);
+			const Bool hot = isUnderMouse && isMouseOver(x, visibleTop, rowWidth, visibleHeight);
 			if (selected && inCombo)
 				TheDisplay->drawFillRect(x, visibleTop, rowWidth, visibleHeight, ACCENT);
 			else if (selected && !look.selected)
@@ -1117,12 +1198,16 @@ namespace
 				TheDisplay->drawFillRect(x, visibleTop, rowWidth, visibleHeight, 0x24FFFFFF);
 				TheDisplay->drawFillRect(x, visibleTop, page.pixels(4.0f), visibleHeight, ACCENT);
 			}
-			else if (hot)
-				TheDisplay->drawFillRect(x, visibleTop, rowWidth, visibleHeight, 0x1AFFFFFF);
+			if (hot && !(selected && inCombo))
+			{
+				TheDisplay->drawImage(getIcon(ICON_FADE, 256, 2, 0.0f), x, visibleTop, x + rowWidth, visibleTop + visibleHeight, fade(ACCENT, 0.4f));
+				TheDisplay->drawFillRect(x, visibleTop, page.pixels(6.0f), visibleHeight, ACCENT);
+			}
 
 			if (data.cell == nullptr)
 				continue;
 			Int cellX = x;
+			Bool shifts = hot;	// the first text of the line under the mouse goes to the right, as far as nothing is cut off
 			for (Int column = 0; column < list->columns; ++column)
 			{
 				const ListEntryCell &cell = data.cell[column];
@@ -1131,15 +1216,18 @@ namespace
 				{
 					DisplayString *string = (DisplayString *)cell.data;
 					const Color color = selected && inCombo ? (Color)ACCENT_TEXT : cell.color;
+					const Int textX = cellX + padding + (shifts
+						? clamp(0, cellWidth - padding - page.pixels(6.0f) - string->getWidth() - 1, page.pixels(12.0f)) : 0);
+					shifts = shifts && string->getTextLength() == 0;
 					if (BitIsSet(window->winGetStatus(), WIN_STATUS_ONE_LINE))
 					{
 						if (visibleHeight == bottom - top)
-							drawLineOfText(string->getText(), font, cellX + padding, top, cellWidth - padding - page.pixels(6.0f), bottom - top, color, LEFT);
+							drawLineOfText(string->getText(), font, textX, top, cellX + cellWidth - page.pixels(6.0f) - textX, bottom - top, color, LEFT);
 						else
 						{
 							IRegion2D part = clip;
 							part.hi.x = cellX + cellWidth;
-							drawString(getString(string->getText(), font, 0, color), cellX + padding, top + (bottom - top - font->height) / 2, color, &part);
+							drawString(getString(string->getText(), font, 0, color), textX, top + (bottom - top - font->height) / 2, color, &part);
 						}
 					}
 					else
@@ -1148,7 +1236,7 @@ namespace
 						const UnicodeString text = string->getText();
 						const WideChar *nameEnd = look.quiet && text.getCharAt(0) == L'[' ? wcschr(text.str(), L']') : nullptr;
 						if (nameEnd == nullptr)
-							drawString(string, cellX + padding, textY, color, &clip);
+							drawString(string, textX, textY, color, &clip);
 						else
 						{
 							// the name in the color of its player, then the rest of its line and the lines below
@@ -1238,8 +1326,12 @@ Look &dress(GameWindow *window, Kind kind)
 		return s_none;
 	}
 	Look &look = s_looks[window];
+	const Real hover = look.hover;
+	const UnsignedInt hoverTime = look.hoverTime;
 	look = Look();
 	look.kind = kind;
+	look.hover = hover;	// the light stays when a click dresses the screen anew
+	look.hoverTime = hoverTime;
 	window->winSetTooltip(UnicodeString::TheEmptyString);	// the new look has these words as a hint on the page
 
 	const Page page;

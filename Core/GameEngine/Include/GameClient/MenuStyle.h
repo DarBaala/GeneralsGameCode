@@ -32,6 +32,8 @@
 //   the frames, so a text may be given anew each frame; a text that changes all the time (a clock) is fine too.
 // - Colors: only the ones below. ACCENT marks what is chosen or the main action, one per screen; WHITE titles, TEXT text,
 //   TEXT_SOFT and TEXT_DIM hints; fade() for a part of the opacity. Contra has the same colors.
+// - Under the mouse: a line gets page.glowLine(), the yellow light from the left; a button a yellow edge below. What is chosen
+//   looks different: a short bar and a heavier text, or a white field.
 // - Glass block: page.glass(), the dark plate behind a list or a group; page.shade() darkens the whole screen.
 // - Own picture without windows: call the drawing functions of Page from a draw function, for example the one of InGameUI.
 // - Screen from a layout file: Page::placeFullScreen(parent), dress(parent, PAGE).paint = <your picture>, hideAll(parent), then
@@ -60,7 +62,7 @@ namespace MenuStyle
 	static const Color TEXT_SOFT = (Color)0xFFB4C2CF;
 	static const Color TEXT_DIM = (Color)0xFF9FB0C0;
 	static const Color ACCENT = (Color)0xFFFFB52E;
-	static const Color ACCENT_HOVER = (Color)0xFFFFC65C;
+	static const Color ACCENT_HOVER = (Color)0xFFFFD078;
 	static const Color ACCENT_TEXT = (Color)0xFF14100A;
 	static const Color SHADE = (Color)0xFF060C14;
 	static const Color LINE = (Color)0x24FFFFFF;
@@ -73,7 +75,7 @@ namespace MenuStyle
 
 	enum Weight { LIGHT, REGULAR, SEMIBOLD, WEIGHT_COUNT };
 	enum Align { LEFT, CENTER, RIGHT };
-	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_COUNT };
+	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_FADE, ICON_COUNT };
 
 	/// Own pictures with colors, part of the exe (GeneralsMD/Code/Main/Pictures, RTS.RC). The same in both games.
 	enum Picture
@@ -124,6 +126,8 @@ namespace MenuStyle
 		void picture(Picture picture, Real x, Real y, Real width, Real height, Real opacity = 1.0f) const;
 		/// A soft light, strongest in its middle.
 		void glow(Real centerX, Real centerY, Real width, Real height, Color color) const;
+		/// The line under the mouse: a yellow bar at its left edge and a light that ends at its right edge.
+		void glowLine(Real x, Real y, Real width, Real height, Real opacity = 1.0f) const;
 		/// One line, in the middle of the height. Too long text ends with three dots. Returns the width of the drawn text.
 		Real text(const UnicodeString &text, Real x, Real y, Real width, Real height, Real size, Weight weight, Color color, Align align = LEFT) const;
 		/// Several lines from y down. Returns their height.
@@ -165,7 +169,7 @@ namespace MenuStyle
 
 	struct Look
 	{
-		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), paint(nullptr), value(nullptr) {}
+		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), paint(nullptr), value(nullptr), hover(0.0f), hoverTime(0) {}
 
 		Kind kind;
 		UnicodeString title;	///< empty: the text of the window
@@ -179,6 +183,8 @@ namespace MenuStyle
 													///< LIST: a chat, only the [name] has the color of the line. COMBO_CELL: without the field behind the value
 		void (*paint)(GameWindow *window, const Page &page);	///< PAGE: the picture. Others: drawn over the control
 		UnicodeString (*value)(Int position);									///< sliders: the text of the value, null: percent of the range
+		Real hover;						///< the drawing keeps it: 0 to 1 while the mouse comes
+		UnsignedInt hoverTime;
 	};
 
 	/// Gives the window (and its parts) this look and returns it for the details. Call it after the window has its place.
