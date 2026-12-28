@@ -1069,8 +1069,9 @@ void finishSinglePlayerInit()
 			GadgetButtonSetText(buttonContinue, TheGameText->fetch("GUI:SaveAndContinue"));
 
 			// auto save game
-			presentSaveResult( TheGameState->missionSave() );
-			if(staticTextGameSaved)
+			const SaveResult saved = TheGameState->missionSave();
+			presentSaveResult( saved );
+			if(staticTextGameSaved && saved.saveCode == SC_OK)
 				staticTextGameSaved->winHide(FALSE);
 		}
 	}

@@ -24,9 +24,12 @@
 
 static UnicodeString getUnicodeSavePath( const AsciiString &filename )
 {
-	UnicodeString path;
-	path.translate( TheGameState->getFilePathInSaveDirectory(filename) );
-	return path;
+	// The path is in the code page of Windows: a user name in Cyrillic is not UTF-8.
+	const AsciiString file = TheGameState->getFilePathInSaveDirectory(filename);
+	WideChar path[_MAX_PATH];
+	if( MultiByteToWideChar( CP_ACP, 0, file.str(), -1, path, ARRAY_SIZE(path) ) == 0 )
+		path[0] = 0;
+	return UnicodeString( path );
 }
 
 void presentSaveResult( const SaveResult &result )
@@ -38,11 +41,10 @@ void presentSaveResult( const SaveResult &result )
 			TheInGameUI->message( TheGameText->fetch("GUI:GameSaveComplete") );
 			break;
 		}
+		// A folder that Windows protects, a full disk: the player has to know that there is no save. The one word "error" among
+		// the messages of the battle, or nothing at all, looked like success.
 		case SC_UNABLE_TO_OPEN_FILE:
-		{
-			TheInGameUI->message( "GUI:Error" );
-			break;
-		}
+		case SC_NO_FILE_AVAILABLE:
 		case SC_ERROR:
 		{
 			UnicodeString msg;
