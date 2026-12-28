@@ -42,6 +42,7 @@
 #include "GameClient/GadgetRadioButton.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchSetupLook.h"
 #include "GameNetwork/GUIUtil.h"
 
 
@@ -100,6 +101,7 @@ static void showLANGameOptionsUnderlyingGUIElements( Bool show )
 
 static void NullifyControls()
 {
+	MatchSetupLook::closeMapChoice();
 	parent = nullptr;
 	mapList = nullptr;
 	if (winMapPreview)
@@ -165,6 +167,17 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	// get the listbox window
 	NameKeyType mapListID = TheNameKeyGenerator->nameToKey( "LanMapSelectMenu.wnd:ListboxMap" );
 	mapList = TheWindowManager->winGetWindowFromId( parent, mapListID );
+	MatchSetupLook::MapChoice choice;
+	choice.parent = parent;
+	choice.list = mapList;
+	choice.map = winMapPreview;
+	choice.startSpot = buttonMapStartPosition;
+	choice.gameMaps = radioButtonSystemMaps;
+	choice.ownMaps = radioButtonUserMaps;
+	choice.choose = TheWindowManager->winGetWindowFromId( parent, buttonOK );
+	choice.back = TheWindowManager->winGetWindowFromId( parent, buttonBack );
+	choice.notes = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "LanMapSelectMenu.wnd:StaticTextMapTags" ) );
+	MatchSetupLook::openMapChoice(choice);
 	if( mapList )
 	{
 		if (TheMapCache)

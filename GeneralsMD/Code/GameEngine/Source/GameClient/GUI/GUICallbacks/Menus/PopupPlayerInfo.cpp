@@ -38,6 +38,7 @@
 #include "Common/FileSystem.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameText.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/KeyDefs.h"
@@ -471,6 +472,9 @@ void InsertBattleHonor(GameWindow *list, const Image *image, Bool enabled, Int i
 {
 	Int width = MAX_BATTLE_HONOR_IMAGE_WIDTH * (TheDisplay->getWidth() / (Real)DEFAULT_DISPLAY_WIDTH);
 	Int height = MAX_BATTLE_HONOR_IMAGE_HEIGHT * (TheDisplay->getHeight() / (Real)DEFAULT_DISPLAY_HEIGHT);
+
+	if (MenuStyle::getLook(list) != nullptr)
+		width = height = MenuStyle::Page().pixels(78.0f);
 
 	static Int enabledColor = 0xFFFFFFFF;
 	static Int disabledColor = GameMakeColor(80, 80, 80, 255);

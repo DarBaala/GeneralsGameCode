@@ -47,6 +47,8 @@
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetCheckBox.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MatchSetupLook.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/ChallengeGenerals.h"
@@ -266,12 +268,12 @@ void StartPressed()
 		if (RoomLink::getMeshWaitTime() > 60000)
 		{
 			// never an endless wait: after a minute the host is told who cannot connect and what to do
-			text.format(L"\x0418\x0433\x0440\x043E\x043A\x0438 %ls \x043D\x0435 \x043C\x043E\x0433\x0443\x0442 \x0441\x043E\x0435\x0434\x0438\x043D\x0438\x0442\x044C\x0441\x044F \x0441 \x043E\x0441\x0442\x0430\x043B\x044C\x043D\x044B\x043C\x0438 \x0443\x0436\x0435 \x0431\x043E\x043B\x044C\x0448\x0435 \x043C\x0438\x043D\x0443\x0442\x044B. \x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0438\x0445 \x0432\x044B\x0439\x0442\x0438 \x0438\x0437 \x043A\x043E\x043C\x043D\x0430\x0442\x044B \x0438 \x0432\x043E\x0439\x0442\x0438 \x0441\x043D\x043E\x0432\x0430 \x0438\x043B\x0438 \x0443\x0431\x0435\x0440\x0438\x0442\x0435 \x0438\x0445 \x0438\x0437 \x0438\x0433\x0440\x044B.", names.str());
-			MessageBoxOk(UnicodeString(L"\x041A\x043E\x043C\x043D\x0430\x0442\x044B NMTEG"), text, nullptr);
+			text.format(MenuText::get(MenuText::FRIENDS_CANNOT_CONNECT), names.str());
+			MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), text, nullptr);
 		}
 		else
 		{
-			text.format(L"\x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435: \x0438\x0433\x0440\x043E\x043A\x0438 \x0435\x0449\x0451 \x0441\x043E\x0435\x0434\x0438\x043D\x044F\x044E\x0442\x0441\x044F (%ls).", names.str());
+			text.format(MenuText::get(MenuText::FRIENDS_STILL_CONNECTING), names.str());
 			TheLAN->OnChat(L"SYSTEM", TheLAN->GetLocalIP(), text, LANAPI::LANCHAT_SYSTEM);
 		}
 		return;
@@ -755,6 +757,14 @@ void lanUpdateSlotList()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The game of the setup screen, null when it is gone */
+//-------------------------------------------------------------------------------------------------
+static GameInfo *getLanGame()
+{
+	return TheLAN != nullptr ? TheLAN->GetMyGame() : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Initialize the Gadgets Options Menu */
 //-------------------------------------------------------------------------------------------------
 void InitLanGameGadgets()
@@ -900,10 +910,31 @@ void InitLanGameGadgets()
 	if( buttonAccept[0] )
 		GadgetButtonSetEnabledColor(buttonAccept[0], acceptTrueColor );
 
+	MatchSetupLook::Setup setup;
+	setup.getGame = getLanGame;
+	setup.parent = parentLanGameOptions;
+	setup.playerCombo = comboBoxPlayer;
+	setup.colorCombo = comboBoxColor;
+	setup.armyCombo = comboBoxPlayerTemplate;
+	setup.teamCombo = comboBoxTeam;
+	setup.readySign = buttonAccept;
+	setup.startSpot = buttonMapStartPosition;
+	setup.map = windowMap;
+	setup.mapName = textEntryMapDisplay;
+	setup.chooseMap = buttonSelectMap;
+	setup.cash = comboBoxStartingCash;
+	setup.limitSuperweapons = checkboxLimitSuperweapons;
+	setup.start = buttonStart;
+	setup.back = buttonBack;
+	setup.chatList = listboxChatWindowLanGame;
+	setup.chatEntry = textEntryChat;
+	setup.chatSend = buttonChat;
+	MatchSetupLook::open(setup);
 }
 
 void DeinitLanGameGadgets()
 {
+	MatchSetupLook::close(parentLanGameOptions);
 	parentLanGameOptions = nullptr;
 	buttonChat = nullptr;
 	buttonSelectMap = nullptr;
@@ -1048,7 +1079,8 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 	lanUpdateSlotList();
 	LanPositionStartSpots();
-	TheTransitionHandler->setGroup("LanGameOptionsFade");
+	if (!MatchSetupLook::isOpen())
+		TheTransitionHandler->setGroup("LanGameOptionsFade");
 
 	// animate controls
 	//TheShell->registerWithAnimateManager(buttonBack, WIN_ANIMATION_SLIDE_RIGHT, TRUE, 1);
@@ -1166,7 +1198,8 @@ void LanGameOptionsMenuShutdown( WindowLayout *layout, void *userData )
 	}
 
 	TheShell->reverseAnimatewindow();
-	TheTransitionHandler->reverse("LanGameOptionsFade");
+	if (!MatchSetupLook::isOpen())
+		TheTransitionHandler->reverse("LanGameOptionsFade");
 	if (TheLAN)
 		TheLAN->ResetGameStartTimer();
 
@@ -1187,6 +1220,8 @@ void LanGameOptionsMenuShutdown( WindowLayout *layout, void *userData )
 //-------------------------------------------------------------------------------------------------
 void LanGameOptionsMenuUpdate( WindowLayout * layout, void *userData)
 {
+	if (!layout->isHidden())
+		MatchSetupLook::update();
 	if(LANisShuttingDown && TheShell->isAnimFinished() && TheTransitionHandler->isFinished())
 		shutdownComplete(layout);
 	//TheLAN->update(); // this is handled in the lobby
@@ -1252,6 +1287,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 			{
 				if (windowMap)
 					windowMap->winSetUserData(nullptr);
+				MatchSetupLook::close(window);
 
 				break;
 			}
@@ -1343,7 +1379,10 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 				if ( controlID != buttonBackID && !canChangeGameOptions() )
 					break;
 
-				if ( controlID == buttonBackID )
+				if ( MatchSetupLook::handleButton(controlID) )
+				{
+				}
+				else if ( controlID == buttonBackID )
 				{
 					if( mapSelectLayout )
 						{
