@@ -21,6 +21,10 @@
 #include "GameLogic/Pathfinder/PathfindZoneManager.h"
 #include "GameLogic/Pathfinder/ZoneBlock.h"
 
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#endif
+
 ZoneBlock::ZoneBlock() : m_firstZone(0),
 m_numZones(0),
 m_groundCliffZones(nullptr),
@@ -264,7 +268,22 @@ void __fastcall ZoneBlock::resolveZones(Int srcZone, Int targetZone, zoneStorage
 		finalZone = zoneEquivalency[srcZone];
 	}
 	DEBUG_ASSERTCRASH(finalZone < sizeOfZE, ("Bad resolve zones	."));
-	for (i = 0; i < sizeOfZE; i++)
+	i = 0;
+#if defined(_M_X64) || defined(__x86_64__)
+	// TheSuperHackers @performance A calculation of the zones goes through the whole table thousands of times, so do 8 entries
+	// at once. The loop below does the rest of the table, and all of it on other processors. The result is the same.
+	const __m128i src = _mm_set1_epi16(static_cast<short>(srcZone));
+	const __m128i target = _mm_set1_epi16(static_cast<short>(targetZone));
+	const __m128i lowest = _mm_set1_epi16(static_cast<short>(finalZone));
+	for (; i + 8 <= sizeOfZE; i += 8)
+	{
+		__m128i *entries = reinterpret_cast<__m128i *>(zoneEquivalency + i);
+		const __m128i zones = _mm_loadu_si128(entries);
+		const __m128i same = _mm_or_si128(_mm_cmpeq_epi16(zones, src), _mm_cmpeq_epi16(zones, target));
+		_mm_storeu_si128(entries, _mm_or_si128(_mm_and_si128(same, lowest), _mm_andnot_si128(same, zones)));
+	}
+#endif
+	for (; i < sizeOfZE; i++)
 	{
 		zoneStorageType ze = zoneEquivalency[i];
 		if (ze == targetZone || ze == srcZone)
