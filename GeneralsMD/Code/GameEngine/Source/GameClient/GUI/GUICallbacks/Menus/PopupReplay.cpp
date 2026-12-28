@@ -195,6 +195,8 @@ void PopupReplayInit( WindowLayout *layout, void *userData )
 		DEBUG_CRASH(("replaySavedParent == nullptr"));
 	}
 
+	// closed with Esc while "saved" was still shown: without this the window would close itself at once this time
+	s_fileSavePopupStartTime = 0;
 	ShowReplaySavedPopup(FALSE);
 	openLook();
 
