@@ -183,11 +183,6 @@ static void updateTGAtoDDS();
 //-------------------------------------------------------------------------------------------------
 static void updateWindowTitle()
 {
-	// TheSuperHackers @tweak Now prints product and version information in the Window title.
-
-	DEBUG_ASSERTCRASH(TheVersion != nullptr, ("TheVersion is null"));
-	DEBUG_ASSERTCRASH(TheGameText != nullptr, ("TheGameText is null"));
-
 	UnicodeString title;
 
 	if (rts::ClientInstance::getInstanceId() > 1u)
@@ -197,42 +192,10 @@ static void updateWindowTitle()
 		title.concat(str);
 	}
 
-	UnicodeString productString = TheVersion->getUnicodeProductString();
-
-	if (!productString.isEmpty())
-	{
-		if (!title.isEmpty())
-			title.concat(L" ");
-		title.concat(productString);
-	}
-
-#if RTS_GENERALS
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals");
-#elif RTS_ZEROHOUR
-	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", L"Command and Conquer Generals Zero Hour");
-#endif
-
-	if (!gameTitle.isEmpty())
-	{
-		UnicodeString gameTitleFinal;
-		UnicodeString gameVersion = TheVersion->getUnicodeVersion();
-
-		if (productString.isEmpty())
-		{
-			gameTitleFinal = gameTitle;
-		}
-		else
-		{
-			UnicodeString gameTitleFormat = TheGameText->FETCH_OR_SUBSTITUTE("Version:GameTitle", L"for %ls");
-			gameTitleFinal.format(gameTitleFormat.str(), gameTitle.str());
-		}
-
-		if (!title.isEmpty())
-			title.concat(L" ");
-		title.concat(gameTitleFinal.str());
+	// TheSuperHackers @tweak DarBaala 28/12/2026 The name of this build, the same in both games and languages. WinMain has it too.
+	if (!title.isEmpty())
 		title.concat(L" ");
-		title.concat(gameVersion.str());
-	}
+	title.concat(L"Generals NMTEG");
 
 	if (!title.isEmpty())
 	{
