@@ -55,7 +55,117 @@
 #include "GameClient/Shell.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/GadgetProgressBar.h"
+#include "GameClient/GadgetPushButton.h"
+#include "GameClient/GadgetStaticText.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
+#include "GameLogic/GameLogic.h"
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of all message boxes, see MenuStyle. The windows of the layout file keep
+// their names and handlers. The box takes its size from the text, also when somebody changes the text or a button later.
+//-------------------------------------------------------------------------------------------------
+static GameWindow *getBoxWindow( GameWindow *box, const char *name )
+{
+	static const char *const s_layouts[] = { "MessageBox.wnd:", "QuitMessageBox.wnd:" };
+	for( Int i = 0; i < ARRAY_SIZE( s_layouts ); ++i )
+	{
+		AsciiString fullName( s_layouts[i] );
+		fullName.concat( name );
+		GameWindow *window = TheWindowManager->winGetWindowFromId( box, TheNameKeyGenerator->nameToKey( fullName ) );
+		if( window != nullptr )
+			return window;
+	}
+	return nullptr;
+}
+
+static const char *const s_boxButtons[] = { "ButtonOk", "ButtonYes", "ButtonNo", "ButtonCancel" };
+
+static void paintMessageBox( GameWindow *box, const MenuStyle::Page &page )
+{
+	const Real PADDING = 44.0f;
+	const Real TEXT_SIZE = 23.0f;
+	const Real BUTTON_HEIGHT = 60.0f;
+	const GameWindow *title = getBoxWindow( box, "StaticTextTitle" );
+	const GameWindow *message = getBoxWindow( box, "StaticTextMessage" );
+	const UnicodeString titleText = title ? GadgetStaticTextGetText( const_cast<GameWindow *>( title ) ) : UnicodeString::TheEmptyString;
+	const UnicodeString text = message ? GadgetStaticTextGetText( const_cast<GameWindow *>( message ) ) : UnicodeString::TheEmptyString;
+	GameWindow *bar = nullptr;
+	for( GameWindow *child = box->winGetChild(); child != nullptr && bar == nullptr; child = child->winGetNext() )
+	{
+		if( BitIsSet( child->winGetStyle(), GWS_PROGRESS_BAR ) )
+			bar = child;
+	}
+
+	Real width = 760.0f;
+	Real textHeight = page.paragraphHeight( text, width - 2.0f * PADDING, TEXT_SIZE, MenuStyle::REGULAR );
+	if( textHeight > 420.0f )
+	{
+		width = 1200.0f;
+		textHeight = page.paragraphHeight( text, width - 2.0f * PADDING, TEXT_SIZE, MenuStyle::REGULAR );
+	}
+	const Real barHeight = bar ? 42.0f : 0.0f;
+	const Real height = 100.0f + textHeight + barHeight + 34.0f + BUTTON_HEIGHT + PADDING;
+	const Real left = (page.width() - width) * 0.5f;
+	const Real top = max( 10.0f, (page.height() - height) * 0.45f );
+
+	// not over a match, it goes on behind the box
+	if( !TheGameLogic->isInGame() || TheGameLogic->isInShellGame() )
+		page.shade( 0.6f );
+	page.fill( left, top, width, height, (Color)0xFF111B27 );
+	page.frame( left, top, width, height, 1.0f, MenuStyle::LINE );
+	page.text( titleText, left + PADDING, top + 32.0f, width - 2.0f * PADDING, 46.0f, 31.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE );
+	page.paragraph( text, left + PADDING, top + 94.0f, width - 2.0f * PADDING, TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::TEXT );
+	if( bar )
+		page.place( bar, left + PADDING, top + 100.0f + textHeight + 22.0f, width - 2.0f * PADDING, 8.0f );
+
+	Real x = left + PADDING;
+	for( Int i = 0; i < ARRAY_SIZE( s_boxButtons ); ++i )
+	{
+		GameWindow *button = getBoxWindow( box, s_boxButtons[i] );
+		if( button == nullptr || button->winIsHidden() )
+			continue;
+		const Real buttonWidth = max( 150.0f, page.textWidth( button->winGetText(), 25.0f, MenuStyle::SEMIBOLD ) + 76.0f );
+		page.place( button, x, top + height - PADDING - BUTTON_HEIGHT, buttonWidth, BUTTON_HEIGHT );
+		x += buttonWidth + 16.0f;
+	}
+}
+
+void MessageBoxSetStyle( GameWindow *box )
+{
+	if( box == nullptr || !MenuStyle::isActive() )
+		return;
+	GameWindow *parent = getBoxWindow( box, "MessageBoxParent" );
+	if( parent == nullptr )
+		return;
+	MenuStyle::Page::placeFullScreen( box );
+	if( parent != box )
+	{
+		MenuStyle::dress( box, MenuStyle::PAGE );
+		MenuStyle::Page::placeFullScreen( parent );
+	}
+	static const MenuText::Id s_titles[] = { MenuText::OK, MenuText::YES, MenuText::NO, MenuText::CANCEL };
+	Bool isUsed[ ARRAY_SIZE( s_boxButtons ) ];
+	Int i = 0;
+	for( ; i < ARRAY_SIZE( s_boxButtons ); ++i )
+	{
+		const GameWindow *button = getBoxWindow( box, s_boxButtons[i] );
+		isUsed[i] = button != nullptr && !const_cast<GameWindow *>( button )->winIsHidden();
+	}
+	MenuStyle::hideAll( parent );
+	for( i = 0; i < ARRAY_SIZE( s_boxButtons ); ++i )
+	{
+		if( !isUsed[i] )
+			continue;
+		GameWindow *button = getBoxWindow( box, s_boxButtons[i] );
+		GadgetButtonSetText( button, UnicodeString( MenuText::get( s_titles[i] ) ) );
+		MenuStyle::dress( button, i < 2 ? MenuStyle::PRIMARY : MenuStyle::BUTTON ).size = 25.0f;
+		button->winHide( FALSE );
+	}
+	MenuStyle::dress( parent, MenuStyle::PAGE ).paint = paintMessageBox;
+	paintMessageBox( parent, MenuStyle::Page() );	// the buttons have their place before the first picture
+}
 
 
 GameWindow *MessageBoxYesNo(UnicodeString titleString,UnicodeString bodyString,GameWinMsgBoxFunc yesCallback,GameWinMsgBoxFunc noCallback)  ///< convenience function for displaying a Message box with Yes and No buttons

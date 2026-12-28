@@ -143,6 +143,7 @@ namespace MenuStyle
 		SLIDER_SMALL,
 		ENTRY,					///< a text field
 		LIST,
+		PROGRESS,				///< a progress bar
 	};
 
 	struct Look

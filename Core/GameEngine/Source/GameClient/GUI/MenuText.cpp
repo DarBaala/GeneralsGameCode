@@ -251,6 +251,36 @@ namespace
 			L"New battle panel" }, // NEW_PANEL
 		{ L"\u041a\u043e\u043c\u043f\u0430\u043a\u0442\u043d\u0430\u044f \u043f\u0430\u043d\u0435\u043b\u044c, \u0432\u0438\u0434\u043d\u043e \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u043e\u043b\u044f \u0431\u043e\u044f",
 			L"A compact panel, more of the battlefield stays visible" }, // NEW_PANEL_HINT
+		{ L"\u0412\u0440\u0435\u043c\u044f \u0431\u043e\u044f",
+			L"Match time" }, // HUD_TIME
+		{ L"\u0413\u043e\u0442\u043e\u0432\u043e",
+			L"Ready" }, // HUD_READY
+		{ L"\u0438 \u0435\u0449\u0451 %d",
+			L"and %d more" }, // HUD_MORE
+		{ L"\u0421\u0442\u0440\u043e\u0438\u0442\u0435\u043b\u044c\u0441\u0442\u0432\u043e \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e: %s",
+			L"Construction complete: %s" }, // HUD_BUILT
+		{ L"\u0423\u043b\u0443\u0447\u0448\u0435\u043d\u0438\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e: %s",
+			L"Upgrade complete: %s" }, // HUD_UPGRADED
+		{ L"\u0422\u043e\u0447\u043a\u0430 \u0441\u0431\u043e\u0440\u0430 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0430: %s",
+			L"Rally point set: %s" }, // HUD_RALLY
+		{ L"\u041e\u041a",
+			L"OK" }, // OK
+		{ L"\u0414\u0430",
+			L"Yes" }, // YES
+		{ L"\u041d\u0435\u0442",
+			L"No" }, // NO
+		{ L"\u041e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 %d x %d?",
+			L"Keep the resolution %d x %d?" }, // RESOLUTION_ASK
+		{ L"\u041d\u0438\u0437\u043a\u0430\u044f",
+			L"Low" }, // DETAIL_LOW
+		{ L"\u0421\u0440\u0435\u0434\u043d\u044f\u044f",
+			L"Medium" }, // DETAIL_MEDIUM
+		{ L"\u0412\u044b\u0441\u043e\u043a\u0430\u044f",
+			L"High" }, // DETAIL_HIGH
+		{ L"\u041e\u0447\u0435\u043d\u044c \u0432\u044b\u0441\u043e\u043a\u0430\u044f",
+			L"Very high" }, // DETAIL_VERY_HIGH
+		{ L"\u0421\u0432\u043e\u044f",
+			L"Custom" }, // DETAIL_CUSTOM
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

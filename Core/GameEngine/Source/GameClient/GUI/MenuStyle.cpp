@@ -736,6 +736,15 @@ namespace
 		return GadgetHorizontalSliderInput(window, msg, data1, data2);
 	}
 
+	void drawProgress(GameWindow *window, WinInstanceData *)
+	{
+		const Page page;
+		const Box b = getBox(window, page);
+		const Real part = clamp(0.0f, (Real)(Int)(intptr_t)window->winGetUserData() / 100.0f, 1.0f);
+		page.fill(b.x, b.y, b.width, b.height, (Color)0x38FFFFFF);
+		page.fill(b.x, b.y, b.width * part, b.height, ACCENT);
+	}
+
 	/// The thumb of a scroll bar.
 	void drawScrollThumb(GameWindow *window, WinInstanceData *)
 	{
@@ -1026,6 +1035,10 @@ Look &dress(GameWindow *window, Kind kind)
 	{
 		case NONE:
 			window->winSetDrawFunc(drawNothing);
+			break;
+
+		case PROGRESS:
+			window->winSetDrawFunc(drawProgress);
 			break;
 
 		case SWITCH:

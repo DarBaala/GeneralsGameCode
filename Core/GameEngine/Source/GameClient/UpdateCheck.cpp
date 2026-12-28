@@ -31,6 +31,7 @@
 #include "GameClient/GadgetProgressBar.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/MessageBox.h"
 
 #include <bcrypt.h>
@@ -654,6 +655,8 @@ namespace
 		GadgetProgressBarSetEnabledBarColor(bar, GameMakeColor(70, 120, 200, 255));
 		GadgetProgressBarSetEnabledBarBorderColor(bar, GameMakeColor(110, 130, 170, 255));
 		GadgetProgressBarSetProgress(bar, 0);
+		if (MenuStyle::isActive())
+			MenuStyle::dress(bar, MenuStyle::PROGRESS);
 		bar->winHide(TRUE);	// until there is something to show
 		return bar;
 	}
