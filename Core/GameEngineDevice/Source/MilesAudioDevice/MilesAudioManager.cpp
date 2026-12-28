@@ -53,6 +53,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GameCommon.h"
 #include "Common/GameSounds.h"
+#include "Common/MatchLog.h"
 #include "Common/CRCDebug.h"
 #include "Common/GlobalData.h"
 #include "Common/ScopedMutex.h"
@@ -1541,6 +1542,8 @@ void MilesAudioManager::openDevice()
 
 	// Now that we're all done, update the cached variables so that everything is in sync.
 	TheAudio->refreshCachedVariables();
+	MatchLog::event("sound: output %s, %s, music %.2f, effects %.2f, 3D %.2f, voices %.2f", openResult == AudioDevice::OPEN_OK ? "opened" : "not opened",
+		m_device->name(), m_musicVolume, m_soundVolume, m_sound3DVolume, m_speechVolume);
 
 	AUDIO_LOG("DEVICE", "provider=%s speaker=%u(%s) digital_on=%d outputrate=%d bits=%d channels=%d",
 		isValidProvider() ? m_provider3D[m_selectedProvider].name.str() : "none", (unsigned)m_selectedSpeakerType,
@@ -3194,6 +3197,8 @@ void MilesAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* event
 void MilesAudioManager::onDeviceEvent( const char *event, const char *detail )
 {
 	AUDIO_LOG("DEVICE", "%s %s", event, detail);
+	// the detail names the output of the player, which does not belong in a log that is sent
+	MatchLog::event("sound: output %s", event);
 	DEBUG_LOG(("Audio output device: %s %s", event, detail));
 }
 
