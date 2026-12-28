@@ -198,10 +198,11 @@ static void paintQuitMenu(GameWindow *window, const MenuStyle::Page &page)
 		page.shade(0.3f);
 		page.shadeLeft();
 		UnicodeString footer;
-		footer.format(L"  \x00B7  %ls %hs  \x00B7  t.me/nmteg", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+		footer.format(L"%ls %hs  \x00B7  t.me/nmteg", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+		// the same place and size as in the main menu
 		const Real y = page.height() - 78.0f;
-		const Real nameWidth = page.text(UnicodeString(L"NMTEG GAMES"), MENU_LEFT, y, 400.0f, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-		page.text(footer, MENU_LEFT + nameWidth, y, 700.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+		page.picture(MenuStyle::PICTURE_LOGO, MENU_LEFT, y - 14.0f, 212.0f, 56.0f);
+		page.text(footer, MENU_LEFT + 240.0f, y, 700.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
 	}
 	if (GameChoice::isContra())
 		page.image(MenuStyle::getLogo(), 1.0f, 44.0f, 500.0f, 400.0f, FALSE);
