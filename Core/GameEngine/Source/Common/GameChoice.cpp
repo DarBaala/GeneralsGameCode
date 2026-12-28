@@ -77,6 +77,10 @@ namespace
 	const DWORD SWITCH_END_MS = 60000;		///< the old process must be gone by then
 	DWORD s_switchFrom = 0;
 
+	// a second start while the first game does not answer
+	const DWORD RUNNING_ANSWER_MS = 500;
+	const DWORD RUNNING_WAIT_MS = 10000;	///< a game that closes needs a few seconds, one that loads up to its first picture too
+
 	Int scale(Int value) { return MulDiv(value, s_dpi, 96); }
 
 	/// The size in the head of an archive is the one of the whole file: a copy that was cut off is found without reading it all.
@@ -435,6 +439,43 @@ namespace
 			MessageBoxW(nullptr, text, L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 	}
 
+	/// The first game answers: its window comes to the front. One that still loads, closes or hangs gets some time, then the player
+	/// hears about it. It is never ended from here, a match may run in it. FALSE: there is no other game (any more).
+	Bool isRunningAlready()
+	{
+		const DWORD start = GetTickCount();
+		for (;;)
+		{
+			HWND window = FindWindowW(WINDOW_CLASS, nullptr);
+			if (window == nullptr)
+			{
+				HANDLE running = OpenMutexA(SYNCHRONIZE, FALSE, rts::ClientInstance::getFirstInstanceName());
+				if (running == nullptr)
+					return FALSE;
+				CloseHandle(running);
+				window = FindWindowA("Game Window", nullptr);
+			}
+			// a window that does not answer would not come to the front, and the player would see nothing at all
+			DWORD_PTR answer = 0;
+			if (window != nullptr && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, RUNNING_ANSWER_MS, &answer) != 0)
+			{
+				ShowWindowAsync(window, SW_RESTORE);
+				SetForegroundWindow(window);
+				return TRUE;
+			}
+			if (GetTickCount() - start >= RUNNING_WAIT_MS)
+				break;
+			Sleep(100);
+		}
+
+		wchar_t program[MAX_PATH] = L"", text[1024];
+		GetModuleFileNameW(nullptr, program, ARRAY_SIZE(program) - 1);
+		const wchar_t *const leaf = wcsrchr(program, L'\\');
+		_snwprintf_s(text, _TRUNCATE, MenuText::get(MenuText::GAME_NO_ANSWER, isLastTextRussian()), leaf != nullptr ? leaf + 1 : program);
+		MessageBoxW(nullptr, text, L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+		return TRUE;
+	}
+
 	/// The new process sets this event when it is ready to take over from the old one.
 	void getSwitchEventName(wchar_t (&name)[64], DWORD oldProcess)
 	{
@@ -618,21 +659,8 @@ Bool choose(HINSTANCE__ *instance, void (*cover)(Bool show))
 	}
 
 	// The game or the question is open already: no second one, show that window.
-	HWND other = FindWindowW(WINDOW_CLASS, nullptr);
-	HANDLE running = other == nullptr ? OpenMutexA(SYNCHRONIZE, FALSE, rts::ClientInstance::getFirstInstanceName()) : nullptr;
-	if (running != nullptr)
-	{
-		CloseHandle(running);
-		other = FindWindowA("Game Window", nullptr);
-		if (other == nullptr)
-			return FALSE;
-	}
-	if (other != nullptr)
-	{
-		ShowWindow(other, SW_RESTORE);
-		SetForegroundWindow(other);
+	if (isRunningAlready())
 		return FALSE;
-	}
 
 	if (s_game == GAME_NONE)
 	{
