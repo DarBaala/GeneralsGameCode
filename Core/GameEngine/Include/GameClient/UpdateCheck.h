@@ -28,6 +28,11 @@ namespace UpdateCheck
 	enum { VERSION_TEXT_SIZE = 16 };
 
 	void start();		///< first call only: looks for a newer version on a thread of its own
+	Bool canCheck();	///< FALSE in copies that are not installed: they never ask GitHub
+	/// The button of the main menu: looks again and always answers, also when there is nothing new or no internet.
+	void checkByHand();
+	/// The newer version that is known, empty when there is none. It stays after the player said No.
+	const char *getNewerVersion();
 	void ask();			///< from the main menu while it is on top: the question, once
 	void update();	///< from the shell: progress, errors, start of the setup
 
