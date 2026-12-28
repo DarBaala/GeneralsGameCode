@@ -1149,7 +1149,10 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 		Real turnRate = getMaxTurnRate(obj->getBodyModule()->getDamageState());
 		if (m_template->m_wanderWidthFactor == 0.0f)
 		{
-			*blocked = (TURN_NONE != rotateObjAroundLocoPivot(obj, goalPos, turnRate));
+			// TheSuperHackers @bugfix DarBaala 29/12/2026 A unit that still turns is not blocked yet, one that stands and points at its
+			// way is. The test was the other way round, so AIUpdateInterface::doLocomotor never counted the frames of a unit that stands
+			// blocked, and the search for a new way after two seconds (AIInternalMoveToState::update) never started.
+			*blocked = (TURN_NONE == rotateObjAroundLocoPivot(obj, goalPos, turnRate));
 		}
 
 		// it is very important to be sure to call this in all situations, even if not moving in 2d space.
