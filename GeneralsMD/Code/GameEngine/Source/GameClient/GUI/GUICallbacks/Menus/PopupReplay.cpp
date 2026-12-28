@@ -319,7 +319,12 @@ static void saveReplay( UnicodeString filename )
 	}
 	else
 	{
-		translated.translate(filename);
+		// characters that no file name may have. A colon is the worst one: "12:30" is written into a hidden part of the
+		// file "12", the window says "saved" and the replay is never in the list.
+		UnicodeString allowed;
+		for (Int i = 0; i < filename.getLength(); ++i)
+			allowed.concat(wcschr(L"\\/:*?\"<>|", filename.getCharAt(i)) != nullptr ? L'-' : filename.getCharAt(i));
+		translated.translate(allowed);
 	}
 
 	AsciiString fullPath = TheRecorder->getReplayDir();
