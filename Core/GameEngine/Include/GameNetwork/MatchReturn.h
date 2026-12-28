@@ -61,6 +61,8 @@ namespace MatchReturn
 
 	/// The LAN lobby: TRUE when the file allows a return now. Otherwise *why tells the reason (may be null).
 	Bool isOffered(UnicodeString *why);
+	/// How long the others still wait for this player, 0: over or no such match.
+	Int getSecondsLeft();
 	/// Starts the match from the file, without a lobby; the copy then asks the others to take it back. FALSE with a text.
 	/// *canRetry (may be null) is TRUE when the reason may go away by itself (the VPN is not connected yet).
 	Bool start(UnicodeString *why, Bool *canRetry = nullptr);

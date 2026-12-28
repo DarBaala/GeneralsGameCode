@@ -286,6 +286,15 @@ Bool isUnfinished(Bool contra)
 	return age >= 0 && age <= MAX_AGE;
 }
 
+Int getSecondsLeft()
+{
+	Loaded loaded;
+	if (load(&loaded, GameChoice::isContra()) != LOAD_OK)
+		return 0;
+	const Int64 seconds = (nowUtc() - loaded.header.writtenUtc) / 10000000;
+	return seconds >= 0 ? (Int)max((Int64)0, (Int64)(RETURN_ABSENT_TIME / 1000) - seconds) : 0;
+}
+
 Bool isOffered(UnicodeString *why)
 {
 	Loaded loaded;
