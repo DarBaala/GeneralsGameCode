@@ -94,6 +94,8 @@ static const Real SHORTCUT_WIDTH = 75.0f;
 static const Real SHORTCUT_HEIGHT = 60.0f;
 static const Real SHORTCUT_STEP = 68.0f;
 static const Real DESCRIPTION_WIDTH = 460.0f;
+static const Real REQUIREMENT_GAP = 6.0f;
+static const Real OLD_PANEL_TOP = 0.69f;	///< part of the height: where the metal panel of the layout file ends, with a small gap
 
 static const Color PLATE = (Color)0xE6060C14;
 static const Color EDGE = (Color)0x33FFFFFF;
@@ -279,6 +281,11 @@ Real getRightEdge()
 Real getAxis()
 {
 	return PANEL_X + getHalf();
+}
+
+Real getOldDescriptionEnd()
+{
+	return MARGIN + DESCRIPTION_WIDTH;
 }
 
 Real getTopEdge()
@@ -1286,7 +1293,8 @@ void drawShortcut(GameWindow *window, WinInstanceData *instData)
 //-------------------------------------------------------------------------------------------------
 GameWindow *s_descriptionName = nullptr;
 GameWindow *s_descriptionCost = nullptr;
-GameWindow *s_descriptionText = nullptr;
+UnicodeString s_descriptionText;
+UnicodeString s_requirement;	///< what is missing for it
 
 void drawDescription(GameWindow *window, WinInstanceData *)
 {
@@ -1306,7 +1314,11 @@ void drawDescription(GameWindow *window, WinInstanceData *)
 		costWidth += 12.0f;
 	}
 	fitText(page, withoutKey(GadgetStaticTextGetText(s_descriptionName)), x + 18.0f, y + 12.0f, width - 36.0f - costWidth, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	page.paragraph(GadgetStaticTextGetText(s_descriptionText), x + 18.0f, y + 44.0f, width - 36.0f, 17.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA);
+	Real textY = y + 44.0f;
+	if (!s_descriptionText.isEmpty())
+		textY += page.paragraph(s_descriptionText, x + 18.0f, textY, width - 36.0f, 17.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA) + REQUIREMENT_GAP;
+	if (!s_requirement.isEmpty())
+		page.paragraph(s_requirement, x + 18.0f, textY, width - 36.0f, 17.0f, MenuStyle::REGULAR, RED);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1833,7 +1845,7 @@ void takeOff()
 	restore(s_saved);
 	restore(s_savedShortcuts);
 	BattlePoints::forget();
-	s_descriptionName = s_descriptionCost = s_descriptionText = nullptr;
+	s_descriptionName = s_descriptionCost = nullptr;
 }
 
 void arrange()
@@ -1917,35 +1929,61 @@ void forgetShortcuts()
 		s_countdowns[i].command = nullptr;
 }
 
-void arrangeDescription(GameWindow *description)
+void arrangeDescription(GameWindow *description, const UnicodeString &requirement)
 {
-	if (!s_isOn || description == nullptr)
+	if (description == nullptr || !MenuStyle::isActive())
 		return;
-	if (s_descriptionName == nullptr)
+	s_descriptionName = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextName"));
+	s_descriptionCost = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextCost"));
+	GameWindow *text = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextDescription"));
+	if (s_descriptionName == nullptr || s_descriptionCost == nullptr || text == nullptr)
+		return;
+	description->winSetDrawFunc(drawDescription);
+	s_descriptionName->winSetDrawFunc(drawNothing);
+	s_descriptionCost->winSetDrawFunc(drawNothing);
+	text->winSetDrawFunc(drawNothing);
+
+	// the text ends with what is missing, which has a color of its own
+	s_descriptionText = GadgetStaticTextGetText(text);
+	s_requirement.clear();
+	const Int start = s_descriptionText.getLength() - requirement.getLength();
+	if (!requirement.isEmpty() && start >= 0 && wcscmp(s_descriptionText.str() + start, requirement.str()) == 0)
 	{
-		s_descriptionName = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextName"));
-		s_descriptionCost = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextCost"));
-		s_descriptionText = TheWindowManager->winGetWindowFromId(description, NAMEKEY("ControlBarPopupDescription.wnd:StaticTextDescription"));
-		if (s_descriptionName == nullptr || s_descriptionCost == nullptr || s_descriptionText == nullptr)
-		{
-			s_descriptionName = nullptr;
-			return;
-		}
-		save(s_saved, description);
-		save(s_saved, s_descriptionName);
-		save(s_saved, s_descriptionCost);
-		save(s_saved, s_descriptionText);
-		setDraw(description, drawDescription);
-		setDraw(s_descriptionName, drawNothing);
-		setDraw(s_descriptionCost, drawNothing);
-		setDraw(s_descriptionText, drawNothing);
+		s_requirement = requirement;
+		s_descriptionText.truncateTo(start);
 	}
+	while (!s_descriptionText.isEmpty() && s_descriptionText.getCharAt(s_descriptionText.getLength() - 1) == L'\n')
+		s_descriptionText.truncateTo(s_descriptionText.getLength() - 1);
+
 	const Page page = getPage();
-	const Real height = 60.0f + page.paragraphHeight(GadgetStaticTextGetText(s_descriptionText), DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR);
-	const Real bottom = down(page, (isLow() ? BAR_TOP_LOW : BAR_TOP) - 14.0f);
-	GameWindow *shortcuts = TheControlBar->getSpecialPowerShortcutParent();
-	const Real right = shortcuts != nullptr && !shortcuts->winIsHidden() ? min(getRight(), page.width() - MARGIN - SHORTCUT_WIDTH - 12.0f) : getRight();
-	page.place(description, right - DESCRIPTION_WIDTH, bottom - height, DESCRIPTION_WIDTH, height);
+	Real height = 60.0f;
+	if (!s_descriptionText.isEmpty())
+		height += page.paragraphHeight(s_descriptionText, DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR);
+	if (!s_requirement.isEmpty())
+		height += page.paragraphHeight(s_requirement, DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR) + (s_descriptionText.isEmpty() ? 0.0f : REQUIREMENT_GAP);
+	Real x, bottom;
+	if (s_isOn)
+	{
+		GameWindow *shortcuts = TheControlBar->getSpecialPowerShortcutParent();
+		const Real right = shortcuts != nullptr && !shortcuts->winIsHidden() ? min(getRight(), page.width() - MARGIN - SHORTCUT_WIDTH - 12.0f) : getRight();
+		x = right - DESCRIPTION_WIDTH;
+		bottom = down(page, (isLow() ? BAR_TOP_LOW : BAR_TOP) - 14.0f);
+	}
+	else
+	{
+		// over the metal panel, which may be on its way down
+		x = MARGIN;
+		bottom = page.height() * OLD_PANEL_TOP;
+		GameWindow *marker = find("BackgroundMarker");
+		if (marker != nullptr)
+		{
+			ICoord2D usual, current;
+			TheControlBar->getBackgroundMarkerPos(&usual.x, &usual.y);
+			marker->winGetScreenPosition(&current.x, &current.y);
+			bottom = min(page.height() - MARGIN, bottom + toUnits(page, current.y - usual.y));
+		}
+	}
+	page.place(description, x, bottom - height, DESCRIPTION_WIDTH, height);
 	if (description->winIsHidden())
 		description->winBringToTop();
 }
@@ -1957,7 +1995,7 @@ void forget()
 	s_saved.clear();
 	forgetShortcuts();
 	BattlePoints::forget();
-	s_descriptionName = s_descriptionCost = s_descriptionText = nullptr;
+	s_descriptionName = s_descriptionCost = nullptr;
 	s_opener = nullptr;
 	for (Int i = 0; i < WINDOW_COUNT; ++i)
 		s_windows[i] = nullptr;
@@ -1970,6 +2008,8 @@ void freeResources()
 	s_cutImages.clear();
 	s_keys.clear();
 	s_descriptions.clear();
+	s_descriptionText.clear();
+	s_requirement.clear();
 	BattleSigns::freeResources();
 }
 

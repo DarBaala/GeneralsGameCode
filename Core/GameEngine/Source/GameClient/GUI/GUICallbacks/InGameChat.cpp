@@ -131,7 +131,7 @@ namespace
 
 		const Page page = BattlePanel::getPage();
 		// the description of a button stands at the right edge of the new panel and at the left edge of the old one
-		const Real x = BattlePanel::isOn() ? 24.0f : page.width() * 0.29f;
+		const Real x = BattlePanel::isOn() ? 24.0f : max( page.width() * 0.29f, BattlePanel::getOldDescriptionEnd() + 12.0f );
 		const Real y = getChatBottom( page ) - CHAT_HEIGHT;
 		const Real inside = CHAT_WIDTH - 2.0f * CHAT_PADDING;
 		const Real clearWidth = 100.0f;

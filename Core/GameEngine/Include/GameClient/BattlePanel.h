@@ -54,8 +54,11 @@ namespace BattlePanel
 	void arrangeShortcuts();
 	/// Its windows go.
 	void forgetShortcuts();
-	/// The description of a button has just been filled.
-	void arrangeDescription(GameWindow *description);
+	/// The description of a button has just been filled. It looks the same with both panels. requirement: the last words of its text,
+	/// what the player still needs, can be empty.
+	void arrangeDescription(GameWindow *description, const UnicodeString &requirement);
+	/// Its right edge over the metal panel, in units of the page.
+	Real getOldDescriptionEnd();
 
 	/// The windows of the control bar go.
 	void forget();

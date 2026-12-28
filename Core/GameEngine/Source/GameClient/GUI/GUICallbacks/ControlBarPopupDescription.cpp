@@ -628,71 +628,10 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 	}
 
 	win = TheWindowManager->winGetWindowFromId(m_buildToolTipLayout->getFirstWindow(), TheNameKeyGenerator->nameToKey("ControlBarPopupDescription.wnd:StaticTextDescription"));
-	if(win && BattlePanel::isOn())
+	if(win)
 	{
 		GadgetStaticTextSetText(win, descrip);
-		BattlePanel::arrangeDescription(m_buildToolTipLayout->getFirstWindow());
-	}
-	else if(win)
-	{
-
-		static NameKeyType winNamekey	= TheNameKeyGenerator->nameToKey( "ControlBar.wnd:BackgroundMarker" );
-		static ICoord2D lastOffset = { 0, 0 };
-
-		ICoord2D size, newSize, pos;
-		Int diffSize;
-
-		DisplayString *tempDString = TheDisplayStringManager->newDisplayString();
-		win->winGetSize(&size.x, &size.y);
-		tempDString->setFont(win->winGetFont());
-		tempDString->setWordWrap(size.x - 10);
-		tempDString->setText(descrip);
-		tempDString->getSize(&newSize.x, &newSize.y);
-		TheDisplayStringManager->freeDisplayString(tempDString);
-		tempDString = nullptr;
-		diffSize = newSize.y - size.y;
- 		GameWindow *parent = m_buildToolTipLayout->getFirstWindow();
- 		if(!parent)
- 			return;
-
- 		parent->winGetSize(&size.x, &size.y);
- 		if(size.y + diffSize < 102) {
-			diffSize = 102 - size.y;
-		}
-
-		parent->winSetSize(size.x, size.y + diffSize);
- 		parent->winGetPosition(&pos.x, &pos.y);
-//		if(size.y + diffSize < 102)
-//		{
-//
-//			parent->winSetPosition(pos.x, pos.y -  (102 - (newSize.y + size.y + diffSize) ));
-//		}
-//		else
-
-//		heightChange = controlBarPos.y - m_defaultControlBarPosition.y;
-
-		GameWindow *marker =  TheWindowManager->winGetWindowFromId(nullptr,winNamekey);
-		static ICoord2D basePos;
-		if(!marker)
-		{
-			return;
-		}
-		getBackgroundMarkerPos(&basePos.x, &basePos.y);
-		ICoord2D curPos, offset;
-		marker->winGetScreenPosition(&curPos.x,&curPos.y);
-
-		offset.x = curPos.x - basePos.x;
-		offset.y = curPos.y - basePos.y;
-
-		parent->winSetPosition(pos.x, (pos.y - diffSize) + (offset.y - lastOffset.y));
-
-		lastOffset.x = offset.x;
-		lastOffset.y = offset.y;
-
-		win->winGetSize(&size.x, &size.y);
- 		win->winSetSize(size.x, size.y + diffSize);
-
-		GadgetStaticTextSetText(win, descrip);
+		BattlePanel::arrangeDescription(m_buildToolTipLayout->getFirstWindow(), requiresFormat);
 	}
 	m_buildToolTipLayout->hide(FALSE);
 }
