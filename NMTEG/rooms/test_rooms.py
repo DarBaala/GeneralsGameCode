@@ -3,8 +3,8 @@
     python test_rooms.py --exe <NMTEGRooms.exe> --config <epic config> --out <folder> [--only main|offline]
 
 Uses the test transport (--test-transport): data between helpers goes over 127.0.0.1, no EOS P2P,
-so no network port is opened. Several helpers on one PC get different identities with --identity new;
-the last one made stays stored, so it is the one that comes back with its default identity.
+so no network port is opened. Every helper gets its own identity file; the identity of the player of this PC,
+kept in the Windows credential store, is never used, read or replaced. A helper older than that is refused.
 """
 import argparse, os, queue, random, re, socket, subprocess, sys, threading, time
 
@@ -12,6 +12,18 @@ CREATE_NO_WINDOW = 0x08000000
 VERSION = "testversion 2.7.0"  # version text and release
 RESULTS = []
 CODES = []
+IDENTITY_MARK = b"NMTEG own identity store 1"  # in the exe: test identities stay out of the Windows store
+
+
+def ident(out, name):
+    """The switches for the own identity of a helper; a helper that comes back takes the same name."""
+    return ["--identity-file", os.path.join(out, name + ".id")]
+
+
+def remove_idents(out):
+    for f in os.listdir(out):  # they hold sign-in material
+        if f.endswith(".id"):
+            os.remove(os.path.join(out, f))
 
 
 def check(name, ok, detail=""):
@@ -32,6 +44,7 @@ class Helper:
         self.lines = queue.Queue()
         self.all = []
         self.helper_port = None
+        assert "--identity-file" in args, "a helper of a test needs its own identity"
         cmd = [ARGS.exe, "--config", ARGS.config, "--log", os.path.join(out, name + ".log")] + args
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   creationflags=CREATE_NO_WINDOW, env=env)
@@ -151,7 +164,7 @@ def test_offline(out):
     env = dict(os.environ)
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
         env[k] = "http://127.0.0.1:9"
-    h = Helper("offline", ["--test-transport", "--identity", "new"], out, env)
+    h = Helper("offline", ["--test-transport"] + ident(out, "offline"), out, env)
     try:
         check("offline: ready", h.hello())
         t = time.time()
@@ -165,7 +178,7 @@ def test_offline(out):
     for allow in (False, True):
         f = os.path.join(out, "envargs-%d.log" % allow)
         e = dict(env); e["NMTEGROOMS_ARGS"] = '--log "%s"' % f
-        h = Helper("envargs", ["--test-transport"] + (["--allow-env-args"] if allow else []), out, e)
+        h = Helper("envargs", ["--test-transport"] + ident(out, "offline") + (["--allow-env-args"] if allow else []), out, e)
         h.hello(); h.stop()
         check("NMTEGROOMS_ARGS %s" % ("used with --allow-env-args" if allow else "ignored without --allow-env-args"),
               os.path.exists(f) == allow)
@@ -173,7 +186,7 @@ def test_offline(out):
 
 def test_main(out):
     tt = ["--test-transport"]
-    A = Helper("A", tt + ["--identity", "new", "--max", "3"], out)
+    A = Helper("A", tt + ident(out, "A") + ["--max", "3"], out)
     hs = [A]
     try:
         check("A ready", A.hello())
@@ -190,7 +203,7 @@ def test_main(out):
         open_ports = [l for l in ns.splitlines() if l.split()[-1:] == [str(A.p.pid)] and "127.0.0.1:" not in l]
         check("helper opens no network port (test transport)", not open_ports, "%d" % len(open_ports))
 
-        D = Helper("D", tt + ["--identity", "new", "--test-search"], out); hs.append(D)
+        D = Helper("D", tt + ident(out, "D") + ["--test-search"], out); hs.append(D)
         check("D ready", D.hello("another 2.8.0"))
         time.sleep(4)  # signed in
         D.send("testsearch " + code)
@@ -209,10 +222,10 @@ def test_main(out):
         D.send("join 0O1IL5")
         check("bad code", D.expect(r"error notfound", 5))
 
-        C = Helper("C", tt + ["--identity", "new"], out); hs.append(C)
+        C = Helper("C", tt + ident(out, "C"), out); hs.append(C)
         check("C ready", C.hello())
         time.sleep(3)
-        B = Helper("B", tt + ["--identity", "new"], out); hs.append(B)
+        B = Helper("B", tt + ident(out, "B"), out); hs.append(B)
         check("B ready", B.hello())
         t = time.time()
         B.send("join " + code.lower())
@@ -271,14 +284,14 @@ def test_main(out):
         C.send("join " + code)
         check("locked room refuses a new player", C.expect(r"error locked", 30))
 
-        # killed helper of B, then B comes back with its stored identity
+        # killed helper of B, then B comes back with its identity
         t = time.time()
         B.kill()
         check("B game sees the helper end", B.expect(r"$^", 5) is None and B.ended(2))
         m = A.expect(r"peer 2 left", 90)
         check("A sees killed B leave", m, "%.1f s" % (time.time() - t) if m else "not within 90 s")
         B.stop(); hs.remove(B)
-        B2 = Helper("B2", tt, out); hs.append(B2)
+        B2 = Helper("B2", tt + ident(out, "B"), out); hs.append(B2)
         check("B2 ready", B2.hello())
         t = time.time()
         B2.send("join " + code)
@@ -357,7 +370,7 @@ def watch(h, seconds, t0):
 def test_owner_lost(out):
     """What Epic does with a room whose owner is silent for 5.5 minutes (process suspended, as without internet)."""
     tt = ["--test-transport"]
-    A = Helper("A", tt + ["--identity", "new"], out)
+    A = Helper("A", tt + ident(out, "A"), out)
     hs = [A]
     try:
         check("A ready", A.hello())
@@ -367,7 +380,7 @@ def test_owner_lost(out):
             return
         code = m.group(1); CODES.append(code)
         time.sleep(3)
-        B = Helper("B", tt + ["--identity", "new"], out); hs.append(B)
+        B = Helper("B", tt + ident(out, "B"), out); hs.append(B)
         B.hello()
         B.send("join " + code)
         if not check("B join", B.expect(r"room %s 2 1$" % code, 40)):
@@ -390,7 +403,7 @@ def test_owner_lost(out):
         echo(B, A, 2, 1, 200, "data B->A after the owner is back")
         B.send("leave"); B.expect(r"closed left", 10)
         time.sleep(5)
-        C = Helper("C", tt + ["--identity", "new"], out); hs.append(C)
+        C = Helper("C", tt + ident(out, "C"), out); hs.append(C)
         C.hello()
         C.send("join " + code)
         m = C.expect(r"(room|error) .*", 40)
@@ -403,7 +416,7 @@ def test_owner_lost(out):
 def test_long(out, minutes):
     """A room open for more than an hour: the sign-in has to be renewed, then the room still works."""
     tt = ["--test-transport"]
-    A = Helper("long", tt, out)  # the stored identity: nobody may make a new one before the renewal
+    A = Helper("long", tt + ident(out, "long"), out)
     hs = [A]
     try:
         check("long: ready", A.hello())
@@ -424,7 +437,7 @@ def test_long(out, minutes):
         check("long: sign-in renewed", "renewing" in text and text.count("signed in") >= 2)
         A.send("unlock")
         time.sleep(5)
-        B = Helper("longB", tt + ["--identity", "new"], out); hs.append(B)
+        B = Helper("longB", tt + ident(out, "longB"), out); hs.append(B)
         B.hello()
         B.send("join " + code)
         check("long: join after %d minutes" % minutes, B.expect(r"room %s 2 1$" % code, 40))
@@ -514,7 +527,7 @@ def test_p2p(out, relay):
     """Real EOS P2P between two helpers on this PC: connect time, delay, loss, bursts, a killed helper."""
     tag = "relay" if relay else "direct"
     extra = ["--relay"] if relay else []
-    A = Helper("p2p-%s-A" % tag, ["--identity", "new"] + extra, out)
+    A = Helper("p2p-%s-A" % tag, ident(out, "p2p-A") + extra, out)
     hs = [A]
     try:
         A.hello()
@@ -524,7 +537,7 @@ def test_p2p(out, relay):
             return
         code = m.group(1); CODES.append(code)
         time.sleep(3)
-        B = Helper("p2p-%s-B" % tag, ["--identity", "new"] + extra, out); hs.append(B)
+        B = Helper("p2p-%s-B" % tag, ident(out, "p2p-B") + extra, out); hs.append(B)
         for h in (A, B):
             h.udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
         B.hello()
@@ -548,12 +561,12 @@ def test_p2p(out, relay):
         time.sleep(2); A.drain(); B.drain()
         n, got, dur = burst(A, B, 2, 750000, 1100, 1.0)
         check(tag + ": 750 KB over 1 s", got >= n * 0.99, "%d of %d packets, last after %.2f s" % (got, n, dur))
-        # B's helper is killed and comes back (stored identity = B's)
+        # B's helper is killed and comes back (with its identity)
         time.sleep(2)
         t = time.time()
         B.kill(); B.ended(5)
         B.stop(); hs.remove(B)
-        B2 = Helper("p2p-%s-B2" % tag, extra, out); hs.append(B2)
+        B2 = Helper("p2p-%s-B2" % tag, ident(out, "p2p-B") + extra, out); hs.append(B2)
         B2.udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
         B2.hello()
         B2.send("join " + code)
@@ -742,7 +755,10 @@ if __name__ == "__main__":
     ap.add_argument("--repeats", type=int, default=10)
     ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry")
     ARGS = ap.parse_args()
+    if IDENTITY_MARK not in open(ARGS.exe, "rb").read():
+        sys.exit("refused: this helper would replace the player's own sign-in in the Windows store; build a newer one")
     os.makedirs(ARGS.out, exist_ok=True)
+    remove_idents(ARGS.out)
     if ARGS.only in ("", "main"):
         test_main(ARGS.out)
     if ARGS.only in ("", "offline"):
@@ -760,6 +776,7 @@ if __name__ == "__main__":
         test_p2p(ARGS.out, True)
     if ARGS.only == "long":
         test_long(ARGS.out, ARGS.minutes)
+    remove_idents(ARGS.out)
     logs_clean(ARGS.out)
     failed = [n for n, ok in RESULTS if not ok]
     print("RESULT %d passed, %d failed%s" % (len(RESULTS) - len(failed), len(failed),

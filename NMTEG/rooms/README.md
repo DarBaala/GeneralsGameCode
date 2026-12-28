@@ -13,8 +13,9 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | --- | --- |
 | `--config <path>` | product settings (`key=value`: ProductId, SandboxId, DeploymentId, ClientId, ClientSecret). Default: `NMTEGRooms.ini` next to the exe. Never logged, never in git. |
 | `--log <path>` | log file. Without it nothing is written. No addresses, user ids or room codes in it. |
-| `--identity new` | test only: a new device identity (the stored one is replaced; Epic also forgets the old device account). |
-| `--identity-file <path>` | test only: one identity per copy. A missing file makes a new identity and saves it there, an existing one is used. Sign-ins of all helpers are serialized, so copies may start together; a copy that restarts with the same file gets the same number. The file holds sign-in material: keep it in the run folder, delete it afterwards, never commit it. |
+| `--identity new` | test only: a new device identity for this run, kept in memory only. |
+| `--identity-file <path>` | test only: one identity per copy. A missing file makes a new identity and saves it there, an existing one is used. Copies may start together; a copy that restarts with the same file gets the same number. The file holds sign-in material: keep it in the run folder, delete it afterwards, never commit it. |
+| | Both `--identity` switches redirect the credential calls of the Epic library to the helper's own memory: the Windows store with the player's own identity is neither read nor written. If that fails the helper ends. Test scripts look for `NMTEG own identity store 1` in the exe and refuse an older helper, which replaced the player's identity. |
 | `--test-transport` | test only: data between helpers goes over 127.0.0.1 instead of EOS P2P; no network port is opened. |
 | `--relay` | test only: EOS P2P always through Epic's relay. |
 | `--max <n>` | test only: room size 2..8 (default 8). |

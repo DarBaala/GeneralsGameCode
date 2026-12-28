@@ -161,7 +161,7 @@ static double g_netTimeout = 10.0;
 
 static EOS_ProductUserId g_me = nullptr;
 static string g_meStr;
-static bool g_loggedIn = false, g_loginBusy = false, g_identityDone = false, g_notifiesSet = false;
+static bool g_loggedIn = false, g_loginBusy = false, g_notifiesSet = false;
 static double g_loginStart = 0, g_nextRelogin = 0;
 static bool g_renewDue = false; // AuthExpiration came; retried until a sign-in succeeds
 static string g_version;
@@ -937,11 +937,10 @@ static void tickRejoin()
 // ---------------------------------------------------------------- sign-in (device id, renewed before expiry)
 static void EOS_CALL onLogin(const EOS_Connect_LoginCallbackInfo* d);
 static bool g_idSave = false;
-static void unlockIdentity();
 static void saveIdentityFile();
 static void loginFailed(EOS_EResult r)
 {
-	g_loginBusy = false; g_nextRelogin = now() + 15; g_idSave = false; unlockIdentity();
+	g_loginBusy = false; g_nextRelogin = now() + 15;
 	LOG("sign-in failed: %s", rs(r));
 	if (g_op != Op::None) { fail(isNetworkError(r) ? "network" : "login", rs(r)); resetRoom(); }
 }
@@ -965,43 +964,95 @@ static void createDevice()
 	EOS_Connect_CreateDeviceIdOptions o = {}; o.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST; o.DeviceModel = "PC";
 	EOS_Connect_CreateDeviceId(C, &o, nullptr, onDevice);
 }
-static void EOS_CALL onDeleteDevice(const EOS_Connect_DeleteDeviceIdCallbackInfo* d) { LOG("new identity: %s", rs(d->ResultCode)); g_identityDone = true; createDevice(); }
-// --identity-file (test only): Epic keeps one device identity per product in the Windows credential store.
-// To give every copy on one PC its own identity, the helper puts the copy's saved entry into the store
-// right before it signs in, under a lock shared by all helpers; a missing file means a new identity,
-// which is saved after it was made. Nothing of it is logged.
-static HANDLE g_idMutex = nullptr; static bool g_idLocked = false, g_loginLockWait = false;
-static bool isOurCred(const char* target)
+// Test identities (--identity-file, --identity new). Epic keeps one device identity per product in the Windows credential store: that one
+// belongs to the player of this PC. With a test identity the three calls the library uses for it are redirected to the memory of this
+// process before the library starts, so the Windows store is neither read nor written. If that is not possible the helper ends.
+static const char IDENTITY_MARK[] = "NMTEG own identity store 1"; // the test scripts look for this text in the exe and refuse an older one
+struct OwnCred { wstring user; vector<BYTE> blob; DWORD persist = CRED_PERSIST_LOCAL_MACHINE; };
+static map<wstring, OwnCred> g_ownStore; static SRWLOCK g_ownLock = SRWLOCK_INIT; static unsigned g_ownRead = 0, g_ownWritten = 0, g_ownDeleted = 0;
+static bool testIdentity() { return o_identityNew || !o_identityFile.empty(); }
+static BOOL WINAPI ownCredRead(LPCWSTR target, DWORD type, DWORD, PCREDENTIALW* out)
 {
-	if (!target || strncmp(target, "eos-sdk:", 8) != 0) return false;
+	AcquireSRWLockExclusive(&g_ownLock); g_ownRead++;
+	auto it = target ? g_ownStore.find(target) : g_ownStore.end(); BYTE* m = nullptr;
+	if (it != g_ownStore.end() && out) {
+		const OwnCred& c = it->second; const size_t t = (it->first.size() + 1) * sizeof(wchar_t), u = (c.user.size() + 1) * sizeof(wchar_t);
+		m = (BYTE*)calloc(1, sizeof(CREDENTIALW) + t + u + c.blob.size());
+		if (m) {
+			CREDENTIALW* r = (CREDENTIALW*)m; BYTE* q = m + sizeof(CREDENTIALW);
+			r->Type = type; r->Persist = c.persist; r->TargetName = (LPWSTR)q; memcpy(q, it->first.c_str(), t); q += t;
+			r->UserName = (LPWSTR)q; memcpy(q, c.user.c_str(), u); q += u;
+			r->CredentialBlob = q; r->CredentialBlobSize = (DWORD)c.blob.size(); if (!c.blob.empty()) memcpy(q, c.blob.data(), c.blob.size());
+			*out = r;
+		}
+	}
+	ReleaseSRWLockExclusive(&g_ownLock);
+	if (!m) SetLastError(ERROR_NOT_FOUND);
+	return m != nullptr;
+}
+static BOOL WINAPI ownCredWrite(PCREDENTIALW c, DWORD)
+{
+	if (!c || !c->TargetName) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+	AcquireSRWLockExclusive(&g_ownLock); g_ownWritten++;
+	OwnCred& o = g_ownStore[c->TargetName]; o.user = c->UserName ? c->UserName : L""; o.persist = c->Persist;
+	o.blob.assign(c->CredentialBlob, c->CredentialBlob + c->CredentialBlobSize);
+	ReleaseSRWLockExclusive(&g_ownLock);
+	return TRUE;
+}
+static BOOL WINAPI ownCredDelete(LPCWSTR target, DWORD, DWORD)
+{
+	AcquireSRWLockExclusive(&g_ownLock); g_ownDeleted++;
+	const bool was = target && g_ownStore.erase(target) != 0;
+	ReleaseSRWLockExclusive(&g_ownLock);
+	if (!was) SetLastError(ERROR_NOT_FOUND);
+	return was;
+}
+static VOID WINAPI ownCredFree(PVOID p) { free(p); }
+// Every import of the library whose name starts with "Cred" must be one of the four above; anything else: false.
+static bool redirectStore()
+{
+	BYTE* m = (BYTE*)GetModuleHandleA("EOSSDK-Win64-Shipping.dll"); if (!m) return false;
+	const IMAGE_NT_HEADERS64* nt = (const IMAGE_NT_HEADERS64*)(m + ((const IMAGE_DOS_HEADER*)m)->e_lfanew);
+	const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]; if (!dir.VirtualAddress) return false;
+	const struct { const char* name; void* own; } table[] = { { "CredReadW", (void*)ownCredRead }, { "CredWriteW", (void*)ownCredWrite }, { "CredDeleteW", (void*)ownCredDelete }, { "CredFree", (void*)ownCredFree } };
+	int done = 0;
+	for (const IMAGE_IMPORT_DESCRIPTOR* d = (const IMAGE_IMPORT_DESCRIPTOR*)(m + dir.VirtualAddress); d->Name; d++) {
+		if (!d->OriginalFirstThunk) return false;
+		const IMAGE_THUNK_DATA64* names = (const IMAGE_THUNK_DATA64*)(m + d->OriginalFirstThunk); IMAGE_THUNK_DATA64* calls = (IMAGE_THUNK_DATA64*)(m + d->FirstThunk);
+		for (; names->u1.AddressOfData; names++, calls++) {
+			if (IMAGE_SNAP_BY_ORDINAL64(names->u1.Ordinal)) continue;
+			const char* name = (const char*)((const IMAGE_IMPORT_BY_NAME*)(m + names->u1.AddressOfData))->Name;
+			if (strncmp(name, "Cred", 4) != 0) continue;
+			void* own = nullptr; for (auto& t : table) if (strcmp(t.name, name) == 0) own = t.own;
+			DWORD old = 0;
+			if (!own || !VirtualProtect(calls, sizeof *calls, PAGE_READWRITE, &old)) return false;
+			calls->u1.Function = (ULONGLONG)own;
+			VirtualProtect(calls, sizeof *calls, old, &old);
+			if (calls->u1.Function != (ULONGLONG)own) return false;
+			done++;
+		}
+	}
+	return done == 4;
+}
+static bool isOurCred(const string& target)
+{
+	if (target.compare(0, 8, "eos-sdk:") != 0) return false;
 	const char* keys[] = { "ProductId", "ClientId", "DeploymentId" };
-	for (const char* k : keys) { const string& v = g_cfg[k]; if (!v.empty() && strstr(target, v.c_str())) return true; }
+	for (const char* k : keys) { const string& v = g_cfg[k]; if (!v.empty() && target.find(v) != string::npos) return true; }
 	return false;
 }
-static bool lockIdentity()
-{
-	if (g_idLocked) return true;
-	if (!g_idMutex) g_idMutex = CreateMutexW(nullptr, FALSE, L"Local\\NMTEGRoomsIdentity");
-	if (!g_idMutex) return true;
-	DWORD w = WaitForSingleObject(g_idMutex, 0);
-	if (w == WAIT_OBJECT_0 || w == WAIT_ABANDONED) { g_idLocked = true; return true; }
-	return false;
-}
-static void unlockIdentity() { if (g_idLocked) { ReleaseMutex(g_idMutex); g_idLocked = false; } }
-static bool loadIdentityFile() // true: the saved identity is in the store now
+// The identity file: target name, user name and the entry as hex, one line each. Nothing of it is logged.
+static bool loadIdentityFile()
 {
 	FILE* f = nullptr; if (fopen_s(&f, o_identityFile.c_str(), "rb") || !f) return false;
-	char line[3][8192] = {}; int n = 0;
+	static char line[3][8192]; int n = 0;
 	while (n < 3 && fgets(line[n], sizeof line[n], f)) { size_t l = strlen(line[n]); while (l && (line[n][l - 1] == '\n' || line[n][l - 1] == '\r')) line[n][--l] = 0; n++; }
 	fclose(f);
-	bool ok = false;
-	if (n == 3 && isOurCred(line[0])) {
-		vector<BYTE> blob; const char* h = line[2];
-		for (size_t i = 0; h[i] && h[i + 1]; i += 2) { char t[3] = { h[i], h[i + 1], 0 }; blob.push_back((BYTE)strtoul(t, nullptr, 16)); }
-		CREDENTIALA c = {}; c.Type = CRED_TYPE_GENERIC; c.TargetName = line[0]; c.UserName = line[1][0] ? line[1] : nullptr;
-		c.CredentialBlobSize = (DWORD)blob.size(); c.CredentialBlob = blob.data(); c.Persist = CRED_PERSIST_LOCAL_MACHINE;
-		ok = CredWriteA(&c, 0) != FALSE;
-		SecureZeroMemory(blob.data(), blob.size());
+	const bool ok = n == 3 && isOurCred(line[0]);
+	if (ok) {
+		const string target = line[0], user = line[1]; OwnCred c; c.user = wstring(user.begin(), user.end());
+		for (const char* h = line[2]; h[0] && h[1]; h += 2) { char t[3] = { h[0], h[1], 0 }; c.blob.push_back((BYTE)strtoul(t, nullptr, 16)); }
+		AcquireSRWLockExclusive(&g_ownLock); g_ownStore[wstring(target.begin(), target.end())] = c; ReleaseSRWLockExclusive(&g_ownLock);
 	}
 	SecureZeroMemory(line, sizeof line);
 	LOG("identity file: %s", ok ? "used" : "unusable, making a new identity");
@@ -1009,44 +1060,27 @@ static bool loadIdentityFile() // true: the saved identity is in the store now
 }
 static void saveIdentityFile()
 {
-	DWORD count = 0; PCREDENTIALA* list = nullptr; bool ok = false;
-	if (CredEnumerateA("eos-sdk:*", 0, &count, &list)) {
-		for (DWORD i = 0; i < count && !ok; i++) {
-			if (!isOurCred(list[i]->TargetName)) continue;
-			FILE* f = nullptr;
-			if (fopen_s(&f, o_identityFile.c_str(), "wb") || !f) break;
-			fprintf(f, "%s\n%s\n", list[i]->TargetName, list[i]->UserName ? list[i]->UserName : "");
-			for (DWORD k = 0; k < list[i]->CredentialBlobSize; k++) fprintf(f, "%02x", list[i]->CredentialBlob[k]);
-			fprintf(f, "\n"); fclose(f); ok = true;
-		}
-		CredFree(list);
+	bool ok = false;
+	AcquireSRWLockShared(&g_ownLock);
+	for (auto& kv : g_ownStore) {
+		string target, user; for (wchar_t c : kv.first) target += (char)c; for (wchar_t c : kv.second.user) user += (char)c; // plain ASCII texts
+		if (ok || !isOurCred(target)) continue;
+		FILE* f = nullptr; if (fopen_s(&f, o_identityFile.c_str(), "wb") || !f) break;
+		fprintf(f, "%s\n%s\n", target.c_str(), user.c_str());
+		for (BYTE b : kv.second.blob) fprintf(f, "%02x", b);
+		fprintf(f, "\n"); fclose(f); ok = true;
 	}
+	ReleaseSRWLockShared(&g_ownLock);
 	LOG("identity file: %s", ok ? "saved" : "could not be saved");
 }
 static void startLogin()
 {
 	if (g_loginBusy || !C) return;
-	if (!o_identityFile.empty()) {
-		if (!lockIdentity()) { g_loginLockWait = true; return; } // another helper signs in now: try again soon
-		g_loginLockWait = false;
-	}
 	g_loginBusy = true; g_loginStart = now();
 	LOG("signing in");
-	if (!o_identityFile.empty()) {
-		if (loadIdentityFile()) { createDevice(); return; }
-		// new identity: drop only the local entry. EOS_Connect_DeleteDeviceId would also remove the device
-		// account at Epic, and with it the identity another copy saved in its file.
-		DWORD count = 0; PCREDENTIALA* list = nullptr;
-		if (CredEnumerateA("eos-sdk:*", 0, &count, &list)) {
-			for (DWORD i = 0; i < count; i++) if (isOurCred(list[i]->TargetName)) CredDeleteA(list[i]->TargetName, CRED_TYPE_GENERIC, 0);
-			CredFree(list);
-		}
-		g_idSave = true; createDevice(); return;
-	}
-	if ((o_identityNew || g_idSave) && !g_identityDone) {
-		EOS_Connect_DeleteDeviceIdOptions o = {}; o.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
-		EOS_Connect_DeleteDeviceId(C, &o, nullptr, onDeleteDevice);
-	} else createDevice();
+	static bool s_loaded = false; // the entry stays in memory for a renewal
+	if (!s_loaded && !o_identityFile.empty()) { s_loaded = true; g_idSave = !loadIdentityFile(); }
+	createDevice(); // --identity new: the own store starts empty, so the library makes a new identity
 }
 static void EOS_CALL onCreateUser(const EOS_Connect_CreateUserCallbackInfo* d);
 static void afterLogin(EOS_ProductUserId u);
@@ -1073,7 +1107,7 @@ static void EOS_CALL onLoginStatus(const EOS_Connect_LoginStatusChangedCallbackI
 static void beginOp();
 static void afterLogin(EOS_ProductUserId u)
 {
-	g_loginBusy = false; g_renewDue = false; unlockIdentity();
+	g_loginBusy = false; g_renewDue = false;
 	string s = idStr(u);
 	if (g_me && s != g_meStr) LOG("renewed sign-in gave another identity (another helper made a new one on this PC)");
 	if (!g_me) { g_me = u; g_meStr = s; }
@@ -1209,8 +1243,7 @@ static void timers()
 	double t = now();
 	if (g_op != Op::None && t - g_opStart > 15) { fail("network", "no answer from the sign-in server"); resetRoom(); }
 	if (!g_loginBusy && g_helloDone && P && g_nextRelogin && t > g_nextRelogin && (g_renewDue || (!g_loggedIn && (g_st != St::Idle || g_lost)))) startLogin();
-	if (g_loginLockWait && !g_loginBusy) startLogin();
-	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; unlockIdentity(); LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
+	if (g_loginBusy && t - g_loginStart > 60) { g_loginBusy = false; LOG("sign-in hangs, will try again"); g_nextRelogin = t + 5; }
 	if (g_st == St::Joining && g_nextSearch && t >= g_nextSearch && !g_joinBusy) startJoinById(g_code);
 	// no number after 8 s: the owner's copy of the room may have missed this join; join once more
 	if (g_st == St::WaitNumber && !g_numberRetried && t > g_numberRetryAt) {
@@ -1364,7 +1397,10 @@ int main(int argc, char** argv)
 	const char* keys[] = { "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret" };
 	for (const char* k : keys) if (g_cfg[k].empty()) cfgOk = false;
 	if (!cfgOk) LOG("configuration missing or incomplete");
-	else {
+	else if (testIdentity() && !redirectStore()) {
+		LOG("the Windows store cannot be kept out of a test identity, the helper ends"); say("error internal test identity"); return 3;
+	} else {
+		if (testIdentity()) LOG("%s, the Windows store is not used", IDENTITY_MARK);
 		EOS_InitializeOptions io = {}; io.ApiVersion = EOS_INITIALIZE_API_LATEST; io.ProductName = "NMTEG Rooms"; io.ProductVersion = "1";
 		EOS_EResult ir = EOS_Initialize(&io);
 		LOG("sdk init: %s", rs(ir));
@@ -1419,6 +1455,7 @@ int main(int argc, char** argv)
 	}
 	if (P) { EOS_Platform_Release(P); EOS_Shutdown(); }
 	for (auto& kv : g_cfg) SecureZeroMemory(&kv.second[0], kv.second.size());
+	if (testIdentity()) LOG("own identity store: %u read, %u written, %u deleted", g_ownRead, g_ownWritten, g_ownDeleted);
 	LOG("NMTEGRooms end");
 	if (g_log) fclose(g_log);
 	timeEndPeriod(1);
