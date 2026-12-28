@@ -570,7 +570,7 @@ namespace
 		if (s_setup.honors != nullptr)
 		{
 			const Real width = LEFT + TABLE_WIDTH - HONORS_LEFT;
-			show(page, s_setup.honors, HONORS_LEFT, getBelowTable() + 46.0f, width, 204.0f);
+			show(page, s_setup.honors, HONORS_LEFT, getBelowTable() + 46.0f, width, 212.0f);
 			MenuStyle::Look &honors = MenuStyle::dress(s_setup.honors, MenuStyle::LIST);
 			honors.quiet = TRUE;
 			honors.selected = TRUE;
@@ -599,7 +599,10 @@ namespace
 	/// Whole lines only.
 	Real getMapListHeight(const Page &page)
 	{
-		return floorf((getFooterTop(page) - 236.0f) / MAP_ROW) * MAP_ROW;
+		// counted in whole pixels, so that the last line is never cut
+		const Int row = page.pixels(MAP_ROW);
+		const Int rows = page.pixels(getFooterTop(page) - 236.0f) / row;
+		return rows * row * 10000.0f / page.pixels(10000.0f);
 	}
 
 	void paintChoice(GameWindow *, const Page &)

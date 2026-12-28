@@ -60,6 +60,7 @@
 #include "GameClient/MatchSetupLook.h"
 #include "GameClient/MenuText.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameNetwork/GameSpy/LobbyUtils.h"
@@ -2177,7 +2178,8 @@ void populateSkirmishBattleHonors()
 	}
 
 	ResetBattleHonorInsertion();
-	GadgetListBoxAddEntryImage(list, nullptr, 0, 0, 10, 10, TRUE, GameMakeColor(255,255,255,255));
+	const Int gap = MenuStyle::getLook(list) != nullptr ? MenuStyle::Page().pixels(10.0f) : 10;
+	GadgetListBoxAddEntryImage(list, nullptr, 0, 0, gap, gap, TRUE, GameMakeColor(255,255,255,255));
 
 	// FIRST ROW OF HONORS
 	row = 1; column = 0;
@@ -2292,7 +2294,7 @@ void populateSkirmishBattleHonors()
 	// TEST FOR BATTLE TANK HONOR
 	InsertBattleHonor(list, TheMappedImageCollection->findImageByName("HonorBattleTank"), (honors & BATTLE_HONOR_BATTLE_TANK),
 		BATTLE_HONOR_BATTLE_TANK, row, column);
-	GadgetListBoxAddEntryImage(list, nullptr, 2, 0, 10, 10, TRUE, GameMakeColor(255,255,255,255));
+	GadgetListBoxAddEntryImage(list, nullptr, 2, 0, gap, gap, TRUE, GameMakeColor(255,255,255,255));
 
 	// NEXT ROW OF HONORS
 	row = 3; column = 0;

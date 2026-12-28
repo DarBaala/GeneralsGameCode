@@ -574,10 +574,12 @@ static void openLook()
 	create.title = getMenuText(s_roomsMode ? MenuText::FRIENDS_CREATE : MenuText::DIRECT_CREATE);
 	if (s_roomsMode)
 		create.hint = getMenuText(MenuText::FRIENDS_CREATE_HINT);
-	page.place(comboboxRemoteIP, LOOK_LEFT, 530.0f, LOOK_WIDTH - LOOK_JOIN_WIDTH - 12.0f, 58.0f);
+	const UnicodeString join = getMenuText(s_roomsMode ? MenuText::FRIENDS_JOIN : MenuText::DIRECT_JOIN);
+	const Real joinWidth = max(LOOK_JOIN_WIDTH, page.textWidth(join, 26.0f, MenuStyle::REGULAR) + 60.0f);
+	page.place(comboboxRemoteIP, LOOK_LEFT, 530.0f, LOOK_WIDTH - joinWidth - 12.0f, 58.0f);
 	MenuStyle::dress(comboboxRemoteIP, MenuStyle::COMBO).quiet = s_roomsMode;
-	page.place(buttonJoin, LOOK_LEFT + LOOK_WIDTH - LOOK_JOIN_WIDTH, 530.0f, LOOK_JOIN_WIDTH, 58.0f);
-	MenuStyle::dress(buttonJoin, MenuStyle::BUTTON).title = getMenuText(s_roomsMode ? MenuText::FRIENDS_JOIN : MenuText::DIRECT_JOIN);
+	page.place(buttonJoin, LOOK_LEFT + LOOK_WIDTH - joinWidth, 530.0f, joinWidth, 58.0f);
+	MenuStyle::dress(buttonJoin, MenuStyle::BUTTON).title = join;
 	const UnicodeString back = getMenuText(MenuText::BACK);
 	page.place(buttonBack, LOOK_LEFT, page.height() - 114.0f, page.textWidth(back, 26.0f, MenuStyle::REGULAR) + 76.0f, 72.0f);
 	MenuStyle::dress(buttonBack, MenuStyle::BUTTON).title = back;
