@@ -842,6 +842,13 @@ static Bool isUsedInMenu(GameWindow *button)
 	return TRUE;
 }
 
+/// The button that closes this part of the menu.
+static GameWindow *findPartBack(MenuPart part)
+{
+	const NameKeyType id = part == PART_SINGLE ? buttonSingleBackID : part == PART_MULTIPLAYER ? buttonMultiBackID : buttonLoadReplayBackID;
+	return TheWindowManager->winGetWindowFromId(parentMainMenu, id);
+}
+
 /// Shows the main list and, beside the pressed item, the list of this part.
 static void showMenuPart(MenuPart part)
 {
@@ -860,6 +867,9 @@ static void showMenuPart(MenuPart part)
 		{ buttonWorldBuilder, MenuText::EDITOR, PART_NONE },
 		{ buttonExit, MenuText::EXIT, PART_NONE },
 	};
+	GameWindow *const buttonSingleBack = findPartBack(PART_SINGLE);
+	GameWindow *const buttonMultiBack = findPartBack(PART_MULTIPLAYER);
+	GameWindow *const buttonLoadReplayBack = findPartBack(PART_LOADREPLAY);
 	struct SideItem { GameWindow *button; MenuPart part; MenuText::Id title; MenuText::Id hint; };	// hint COUNT: none
 	const SideItem sideItems[] =
 	{
@@ -868,11 +878,14 @@ static void showMenuPart(MenuPart part)
 		{ buttonChina, PART_SINGLE, MenuText::CAMPAIGN_CHINA, MenuText::COUNT },
 		{ buttonChallenge, PART_SINGLE, MenuText::CHALLENGE, MenuText::CHALLENGE_HINT },
 		{ buttonSkirmish, PART_SINGLE, MenuText::SKIRMISH, MenuText::SKIRMISH_HINT },
+		{ buttonSingleBack, PART_SINGLE, MenuText::BACK, MenuText::COUNT },
 		{ buttonRooms, PART_MULTIPLAYER, MenuText::FRIENDS, MenuText::FRIENDS_HINT },
 		{ buttonNetwork, PART_MULTIPLAYER, MenuText::LAN, MenuText::LAN_HINT },
 		{ buttonOnline, PART_MULTIPLAYER, MenuText::ONLINE, MenuText::ONLINE_HINT },
+		{ buttonMultiBack, PART_MULTIPLAYER, MenuText::BACK, MenuText::COUNT },
 		{ buttonLoad, PART_LOADREPLAY, MenuText::LOAD_GAME, MenuText::LOAD_GAME_HINT },
 		{ buttonReplay, PART_LOADREPLAY, MenuText::LOAD_REPLAY, MenuText::LOAD_REPLAY_HINT },
+		{ buttonLoadReplayBack, PART_LOADREPLAY, MenuText::BACK, MenuText::COUNT },
 		{ buttonEasy, PART_DIFFICULTY, MenuText::EASY, MenuText::COUNT },
 		{ buttonMedium, PART_DIFFICULTY, MenuText::MEDIUM, MenuText::COUNT },
 		{ buttonHard, PART_DIFFICULTY, MenuText::HARD, MenuText::COUNT },
@@ -966,7 +979,7 @@ static void showMenuPart(MenuPart part)
 			page.place(button, SIDE_LEFT, y, sideWidth, rowHeight);
 			MenuStyle::Look &look = MenuStyle::dress(button, MenuStyle::SIDE_ITEM);
 			look.title = getMenuText(sideItems[i].title);
-			look.quiet = button == buttonDiffBack;
+			look.quiet = sideItems[i].title == MenuText::BACK;
 			if (hasHint)
 				look.hint = getMenuText(sideItems[i].hint);
 			button->winHide(FALSE);
@@ -1031,7 +1044,8 @@ static Bool handleStyledButton(GameWindow *button)
 		part = PART_MULTIPLAYER;
 	else if (button == buttonLoadReplay)
 		part = PART_LOADREPLAY;
-	else if (button != buttonDiffBack)
+	else if (button != buttonDiffBack && button != findPartBack(PART_SINGLE) && button != findPartBack(PART_MULTIPLAYER)
+		&& button != findPartBack(PART_LOADREPLAY))
 		return FALSE;
 
 	if (s_part == PART_DIFFICULTY)
