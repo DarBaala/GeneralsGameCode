@@ -39,6 +39,7 @@
 
 #include "GameClient/GameText.h"
 #include "GameClient/GameInfoWindow.h"
+#include "GameClient/MenuStyle.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerTemplate.h"
 #include "GameNetwork/GameInfo.h"
@@ -64,6 +65,42 @@ static NameKeyType winFreeForAllID = NAMEKEY_INVALID;
 static WindowLayout *gameInfoWindowLayout = nullptr;
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle: the map, below it the players with their armies.
+static const Real INFO_LIST_TOP = 64.0f;
+
+static void paintGameInfo(GameWindow *window, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	Real x, y, width, height;
+	page.getPlace(window, x, y, width, height);
+	page.text(GadgetStaticTextGetText(staticTextMapName), x + 14.0f, y + 10.0f, width - 28.0f, 44.0f, 27.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+}
+
+static void openLook()
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	MenuStyle::hideAll(parent);
+	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintGameInfo;
+	Real x, y, width, height;
+	page.getPlace(parent, x, y, width, height);
+	page.place(listBoxPlayers, x, y + INFO_LIST_TOP, width, height - INFO_LIST_TOP);
+	MenuStyle::Look &list = MenuStyle::dress(listBoxPlayers, MenuStyle::LIST);
+	list.quiet = TRUE;
+	list.selected = TRUE;
+	listBoxPlayers->winHide(FALSE);
+}
+
+static void addArmy(const Image *image, Int row)
+{
+	Int width = 22, height = 25;
+	if (MenuStyle::isActive())
+	{
+		const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+		width = height = page.pixels(34.0f);
+	}
+	GadgetListBoxAddEntryImage(listBoxPlayers, image, row, 0, width, height);
+}
+
 void CreateLANGameInfoWindow( GameWindow *sizeAndPosWin )
 {
 	if( !gameInfoWindowLayout )
@@ -81,6 +118,8 @@ void CreateLANGameInfoWindow( GameWindow *sizeAndPosWin )
 
 	sizeAndPosWin->winGetSize( &width, &height );
 	parent->winSetSize(width, height);
+	if (MenuStyle::isActive())
+		openLook();
 
 }
 
@@ -173,18 +212,18 @@ void RefreshGameInfoWindow(GameInfo *gameInfo, UnicodeString gameName)
 		Int playerTemplate = slot->getPlayerTemplate();
 		if(playerTemplate == PLAYERTEMPLATE_OBSERVER)
 		{
-			GadgetListBoxAddEntryImage(listBoxPlayers, observerIcon,addedRow, 0, 22,25);
+			addArmy(observerIcon, addedRow);
 		}
 		else if(playerTemplate < 0 || playerTemplate >= ThePlayerTemplateStore->getPlayerTemplateCount())
 		{
 			///< @todo: When we get art that shows player's side, then we'll actually draw the art instead of putting in text
-			GadgetListBoxAddEntryImage(listBoxPlayers, randomIcon,addedRow, 0, 22,25);
+			addArmy(randomIcon, addedRow);
 			//GadgetListBoxAddEntryText(listBoxPlayers,TheGameText->fetch("GUI:???"),playerColor,addedRow, 0);
 		}
 		else
 		{
 			const PlayerTemplate *fact = ThePlayerTemplateStore->getNthPlayerTemplate(playerTemplate);
-			GadgetListBoxAddEntryImage(listBoxPlayers, fact->getSideIconImage(),addedRow, 0, 22,25);
+			addArmy(fact->getSideIconImage(), addedRow);
 			//GadgetListBoxAddEntryText(listBoxPlayers,fact->getDisplayName(),playerColor,addedRow, 0);
 		}
 

@@ -57,6 +57,7 @@
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GadgetTextEntry.h"
 #include "GameClient/MenuText.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameLogic/GameLogic.h"
@@ -427,6 +428,148 @@ static void createReturnButton()
 	}
 }
 
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle: the name, below it the games, the chosen game and the
+// players, then the chat. The windows of the layout file and their handlers stay.
+static const Real LOBBY_LEFT = 96.0f;
+static const Real LOBBY_WIDTH = 1728.0f;
+static const Real LOBBY_TOP = 252.0f;					///< of the three lists
+static const Real LOBBY_ENTRY = 48.0f;
+static const Real LOBBY_BUTTON = 72.0f;
+static const Real LOBBY_NAME_WIDTH = 420.0f;
+
+struct LobbyColumn
+{
+	Real x, width;
+	MenuText::Id title;
+};
+static const LobbyColumn LOBBY_COLUMNS[] =
+{
+	{ LOBBY_LEFT, 640.0f, MenuText::LAN_GAMES },
+	{ LOBBY_LEFT + 664.0f, 560.0f, MenuText::LAN_GAME },
+	{ LOBBY_LEFT + 1248.0f, 480.0f, MenuText::REPLAY_PLAYERS },
+};
+
+static UnicodeString getLobbyText(MenuText::Id id)
+{
+	return UnicodeString(MenuText::get(id));
+}
+
+static Real getLobbyFooter(const MenuStyle::Page &page)
+{
+	return page.height() - 114.0f;
+}
+
+/// The lists and the chat share what is left of the height.
+static Real getLobbyListHeight(const MenuStyle::Page &page)
+{
+	return (getLobbyFooter(page) - 72.0f - LOBBY_TOP - 36.0f) * 0.6f;
+}
+
+static void paintLobby(GameWindow *, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	page.shade(0.93f);
+	page.text(getLobbyText(MenuText::LAN), LOBBY_LEFT, 52.0f, 1200.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+	page.text(getLobbyText(MenuText::FRIENDS_TITLE_NAME), LOBBY_LEFT, 142.0f, 300.0f, LOBBY_ENTRY, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+	for (Int i = 0; i < ARRAY_SIZE(LOBBY_COLUMNS); ++i)
+	{
+		const LobbyColumn &column = LOBBY_COLUMNS[i];
+		page.text(getLobbyText(column.title), column.x, LOBBY_TOP - 40.0f, column.width, 36.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+		page.fill(column.x, LOBBY_TOP, column.width, getLobbyListHeight(page), (Color)0x0DFFFFFF);
+	}
+	Int selected = -1;
+	GadgetListBoxGetSelected(listboxGames, &selected);
+	const Bool isEmpty = GadgetListBoxGetNumEntries(listboxGames) == 0;
+	if (isEmpty)
+		page.paragraph(getLobbyText(MenuText::LAN_NO_GAMES), LOBBY_COLUMNS[0].x + 14.0f, LOBBY_TOP + 12.0f, LOBBY_COLUMNS[0].width - 28.0f, 22.0f,
+			MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+	else if (selected < 0)
+		page.paragraph(getLobbyText(MenuText::LAN_CHOOSE), LOBBY_COLUMNS[1].x + 14.0f, LOBBY_TOP + 12.0f, LOBBY_COLUMNS[1].width - 28.0f, 22.0f,
+			MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+}
+
+static void paintSendSign(GameWindow *window, const MenuStyle::Page &page)
+{
+	Real x, y, width, height;
+	page.getPlace(window, x, y, width, height);
+	page.icon(MenuStyle::ICON_CHEVRON_RIGHT, x + (width - 11.0f) * 0.5f, y + (height - 20.0f) * 0.5f, 11.0f, 20.0f, MenuStyle::ACCENT);
+}
+
+static MenuStyle::Look &showLobbyControl(const MenuStyle::Page &page, GameWindow *control, MenuStyle::Kind kind, Real x, Real y, Real width, Real height)
+{
+	if (control->winGetParent() != parentLanLobby)
+		control->winSetParent(parentLanLobby);
+	control->winSetOwner(parentLanLobby);
+	page.place(control, x, y, width, height);
+	control->winHide(FALSE);
+	return MenuStyle::dress(control, kind);
+}
+
+/// Before the lists are filled.
+static void openLook()
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	MenuStyle::hideAll(parentLanLobby);
+	MenuStyle::Page::placeFullScreen(parentLanLobby);
+	MenuStyle::dress(parentLanLobby, MenuStyle::PAGE).paint = paintLobby;
+
+	Real x = LOBBY_LEFT + page.textWidth(getLobbyText(MenuText::FRIENDS_TITLE_NAME), 23.0f, MenuStyle::REGULAR) + 24.0f;
+	showLobbyControl(page, textEntryPlayerName, MenuStyle::ENTRY, x, 142.0f, LOBBY_NAME_WIDTH, LOBBY_ENTRY);
+	x += LOBBY_NAME_WIDTH + 12.0f;
+	const UnicodeString clear = getLobbyText(MenuText::CHAT_CLEAR);
+	MenuStyle::Look &clearLook = showLobbyControl(page, buttonClear, MenuStyle::BUTTON, x, 142.0f,
+		page.textWidth(clear, 22.0f, MenuStyle::REGULAR) + 44.0f, LOBBY_ENTRY);
+	clearLook.title = clear;
+	clearLook.size = 22.0f;
+
+	const Real listHeight = getLobbyListHeight(page);
+	showLobbyControl(page, listboxGames, MenuStyle::LIST, LOBBY_COLUMNS[0].x, LOBBY_TOP, LOBBY_COLUMNS[0].width, listHeight).arrow = TRUE;
+	MenuStyle::setRowHeight(listboxGames, 44.0f);
+	showLobbyControl(page, listboxPlayers, MenuStyle::LIST, LOBBY_COLUMNS[2].x, LOBBY_TOP, LOBBY_COLUMNS[2].width, listHeight);
+	MenuStyle::setRowHeight(listboxPlayers, 40.0f);
+	// only the place of the window with the chosen game
+	showLobbyControl(page, staticTextGameInfo, MenuStyle::NONE, LOBBY_COLUMNS[1].x, LOBBY_TOP, LOBBY_COLUMNS[1].width, listHeight);
+
+	const Real footer = getLobbyFooter(page);
+	const Real entryTop = footer - 72.0f;
+	const Real chatTop = LOBBY_TOP + listHeight + 24.0f;
+	showLobbyControl(page, listboxChatWindow, MenuStyle::LIST, LOBBY_LEFT, chatTop, LOBBY_WIDTH, entryTop - 12.0f - chatTop).quiet = TRUE;
+	showLobbyControl(page, textEntryChat, MenuStyle::ENTRY, LOBBY_LEFT, entryTop, LOBBY_WIDTH - LOBBY_ENTRY - 10.0f, LOBBY_ENTRY).hint
+		= getLobbyText(MenuText::MESSAGE);
+	MenuStyle::Look &send = showLobbyControl(page, buttonChat, MenuStyle::BUTTON, LOBBY_LEFT + LOBBY_WIDTH - LOBBY_ENTRY, entryTop, LOBBY_ENTRY, LOBBY_ENTRY);
+	send.title = UnicodeString(L" ");
+	send.paint = paintSendSign;
+
+	const Real create = 300.0f;
+	const UnicodeString join = getLobbyText(MenuText::DIRECT_JOIN);
+	const Real joinWidth = page.textWidth(join, 26.0f, MenuStyle::REGULAR) + 76.0f;
+	const Real right = LOBBY_LEFT + LOBBY_WIDTH;
+	showLobbyControl(page, buttonHost, MenuStyle::PRIMARY, right - create, footer, create, LOBBY_BUTTON).title = getLobbyText(MenuText::DIRECT_CREATE);
+	showLobbyControl(page, buttonJoin, MenuStyle::BUTTON, right - create - 16.0f - joinWidth, footer, joinWidth, LOBBY_BUTTON).title = join;
+
+	const UnicodeString back = getLobbyText(MenuText::BACK);
+	Real width = page.textWidth(back, 26.0f, MenuStyle::REGULAR) + 76.0f;
+	showLobbyControl(page, buttonBack, MenuStyle::BUTTON, LOBBY_LEFT, footer, width, LOBBY_BUTTON).title = back;
+	x = LOBBY_LEFT + width + 16.0f;
+	const UnicodeString direct = getLobbyText(MenuText::DIRECT_TITLE);
+	width = page.textWidth(direct, 26.0f, MenuStyle::REGULAR) + 76.0f;
+	showLobbyControl(page, buttonDirectConnect, MenuStyle::BUTTON, x, footer, width, LOBBY_BUTTON).title = direct;
+}
+
+/// Beside Direct Connect, when there is a match to go back to.
+static void showReturnButton()
+{
+	if (buttonReturn == nullptr)
+		return;
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	Real x, y, width, height;
+	page.getPlace(buttonDirectConnect, x, y, width, height);
+	const UnicodeString title(MatchReturn::getText(MatchReturn::TEXT_BUTTON));
+	x += width + 16.0f;
+	width = page.textWidth(title, 26.0f, MenuStyle::REGULAR) + 76.0f;
+	showLobbyControl(page, buttonReturn, MenuStyle::BUTTON, x, y, width, height).title = title;
+}
+
 void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 {
 	LANnextScreen = nullptr;
@@ -466,6 +609,9 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	listboxGames = TheWindowManager->winGetWindowFromId( nullptr, listboxGamesID );
 	staticTextGameInfo = TheWindowManager->winGetWindowFromId( nullptr, staticTextGameInfoID );
 	listboxPlayers->winSetTooltipFunc(playerTooltip);
+
+	if (MenuStyle::isActive())
+		openLook();
 
 	// Show Menu
 	layout->hide( FALSE );
@@ -576,6 +722,8 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	TheWindowManager->winSetFocus( textEntryChat );
 	CreateLANGameInfoWindow(staticTextGameInfo);
 	createReturnButton();
+	if (MenuStyle::isActive())
+		showReturnButton();
 
 	//TheShell->showShellMap(FALSE);
 	//shellmapOn = FALSE;
@@ -587,7 +735,7 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 	layout->hide(FALSE);
 	layout->bringForward();
 
-	justEntered = TRUE;
+	justEntered = !MenuStyle::isActive();
 	initialGadgetDelay = 2;
 	GameWindow *win = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("LanLobbyMenu.wnd:GadgetParent"));
 	if(win)
@@ -656,7 +804,7 @@ void LanLobbyMenuShutdown( WindowLayout *layout, void *userData )
 
 	LANSocketErrorDetected = FALSE;
 
-	if( popImmediate )
+	if( popImmediate || MenuStyle::isActive() )
 	{
 
 		shutdownComplete( layout );
