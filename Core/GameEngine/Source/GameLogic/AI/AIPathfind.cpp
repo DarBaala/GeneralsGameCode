@@ -190,6 +190,8 @@ void Pathfinder::reset()
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	m_ranOutOfCellInfos = false;
 	m_isRoughSearchComplete = false;
+	m_searchCellLimit = 0;
+	m_stoppedAtCellLimit = false;
 #endif
 
 	m_moveAlliesDepth = 0;
@@ -2703,13 +2705,22 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 		m_zoneManager.setAllPassable();
 	}
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+	// TheSuperHackers @performance Without a rough path the whole map is open to the detailed search, and a long way can take
+	// all cell infos, 150 ms per search. So give up early, try the way of the complete hierarchical search below, and only
+	// search everything if that finds nothing.
+	constexpr const Int CELLS_WITHOUT_ROUGH_PATH = 8000;
+	m_searchCellLimit = gotRoughPath ? 0 : CELLS_WITHOUT_ROUGH_PATH;
+#endif
 	Path *pat = internalFindPath(obj, locomotorSet, from, rawTo);
 
 #if !RETAIL_COMPATIBLE_PATHFINDING
+	m_searchCellLimit = 0;
+	const Bool stoppedAtCellLimit = m_stoppedAtCellLimit;
 	// TheSuperHackers @bugfix A long way round, for example to the other side of a canyon, needs more cells than there are cell
 	// infos. The search then ended without a path and the units waited at the edge for the rest of the match. The hierarchical
 	// search does find such a way, if it may leave a block at any of its cells, and the cells along it are few enough.
-	if (pat == nullptr && m_ranOutOfCellInfos && !gotRoughPath) {
+	if (pat == nullptr && (m_ranOutOfCellInfos || stoppedAtCellLimit) && !gotRoughPath) {
 		m_zoneManager.clearPassableFlags();
 		m_isRoughSearchComplete = true;
 		hPat = findHierarchicalPath(isHuman, locomotorSet, from, rawTo, false);
@@ -2719,6 +2730,10 @@ Path *Pathfinder::findPath( Object *obj, const LocomotorSet& locomotorSet, const
 			pat = internalFindPath(obj, locomotorSet, from, rawTo);
 		}	else {
 			m_zoneManager.setAllPassable();
+		}
+		if (pat == nullptr && stoppedAtCellLimit) {
+			m_zoneManager.setAllPassable();
+			pat = internalFindPath(obj, locomotorSet, from, rawTo);
 		}
 	}
 #endif
@@ -2745,6 +2760,7 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 #endif
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	m_ranOutOfCellInfos = false;
+	m_stoppedAtCellLimit = false;
 #endif
 
 	Bool centerInCell = true;
@@ -2949,6 +2965,12 @@ Path *Pathfinder::internalFindPath( Object *obj, const LocomotorSet& locomotorSe
 
 		cellCount += examineNeighboringCells(parentCell, goalCell, locomotorSet, isHuman, centerInCell, radius, startCellNdx, obj, NO_ATTACK);
 
+#if !RETAIL_COMPATIBLE_PATHFINDING
+		if (m_searchCellLimit > 0 && cellCount >= m_searchCellLimit) {
+			m_stoppedAtCellLimit = true;
+			break;
+		}
+#endif
 	}
 
 	// failure - goal cannot be reached

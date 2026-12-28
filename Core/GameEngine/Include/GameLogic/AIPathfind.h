@@ -405,6 +405,8 @@ private:
 #if !RETAIL_COMPATIBLE_PATHFINDING
 	Bool					m_ranOutOfCellInfos;				///< True if the last internalFindPath ended early, because no cell info was left.
 	Bool					m_isRoughSearchComplete;		///< True if the hierarchical search may leave a block at any of its cells.
+	Int						m_searchCellLimit;					///< The next internalFindPath gives up after this many cells. 0 is no limit.
+	Bool					m_stoppedAtCellLimit;				///< True if the last internalFindPath gave up at m_searchCellLimit.
 	ObjectID			m_moveAlliesObjects[MOVE_ALLIES_MAX_DEPTH];	///< Object of each active moveAllies call, by depth.
 #endif
 
