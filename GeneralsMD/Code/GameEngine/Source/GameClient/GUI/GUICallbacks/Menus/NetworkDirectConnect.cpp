@@ -762,8 +762,10 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 
 //			IP = IPlist->getIP();
 //		}
-		TheLAN->init();
+		// TheSuperHackers @fix The address comes first, as in the LAN lobby: init() opens the port on the address it has, and a new
+		// LANAPI has none, so the port was open on all addresses for a moment and Windows could ask about the firewall.
 		TheLAN->SetLocalIP(IP);
+		TheLAN->init();
 	}
 
 	UnsignedInt ip = TheLAN->GetLocalIP();
