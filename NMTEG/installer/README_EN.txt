@@ -22,8 +22,10 @@ What is installed:
 
 If one of these files was already in the game folder, the setup keeps a copy and
 puts it back on uninstall. Saves, replays and game settings (Options.ini) are
-not changed, except the line CameraWASD (tick box "camera with W, A, S, D"). If there is no Options.ini yet, one with high graphics and the
-screen resolution is created.
+not changed, except the line CameraWASD (tick box "camera with W, A, S, D") and,
+on the first install, the line Resolution: the game gets the resolution of the
+screen. An update does not change it. If there is no Options.ini yet, one with
+high graphics and the screen resolution is created.
 
 The original generalszh.exe is not changed. If the old 32-bit NMTEG Patch is
 found, the setup offers to remove it with its own uninstaller.

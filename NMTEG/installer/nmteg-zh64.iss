@@ -11,7 +11,8 @@
 ; ".none" mark if there was none), on a reinstall into {app}\NMTEG64\backup\run. If one fails, everything moved goes back,
 ; nothing is copied, setup shows a message and ends with an error (code 7 when silent). If the copying fails or is cancelled
 ; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
-; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd".
+; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd", and
+; on the first install of this patch the line Resolution (the size of the screen); an update or a repair leaves Resolution alone.
 ; A light setup (NMTEG-ZH64-Update-<version>.exe, /DNeeded="|<file name>|<file name>|") leaves out big files that are the same as in
 ; the last release. PrepareToInstall looks at each of them (size and SHA-256) before anything is changed and stops if one is
 ; missing or different; then the full setup is needed. release_files.ps1 finds out which files these are, build.cmd makes both.
@@ -69,6 +70,7 @@
 #define GameSub "NMTEG64"
 #define DataDir "NMTEG64"
 #define OldAppKey "{6B0C1C4E-3C1B-4E0B-9A57-7F2C52A0D6E1}_is1"
+#define OurAppKey "{9E3F6A21-5B7C-4D2E-8F14-3A6C0B9D7E52}_is1"
 #ifndef OutName
   #ifdef Needed
     #define OutName "NMTEG-ZH64-Update-" + PatchVersion
@@ -314,7 +316,7 @@ var
   Restarting: Boolean;
   { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
   MovedNames, MovedTo, MarksMade: TStringList;
-  Prepared, SameContra, CopyStarted, CopyDone, NoDesktop: Boolean;
+  Prepared, SameContra, CopyStarted, CopyDone, NoDesktop, FirstInstall: Boolean;
   { files that were read to the end in this run: path -> right or not }
   LookedAt, LookedRight: TStringList;
 
@@ -416,6 +418,20 @@ begin
     Result := 'Software\NMTEGTest\' + Key
   else
     Result := Key;
+end;
+
+{ This patch is not on the computer yet: no program and no saved files in the game folder, no entry in the list of programs.
+  Looked up before anything is changed. }
+function IsFirstInstall: Boolean;
+var
+  Key: String;
+begin
+  Key := RK('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#OurAppKey}');
+  Result := not Updating and not FileExists(ExpandConstant('{app}\{#GameSub}\{#ExeName}')) and not DirExists(ExpandConstant('{app}\{#DataDir}\backup'))
+    and not RegKeyExists(HKCU, Key);
+  if Result and not RegTest then
+    Result := not RegKeyExists(HKLM32, Key) and not RegKeyExists(HKLM64, Key);
+  Log('First install: ' + IntToStr(Ord(Result)));
 end;
 
 function GetSystemMetrics(Index: Integer): Integer;
@@ -1255,6 +1271,7 @@ begin
     exit;
   end;
   LookAtDesktop;
+  FirstInstall := IsFirstInstall;
   Prepared := True;
   FinishOldUndo;
 #ifdef ContraDir
@@ -1284,7 +1301,7 @@ begin
   Result := not FileExists(ExpandConstant('{app}\') + Name);
 end;
 
-{ The game picks low graphics on modern hardware by itself, so new players get proper defaults. An existing Options.ini stays as it is. }
+{ The game picks low graphics on modern hardware by itself, so new players get proper defaults. }
 function UserDataDir: String;
 var
   Leaf: String;
@@ -1308,19 +1325,18 @@ begin
     'StaticGameLOD = High' + #13#10, False);
 end;
 
-{ Tick box "wasd": sets the one line CameraWASD in Options.ini, every other byte of the file stays. Without the tick a
-  line that is there becomes "no", and nothing is added. }
-procedure SetCameraWasd(const Enable: Boolean);
+{ Sets one line in an existing Options.ini, every other byte of the file stays. Add: the line is added when it is missing. }
+procedure SetOption(const Key, Value: String; const Add: Boolean);
 var
-  Name, Value, Line, Eol: String;
-  Rest, Part, Text: AnsiString;
+  Name, Line, Eol: String;
+  Rest, Part, Text, Old: AnsiString;
   P: Integer;
   Found: Boolean;
 begin
   Name := UserDataDir + '\Options.ini';
   if not LoadStringFromFile(Name, Rest) then
     exit;
-  if Enable then Value := 'CameraWASD = yes' else Value := 'CameraWASD = no';
+  Old := Rest;
   Text := '';
   Found := False;
   while Length(Rest) > 0 do
@@ -1332,26 +1348,47 @@ begin
     Delete(Rest, 1, P);
     Line := String(Part);
     P := Pos('=', Line);
-    if (P > 0) and (Lowercase(Trim(Copy(Line, 1, P - 1))) = 'camerawasd') then
+    if (P > 0) and (Lowercase(Trim(Copy(Line, 1, P - 1))) = Lowercase(Key)) then
     begin
       Eol := '';
       if Pos(#13, Line) > 0 then Eol := #13;
       if Pos(#10, Line) > 0 then Eol := Eol + #10;
-      Part := AnsiString(Value + Eol);
+      Part := AnsiString(Key + ' = ' + Value + Eol);
       Found := True;
     end;
     Text := Text + Part;
   end;
   if not Found then
   begin
-    if not Enable then
+    if not Add then
       exit;
     if (Length(Text) > 0) and (Text[Length(Text)] <> #10) then
       Text := Text + #13#10;
-    Text := Text + AnsiString(Value) + #13#10;
+    Text := Text + AnsiString(Key + ' = ' + Value) + #13#10;
   end;
-  if not SaveStringToFile(Name, Text, False) then
-    Log('Could not write CameraWASD into ' + Name);
+  if (Text <> Old) and not SaveStringToFile(Name, Text, False) then
+    Log('Could not write ' + Key + ' into ' + Name);
+end;
+
+{ Tick box "wasd". Without the tick a line that is there becomes "no", and nothing is added. }
+procedure SetCameraWasd(const Enable: Boolean);
+begin
+  if Enable then
+    SetOption('CameraWASD', 'yes', True)
+  else
+    SetOption('CameraWASD', 'no', False);
+end;
+
+{ First install: an Options.ini of the old game often has a small size, so it gets the current size of the primary monitor. }
+procedure SetScreenSize;
+var
+  Width, Height: Integer;
+begin
+  Width := GetSystemMetrics(0);
+  Height := GetSystemMetrics(1);
+  Log('Screen: ' + IntToStr(Width) + ' x ' + IntToStr(Height));
+  if (Width >= 800) and (Width <= 16384) and (Height >= 600) and (Height <= 16384) then
+    SetOption('Resolution', IntToStr(Width) + ' ' + IntToStr(Height), True);
 end;
 
 { After an update the game opens again. A setup with administrator rights leaves that to Explorer: the game must not get them. }
@@ -1419,6 +1456,8 @@ begin
       Log('Shortcuts not looked at: ' + GetExceptionMessage);
     end;
     WriteDefaultOptions;
+    if FirstInstall then
+      SetScreenSize;
     if not Updating then
       SetCameraWasd(WizardIsTaskSelected('wasd'));
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then

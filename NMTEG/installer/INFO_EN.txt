@@ -10,8 +10,10 @@ https://t.me/generals_nmteg
   the main menu switches between Zero Hour and Contra.
 - "Play with friends": over the internet with a code through Epic Online
   Services (separate program NMTEGRooms.exe, details in README_EN.txt).
-- Replaced files are kept and put back on uninstall. Saves, replays and
-  settings are not changed, except the choice "camera with W, A, S, D".
+- Replaced files are kept and put back on uninstall. Saves and
+  replays are not changed. In the settings only the choice "camera with
+  W, A, S, D" and, on the first install, the resolution (that of the
+  screen) are set.
 - Start: the "Generals NMTEG" shortcut. The "Play" button in Steam
   starts the original game.
 - The setup is not signed: Windows may warn about an unknown publisher.
