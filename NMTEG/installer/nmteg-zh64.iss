@@ -60,6 +60,8 @@
 ; the line in NeededProblem ([Code]) for one of them
 #define NeededLine(str Path, str Source) "  if (Result = '') and not IsRight(Dir + '" + Path + "', " + Str(FileSize(Source)) + ", '" + GetSHA256OfFile(Source) + "') then Result := '" + Path + "';"
 #define ExeName "zh_nmteg64.exe"
+; the icon of the shortcuts: a file with a name that Windows has no old picture of (the exe had another icon before 3.1.0)
+#define IconName "GeneralsNMTEG.ico"
 #define GameSub "NMTEG64"
 #define DataDir "NMTEG64"
 #define OldAppKey "{6B0C1C4E-3C1B-4E0B-9A57-7F2C52A0D6E1}_is1"
@@ -185,6 +187,7 @@ Name: "wasd"; Description: "{cm:Wasd}"; GroupDescription: "{cm:WasdGroup}"
 [Files]
 ; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
 Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags: ignoreversion
+Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; DestName: "{#IconName}"; Flags: ignoreversion
 ; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
 Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
@@ -258,8 +261,9 @@ Type: filesandordirs; Name: "{app}\{#DataDir}\backup\run"
 
 [Icons]
 ; in /TestMode the shortcuts go to /TestDesktop and /TestPrograms, never to the user's desktop or Start menu
-Name: "{code:DesktopDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#ExeName}"
-Name: "{code:ProgramsDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#ExeName}"
+; a desktop shortcut that the player deleted does not come back with an update
+Name: "{code:DesktopDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#IconName}"; Check: DesktopWanted
+Name: "{code:ProgramsDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; IconFilename: "{app}\{#GameSub}\{#IconName}"
 
 [Run]
 Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; Description: "{cm:RunGame}"; Flags: postinstall nowait skipifsilent unchecked; Check: not TestMode
@@ -297,14 +301,14 @@ var
   Restarting: Boolean;
   { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
   MovedNames, MovedTo, MarksMade: TStringList;
-  Prepared, SameContra, CopyStarted, CopyDone: Boolean;
+  Prepared, SameContra, CopyStarted, CopyDone, NoDesktop: Boolean;
   { files that were read to the end in this run: path -> right or not }
   LookedAt, LookedRight: TStringList;
 
 { Test switches (for TESTPLAN.md; harmless in normal use):
   /TestMode=1          test run: registry only from HKCU\Software\NMTEGTest\<usual path>, Steam only from /SteamRoot,
                        drive search only below /ScanRoot, no usual launcher folders, no entry in the list of programs,
-                       shortcuts only to /TestDesktop and /TestPrograms, Options.ini only to /TestDocs, never runas
+                       shortcuts only to /TestDesktop, /TestPrograms and /TestPins, Options.ini only to /TestDocs, never runas
   /UPDATE=1            (not a test) started by the game after the player agreed to update: waits for the game to end, keeps
                        the camera keys as the player set them, opens the game again
   /FindOnly=<file>     only search for the game, write the found folders to <file>, end without a window
@@ -346,6 +350,51 @@ end;
 function ProgramsDir(Param: String): String;
 begin
   Result := TestPlace('TestPrograms', '{userprograms}');
+end;
+
+{ Our game was here before, but its shortcut is not on the desktop: the player removed it. Looked up before anything is changed. }
+procedure LookAtDesktop;
+var
+  Desktop: String;
+begin
+  Desktop := AddBackslash(DesktopDir(''));
+  NoDesktop := FileExists(ExpandConstant('{app}\{#GameSub}\{#ExeName}')) and not FileExists(Desktop + CustomMessage('Shortcut') + '.lnk')
+    and not FileExists(Desktop + 'Zero Hour 64 (NMTEG).lnk');
+end;
+
+function DesktopWanted: Boolean;
+begin
+  Result := not NoDesktop;
+end;
+
+{ The new icon for our other shortcuts too: renamed ones on the desktop and the one that the player pinned to the taskbar. Only
+  those that start our exe; everything else in them stays. }
+procedure SetIcons(const Dir: String);
+var
+  Find: TFindRec;
+  Shell, Link: Variant;
+  Icon: String;
+begin
+  Icon := ExpandConstant('{app}\{#GameSub}\{#IconName}') + ',0';
+  if FindFirst(AddBackslash(Dir) + '*.lnk', Find) then
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    repeat
+      try
+        Link := Shell.CreateShortcut(AddBackslash(Dir) + Find.Name);
+        if (CompareText(Link.TargetPath, ExpandConstant('{app}\{#GameSub}\{#ExeName}')) = 0) and (CompareText(Link.IconLocation, Icon) <> 0) then
+        begin
+          Link.IconLocation := Icon;
+          Link.Save;
+          Log('New icon: ' + Find.Name);
+        end;
+      except
+        Log('Icon of ' + Find.Name + ' not changed: ' + GetExceptionMessage);
+      end;
+    until not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
 end;
 
 function RK(const Key: String): String;
@@ -1190,6 +1239,7 @@ begin
       Result := CustomMessage('NoWrite');
     exit;
   end;
+  LookAtDesktop;
   Prepared := True;
   FinishOldUndo;
 #ifdef ContraDir
@@ -1346,6 +1396,12 @@ begin
     begin
       I := I + 1;
       Sleep(300);
+    end;
+    try
+      SetIcons(DesktopDir(''));
+      SetIcons(TestPlace('TestPins', '{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'));
+    except
+      Log('Shortcuts not looked at: ' + GetExceptionMessage);
     end;
     WriteDefaultOptions;
     if not Updating then
