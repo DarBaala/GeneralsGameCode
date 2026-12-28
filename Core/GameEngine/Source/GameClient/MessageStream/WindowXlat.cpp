@@ -151,6 +151,18 @@ static GameWindowMessage rawMouseToWindowMessage( const GameMessage *msg )
 
 }
 
+/** TheSuperHackers @bugfix DarBaala 28/12/2026 A double click on a button that opens another page of the menus also pressed
+	* the button that the new page has at the same place: "Exit" of the score screen or "Accept" of the map list, and the
+	* next battle started at once. The second half only counts for the window that got the first one. */
+static Bool isSecondClickOnOtherWindow( GameMessage::Type type, const ICoord2D &pos )
+{
+	static const GameWindow *firstWindow = nullptr;	///< only compared, it may be gone
+	if( type == GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN )
+		firstWindow = TheWindowManager->getWindowUnderCursor( pos.x, pos.y );
+	return type == GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK && TheShell && TheShell->isShellActive()
+		&& TheWindowManager->getWindowUnderCursor( pos.x, pos.y ) != firstWindow;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
@@ -250,7 +262,7 @@ GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage 
 
 			// process the mouse event position
 			GameWindowMessage gwm = rawMouseToWindowMessage( msg );
-			if( TheWindowManager )
+			if( TheWindowManager && !isSecondClickOnOtherWindow( msg->getType(), mousePos ) )
 				returnCode = TheWindowManager->winProcessMouseEvent( gwm, &mousePos, nullptr );
 
 			if( TheShell && TheShell->isShellActive() )
