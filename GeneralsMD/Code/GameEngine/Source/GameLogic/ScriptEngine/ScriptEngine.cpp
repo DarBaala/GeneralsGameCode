@@ -5369,17 +5369,7 @@ void ScriptEngine::reset()
 	_updateCurrentParticleCap();
 
 	// delete and clear all sequential scripts.
-	VecSequentialScriptPtrIt seqScriptIt = m_sequentialScripts.begin();
-	while (seqScriptIt != m_sequentialScripts.end()) {
-		SequentialScript* seqScript = *seqScriptIt;
-		while (seqScript != nullptr) {
-			SequentialScript* scriptToDelete = seqScript;
-			seqScript = seqScript->m_nextScriptInSequence;
-			deleteInstance(scriptToDelete);
-		}
-		++seqScriptIt;
-	}
-	m_sequentialScripts.clear();
+	deleteAllSequentialScripts();
 
 	// clear out all the lists of object types that were in the old map.
 	for (AllObjectTypesIt it = m_allObjectTypeLists.begin(); it != m_allObjectTypeLists.end(); it = m_allObjectTypeLists.begin() ) {
@@ -7771,6 +7761,67 @@ void ScriptEngine::appendSequentialScript(const SequentialScript *scriptToSequen
 	}
 
 	// do not delete either of these here.
+}
+
+void ScriptEngine::deleteAllSequentialScripts()
+{
+	VecSequentialScriptPtrIt seqScriptIt = m_sequentialScripts.begin();
+	while (seqScriptIt != m_sequentialScripts.end()) {
+		SequentialScript* seqScript = *seqScriptIt;
+		while (seqScript != nullptr) {
+			SequentialScript* scriptToDelete = seqScript;
+			seqScript = seqScript->m_nextScriptInSequence;
+			deleteInstance(scriptToDelete);
+		}
+		++seqScriptIt;
+	}
+	m_sequentialScripts.clear();
+}
+
+void ScriptEngine::friend_saveSequentialScripts( Xfer *xfer )
+{
+	UnsignedInt count = 0;
+	for (VecSequentialScriptPtrIt it = m_sequentialScripts.begin(); it != m_sequentialScripts.end(); ++it) {
+		if (*it)
+			++count;
+	}
+	xfer->xferUnsignedInt( &count );
+	for (VecSequentialScriptPtrIt it = m_sequentialScripts.begin(); it != m_sequentialScripts.end(); ++it) {
+		for (SequentialScript *seqScript = *it; seqScript; seqScript = seqScript->m_nextScriptInSequence) {
+			xfer->xferSnapshot( seqScript );
+			Bool more = seqScript->m_nextScriptInSequence != nullptr;
+			xfer->xferBool( &more );
+		}
+	}
+}
+
+void ScriptEngine::friend_loadSequentialScripts( Xfer *xfer )
+{
+	deleteAllSequentialScripts();
+	UnsignedInt count = 0;
+	xfer->xferUnsignedInt( &count );
+	try {
+		for (UnsignedInt i = 0; i < count; ++i) {
+			SequentialScript *previous = nullptr;
+			Bool more = TRUE;
+			while (more) {
+				SequentialScript *seqScript = newInstance( SequentialScript );
+				if (previous)
+					previous->m_nextScriptInSequence = seqScript;
+				else
+					m_sequentialScripts.push_back( seqScript );
+				previous = seqScript;
+				xfer->xferSnapshot( seqScript );
+				if (seqScript->m_scriptToExecuteSequentially == nullptr)
+					throw SC_INVALID_DATA;
+				xfer->xferBool( &more );
+			}
+		}
+	} catch (...) {
+		// A script that is only half loaded must not run until the full resync.
+		deleteAllSequentialScripts();
+		throw;
+	}
 }
 
 void ScriptEngine::removeSequentialScript(SequentialScript *scriptToRemove)

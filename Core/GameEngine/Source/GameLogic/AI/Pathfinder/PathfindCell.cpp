@@ -222,6 +222,18 @@ void PathfindCell::releaseInfo()
 
 }
 
+void PathfindCell::friend_releaseUnmarkedInfo()
+{
+#if !RETAIL_COMPATIBLE_PATHFINDING_ALLOCATION	// otherwise the info also holds the obstacle
+	if (m_info == nullptr || m_flags != NO_UNITS || m_aircraftGoal)
+		return;
+	if (m_info->m_prevOpen || m_info->m_nextOpen || m_info->m_open || m_info->m_closed)
+		return;
+	PathfindCellInfo::releaseACellInfo(m_info);
+	m_info = nullptr;
+#endif
+}
+
 /**
  * Sets the goal unit into the info record for a cell.
  */

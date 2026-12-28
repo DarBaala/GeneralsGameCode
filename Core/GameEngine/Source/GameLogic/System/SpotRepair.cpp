@@ -91,17 +91,18 @@ namespace
 		SUB_PATHFINDER,	// the light checksum of the pathfinder (its queue of path requests): repaired
 		SUB_GRID,				// the marks of the units in the pathfinder grid: repaired
 		SUB_AI_SCRIPTS,	// the state of the scripts of the computer players: repaired
+		SUB_SEQUENTIAL,	// the scripts that teams and units run step by step: repaired
 		SUB_COUNT
 	};
 
-	const char *const SUB_NAMES[SUB_COUNT] = { "seed", "next id", "object order", "shroud", "teams", "AI", "caves", "scripts", "pathfinder", "pathfinder grid", "AI scripts" };
+	const char *const SUB_NAMES[SUB_COUNT] = { "seed", "next id", "object order", "shroud", "teams", "AI", "caves", "scripts", "pathfinder", "pathfinder grid", "AI scripts", "sequential scripts" };
 
 	Bool isRepairedPart(Int sub)
 	{
 		if (sub == SUB_AI)
 			return AI::friend_canLoadGroups();
 		return sub == SUB_SEED || sub == SUB_NEXT_ID || sub == SUB_ORDER || sub == SUB_PARTITION || sub == SUB_PATHFINDER || sub == SUB_TEAMS || sub == SUB_GRID
-			|| sub == SUB_AI_SCRIPTS;
+			|| sub == SUB_AI_SCRIPTS || sub == SUB_SEQUENTIAL;
 	}
 
 	// The scripts of the skirmish AI players run the same everywhere. The neutral and civilian sides also have scripts
@@ -542,6 +543,28 @@ namespace
 		}
 	}
 
+	// A cell under a structure keeps its search record after the last unit or aircraft has left it. The rough path search may
+	// leave a block only at a cell with a record, so records that only one computer has would lead units another way there.
+	void releaseUnmarkedCells()
+	{
+		Pathfinder *pathfinder = TheAI->pathfinder();
+		const ICoord2D *extent = pathfinder->getExtent();
+		for (Int layer = LAYER_GROUND; layer <= LAYER_LAST; ++layer)
+		{
+			if (!pathfinder->friend_isLayerUsed(layer))
+				continue;
+			for (Int y = 0; y <= extent->y; ++y)
+			{
+				for (Int x = 0; x <= extent->x; ++x)
+				{
+					PathfindCell *cell = pathfinder->getCell((PathfindLayerEnum)layer, x, y);
+					if (cell != nullptr)
+						cell->friend_releaseUnmarkedInfo();
+				}
+			}
+		}
+	}
+
 	void saveSnapshot(Snapshot *snapshot, Bytes &data)
 	{
 		XferMemorySave xfer;
@@ -583,6 +606,15 @@ namespace
 			xfer.xferSnapshot(scripts);
 		}
 		xfer.close();
+	}
+
+	void saveSequentialScripts(Bytes &data)
+	{
+		XferMemorySave xfer;
+		xfer.open("spot");
+		TheScriptEngine->friend_saveSequentialScripts(&xfer);
+		xfer.close();
+		data.swap(xfer.m_data);
 	}
 
 	UnsignedInt hashObject(Object *obj)
@@ -971,6 +1003,8 @@ void SpotRepair::buildTable(Bytes &table, AsciiString *timing)
 		Bytes data;
 		saveAiScripts(data);
 		sub[SUB_AI_SCRIPTS] = hashBytes(data);
+		saveSequentialScripts(data);
+		sub[SUB_SEQUENTIAL] = hashBytes(data);
 	}
 	SPOT_LAP("scripts");
 	for (Int i = 0; i < SUB_COUNT; ++i)
@@ -1019,6 +1053,7 @@ Bool SpotRepair::buildPacket(const Bytes &hostTableData, const std::vector<Bytes
 	Bool sendGrid = FALSE;
 	Bool sendGroups = FALSE;
 	Bool sendAiScripts = FALSE;
+	Bool sendSequential = FALSE;
 	Bool structuresDiffer = FALSE;
 	std::set<Int> playerParts;	// player * PLAYER_HASH_COUNT + part
 	Int extraCount = 0;
@@ -1054,6 +1089,8 @@ Bool SpotRepair::buildPacket(const Bytes &hostTableData, const std::vector<Bytes
 				sendGroups = TRUE;
 			else if (i == SUB_AI_SCRIPTS)
 				sendAiScripts = TRUE;
+			else if (i == SUB_SEQUENTIAL)
+				sendSequential = TRUE;
 			else if (!isRepairedPart(i))
 				full = TRUE;
 		}
@@ -1215,6 +1252,12 @@ Bool SpotRepair::buildPacket(const Bytes &hostTableData, const std::vector<Bytes
 		Bytes data;
 		if (sendAiScripts)
 			saveAiScripts(data);
+		writer.putBytes(data);
+	}
+	{
+		Bytes data;
+		if (sendSequential)
+			saveSequentialScripts(data);
 		writer.putBytes(data);
 	}
 
@@ -1382,6 +1425,8 @@ Bool SpotRepair::applyPacket(const Bytes &packet, AsciiString &report)
 		const UnsignedByte *groupsData = reader.getBlock(groupsSize);
 		UnsignedInt aiScriptsSize;
 		const UnsignedByte *aiScriptsData = reader.getBlock(aiScriptsSize);
+		UnsignedInt sequentialSize;
+		const UnsignedByte *sequentialData = reader.getBlock(sequentialSize);
 
 		// Teams before the objects, so that a team only the packet router has exists when its members come, and
 		// again after them, because the objects join their teams when they load.
@@ -1500,6 +1545,15 @@ Bool SpotRepair::applyPacket(const Bytes &packet, AsciiString &report)
 		}
 		if (aiScriptsData != nullptr && aiScriptsSize > 0)
 			loadAiScripts(aiScriptsData, aiScriptsSize);
+		// They refer to teams, so after the teams. A unit or team that died only here has lost its scripts.
+		if (sequentialData != nullptr && sequentialSize > 0)
+		{
+			XferMemoryLoad xfer(sequentialData, sequentialSize);
+			xfer.open("spot");
+			xfer.setOptions(XO_NO_POST_PROCESSING);
+			TheScriptEngine->friend_loadSequentialScripts(&xfer);
+			xfer.close();
+		}
 
 		// The packet router adds its table after the repair to the packet it sends.
 		if (reader.isOk() && !reader.isAtEnd())
@@ -1564,6 +1618,7 @@ Bool SpotRepair::applyPacket(const Bytes &packet, AsciiString &report)
 		// Last, after everything that marks in the grid.
 		if (gridSent)
 			loadGrid(gridData, gridData != nullptr ? gridSize : 0);
+		releaseUnmarkedCells();
 
 		// The same order of objects and updates as at the packet router.
 		std::vector<Object *> order;

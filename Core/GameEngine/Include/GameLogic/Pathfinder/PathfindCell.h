@@ -128,6 +128,8 @@ public:
 	Bool isBlockedByAlly() const;
 	void setBlockedByAlly(Bool blocked);
 
+	void friend_releaseUnmarkedInfo();	///< TheSuperHackers @feature For the spot repair: releases the info of a cell without units, also under a structure
+
 	Bool getOpen() const {return m_info->m_open;}
 	Bool getClosed() const {return m_info->m_closed;}
 	UnsignedInt getCostSoFar() const {return m_info->m_costSoFar;}

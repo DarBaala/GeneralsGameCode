@@ -235,6 +235,10 @@ public:
 	void removeAllSequentialScripts(Object *obj);
 	void removeAllSequentialScripts(Team *team);
 
+	/// TheSuperHackers @feature For the spot repair: the sequential scripts with those that wait behind them, which a save game leaves out.
+	void friend_saveSequentialScripts( Xfer *xfer );
+	void friend_loadSequentialScripts( Xfer *xfer );	///< replaces the ones of this computer
+
 	AsciiString getStats(Real *curTime, Real *script1Time, Real *script2Time);
 
 	virtual void newMap(  );	///< reset script engine for new map
@@ -416,6 +420,7 @@ protected:
 
 	VecSequentialScriptPtr m_sequentialScripts;
 
+	void deleteAllSequentialScripts();
 	void evaluateAndProgressAllSequentialScripts();
 	VecSequentialScriptPtrIt cleanupSequentialScript(VecSequentialScriptPtrIt it, Bool cleanDanglers);
 
