@@ -61,6 +61,17 @@ IDI_ApplicationIcon     ICON    DISCARDABLE     "GENERALS.ICO"
 // Add manifest to specify that the app is DPI aware and prevent forced scaling by the system
 1 24 "app.manifest"
 
+// The pictures of the menus, see MenuStyle::Picture
+PICTURE_VICTORY                  RCDATA  "Pictures/victory.png"
+PICTURE_DEFEAT                   RCDATA  "Pictures/defeat.png"
+PICTURE_UNITS_BUILT              RCDATA  "Pictures/units-built.png"
+PICTURE_UNITS_LOST               RCDATA  "Pictures/units-lost.png"
+PICTURE_UNITS_DESTROYED          RCDATA  "Pictures/units-destroyed.png"
+PICTURE_BUILDINGS_BUILT          RCDATA  "Pictures/buildings-built.png"
+PICTURE_BUILDINGS_LOST           RCDATA  "Pictures/buildings-lost.png"
+PICTURE_BUILDINGS_DESTROYED      RCDATA  "Pictures/buildings-destroyed.png"
+PICTURE_RESOURCES                RCDATA  "Pictures/resources.png"
+
 
 #ifndef APSTUDIO_INVOKED
 /////////////////////////////////////////////////////////////////////////////

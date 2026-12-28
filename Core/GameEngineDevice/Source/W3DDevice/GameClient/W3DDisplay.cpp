@@ -71,6 +71,8 @@ static void drawFramerateBar();
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/ModelState.h"
 #include "Lib/BaseType.h"
+#include <stb_image.h>
+
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
@@ -3115,6 +3117,39 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 
 Image *W3DDisplay::createMaskImage( Int width, Int height, const UnsignedByte *opacity )
 {
+	std::vector<UnsignedInt> pixels(width * height);
+	for (size_t i = 0; i < pixels.size(); ++i)
+		pixels[i] = ((UnsignedInt)opacity[i] << 24) | 0x00FFFFFF;
+	return createColorImage(width, height, &pixels[0]);
+}
+
+//============================================================================
+// W3DDisplay::readPicture
+//============================================================================
+
+Bool W3DDisplay::readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels )
+{
+	const HRSRC resource = FindResourceA(nullptr, name, RT_RCDATA);
+	const HGLOBAL data = resource != nullptr ? LoadResource(nullptr, resource) : nullptr;
+	if (data == nullptr)
+		return FALSE;
+	int channels = 0;
+	unsigned char *bytes = stbi_load_from_memory((const unsigned char *)LockResource(data), (int)SizeofResource(nullptr, resource), &width, &height, &channels, 4);
+	if (bytes == nullptr)
+		return FALSE;
+	pixels.resize(width * height);
+	for (size_t i = 0; i < pixels.size(); ++i)
+		pixels[i] = ((UnsignedInt)bytes[i * 4 + 3] << 24) | (bytes[i * 4] << 16) | (bytes[i * 4 + 1] << 8) | bytes[i * 4 + 2];
+	stbi_image_free(bytes);
+	return TRUE;
+}
+
+//============================================================================
+// W3DDisplay::createColorImage
+//============================================================================
+
+Image *W3DDisplay::createColorImage( Int width, Int height, const UnsignedInt *pixels )
+{
 	Int textureWidth = 1;
 	Int textureHeight = 1;
 	while (textureWidth < width)
@@ -3139,8 +3174,9 @@ Image *W3DDisplay::createMaskImage( Int width, Int height, const UnsignedByte *o
 		UnsignedInt *line = (UnsignedInt *)(bits + y * pitch);
 		for (Int x = 0; x < textureWidth; ++x)
 		{
-			const UnsignedInt alpha = x < width && y < height ? opacity[y * width + x] : 0;
-			line[x] = (alpha << 24) | 0x00FFFFFF;
+			// around the picture its edge goes on without opacity, so the smoothing brings no other color in
+			const UnsignedInt pixel = pixels[min(y, height - 1) * width + min(x, width - 1)];
+			line[x] = x < width && y < height ? pixel : pixel & 0x00FFFFFF;
 		}
 	}
 	surface->Unlock();

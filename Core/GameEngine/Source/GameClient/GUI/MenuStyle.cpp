@@ -240,6 +240,10 @@ namespace
 			{ 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 0.0f },
 			{ 0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 1.0f },
 			{ 0.0f, 0.55f, 0.36f, 1.0f, 1.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 		};
 		memcpy(points, s_points[icon], sizeof(s_points[icon]));
 	}
@@ -277,6 +281,36 @@ namespace
 			for (Int y = 1; y < height; ++y)
 				memcpy(&opacity[y * width], &opacity[0], width);
 		}
+		else if (icon == ICON_GLOW)
+		{
+			for (Int y = 0; y < height; ++y)
+			{
+				for (Int x = 0; x < width; ++x)
+				{
+					const Real dx = ((Real)x + 0.5f) / (Real)width * 2.0f - 1.0f;
+					const Real dy = ((Real)y + 0.5f) / (Real)height * 2.0f - 1.0f;
+					const Real part = max(0.0f, 1.0f - sqrtf(dx * dx + dy * dy));
+					opacity[y * width + x] = (UnsignedByte)roundToInt(255.0f * part * part * (3.0f - 2.0f * part));
+				}
+			}
+		}
+		else if (icon == ICON_DISC || icon == ICON_RING)
+		{
+			const Real radius = (Real)min(width, height) * 0.5f;
+			for (Int y = 0; y < height; ++y)
+			{
+				for (Int x = 0; x < width; ++x)
+				{
+					const Real dx = (Real)x + 0.5f - (Real)width * 0.5f;
+					const Real dy = (Real)y + 0.5f - (Real)height * 0.5f;
+					const Real distance = sqrtf(dx * dx + dy * dy);
+					Real part = clamp(0.0f, radius - distance + 0.5f, 1.0f);
+					if (icon == ICON_RING)
+						part = min(part, clamp(0.0f, distance - (radius - stroke) + 0.5f, 1.0f));
+					opacity[y * width + x] = (UnsignedByte)roundToInt(255.0f * part);
+				}
+			}
+		}
 		else
 		{
 			Real p[6];
@@ -301,6 +335,88 @@ namespace
 		Image *image = TheDisplay->createMaskImage(width, height, &opacity[0]);
 		s_icons[key] = image;
 		return image;
+	}
+
+	const char *const s_pictureNames[PICTURE_COUNT] =
+	{
+		"PICTURE_VICTORY", "PICTURE_DEFEAT",
+		"PICTURE_UNITS_BUILT", "PICTURE_UNITS_LOST", "PICTURE_UNITS_DESTROYED",
+		"PICTURE_BUILDINGS_BUILT", "PICTURE_BUILDINGS_LOST", "PICTURE_BUILDINGS_DESTROYED", "PICTURE_RESOURCES",
+	};
+
+	/// The picture reduced to the size it is drawn with: each pixel is the mean of the area below it.
+	void resizePicture(const std::vector<UnsignedInt> &source, Int sourceWidth, Int sourceHeight, std::vector<UnsignedInt> &target, Int width, Int height)
+	{
+		target.resize(width * height);
+		const Real stepX = (Real)sourceWidth / (Real)width;
+		const Real stepY = (Real)sourceHeight / (Real)height;
+		for (Int y = 0; y < height; ++y)
+		{
+			const Real top = (Real)y * stepY;
+			const Real bottom = max(top + 1.0f, top + stepY);
+			for (Int x = 0; x < width; ++x)
+			{
+				const Real left = (Real)x * stepX;
+				const Real right = max(left + 1.0f, left + stepX);
+				Real area = 0.0f;
+				Real sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };	// blue, green, red (each times the opacity), opacity
+				for (Int sy = (Int)top; sy < sourceHeight && (Real)sy < bottom; ++sy)
+				{
+					const Real partY = min(bottom, (Real)(sy + 1)) - max(top, (Real)sy);
+					for (Int sx = (Int)left; sx < sourceWidth && (Real)sx < right; ++sx)
+					{
+						const Real part = partY * (min(right, (Real)(sx + 1)) - max(left, (Real)sx));
+						const UnsignedInt pixel = source[sy * sourceWidth + sx];
+						const Real alpha = part * (Real)(pixel >> 24);
+						for (Int i = 0; i < 3; ++i)
+							sum[i] += alpha * (Real)((pixel >> (i * 8)) & 0xFF);
+						sum[3] += alpha;
+						area += part;
+					}
+				}
+				UnsignedInt result = 0;
+				if (sum[3] > 0.0f)
+				{
+					for (Int i = 0; i < 3; ++i)
+						result |= (UnsignedInt)clamp(0, roundToInt(sum[i] / sum[3]), 255) << (i * 8);
+					result |= (UnsignedInt)clamp(0, roundToInt(sum[3] / area), 255) << 24;
+				}
+				target[y * width + x] = result;
+			}
+		}
+	}
+
+	/// width and height: the box in pixels, on return the size of the picture in it.
+	const Image *getPicture(Picture picture, Int &width, Int &height)
+	{
+		IconKey key;
+		key.icon = ICON_COUNT + picture;
+		key.width = width;
+		key.height = height;
+		IconMap::const_iterator found = s_icons.find(key);
+		if (found == s_icons.end())
+		{
+			Image *image = nullptr;
+			std::vector<UnsignedInt> source;
+			Int sourceWidth = 0;
+			Int sourceHeight = 0;
+			if (TheDisplay->readPicture(s_pictureNames[picture], sourceWidth, sourceHeight, source))
+			{
+				const Real scale = min((Real)width / (Real)sourceWidth, (Real)height / (Real)sourceHeight);
+				const Int fittingWidth = max(1, roundToInt((Real)sourceWidth * scale));
+				const Int fittingHeight = max(1, roundToInt((Real)sourceHeight * scale));
+				std::vector<UnsignedInt> fitting;
+				resizePicture(source, sourceWidth, sourceHeight, fitting, fittingWidth, fittingHeight);
+				image = TheDisplay->createColorImage(fittingWidth, fittingHeight, &fitting[0]);
+			}
+			found = s_icons.insert(std::make_pair(key, image)).first;
+		}
+		if (found->second != nullptr)
+		{
+			width = found->second->getImageWidth();
+			height = found->second->getImageHeight();
+		}
+		return found->second;
 	}
 }
 
@@ -349,6 +465,24 @@ void Page::place(GameWindow *window, Real x, Real y, Real width, Real height) co
 	const Int top = pixelY(y);
 	window->winSetPosition(left - parentX, top - parentY);
 	window->winSetSize(max(1, pixelX(x + width) - left), max(1, pixelY(y + height) - top));
+}
+
+void Page::getPlace(GameWindow *window, Real &x, Real &y, Real &width, Real &height) const
+{
+	Int left = 0, top = 0, w = 0, h = 0;
+	window->winGetScreenPosition(&left, &top);
+	window->winGetSize(&w, &h);
+	if (BitIsSet(window->winGetStyle(), GWS_COMBO_BOX))
+	{
+		const ComboBoxData *combo = (const ComboBoxData *)window->winGetUserData();
+		Int unused = 0;
+		if (combo->listBox != nullptr && !combo->listBox->winIsHidden())
+			combo->editBox->winGetSize(&unused, &h);	// the window is higher while the list is open
+	}
+	x = ((Real)left - m_left) / m_scale;
+	y = (Real)top / m_scale;
+	width = (Real)w / m_scale;
+	height = (Real)h / m_scale;
 }
 
 void Page::placeFullScreen(GameWindow *window)
@@ -402,6 +536,26 @@ void Page::icon(Icon icon, Real x, Real y, Real width, Real height, Color color)
 	const Int left = pixelX(x);
 	const Int top = pixelY(y);
 	TheDisplay->drawImage(image, left, top, left + w, top + h, color);
+}
+
+void Page::picture(Picture picture, Real x, Real y, Real width, Real height, Real opacity) const
+{
+	const Int boxWidth = pixels(width);
+	const Int boxHeight = pixels(height);
+	Int w = boxWidth;
+	Int h = boxHeight;
+	const Image *image = getPicture(picture, w, h);
+	if (image == nullptr)
+		return;
+	const Int left = pixelX(x) + (boxWidth - w) / 2;
+	const Int top = pixelY(y) + (boxHeight - h) / 2;
+	TheDisplay->drawImage(image, left, top, left + w, top + h, fade(WHITE, opacity));
+}
+
+void Page::glow(Real centerX, Real centerY, Real width, Real height, Color color) const
+{
+	TheDisplay->drawImage(getIcon(ICON_GLOW, 256, 256, 0.0f), pixelX(centerX - width * 0.5f), pixelY(centerY - height * 0.5f),
+		pixelX(centerX + width * 0.5f), pixelY(centerY + height * 0.5f), color);
 }
 
 void Page::image(const Image *image, Real x, Real y, Real width, Real height, Bool centered) const
@@ -593,10 +747,14 @@ namespace
 				break;
 
 			case SEGMENT:
-				page.fill(b.x, b.y, b.width, b.height, look.selected ? WHITE : hot ? FIELD_HOVER : (Color)0x14FFFFFF);
-				page.text(title, b.x + 4.0f, b.y, b.width - 8.0f, b.height, getSize(look, 21.0f), look.selected ? SEMIBOLD : REGULAR,
-					look.selected ? (Color)0xFF0B1520 : hot ? WHITE : (Color)0xFFB9C6D4, CENTER);
+			{
+				const Bool selected = look.selected || (BitIsSet(window->winGetStyle(), GWS_RADIO_BUTTON)
+					&& BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_SELECTED));
+				page.fill(b.x, b.y, b.width, b.height, selected ? WHITE : hot ? FIELD_HOVER : (Color)0x14FFFFFF);
+				page.text(title, b.x + 4.0f, b.y, b.width - 8.0f, b.height, getSize(look, 21.0f), selected ? SEMIBOLD : REGULAR,
+					selected ? (Color)0xFF0B1520 : hot ? WHITE : (Color)0xFFB9C6D4, CENTER);
 				break;
+			}
 
 			default:
 				break;
@@ -625,7 +783,7 @@ namespace
 		const Bool hot = isHot(window);
 
 		Real textRight = left - 24.0f;
-		if (!isSmall)
+		if (!isSmall && !look.quiet)
 		{
 			page.text(UnicodeString(MenuText::get(on ? MenuText::ON : MenuText::OFF)), left - 98.0f, b.y, 80.0f, b.height, 22.0f, REGULAR,
 				fade(on ? WHITE : TEXT_DIM, opacity), RIGHT);
@@ -633,7 +791,7 @@ namespace
 		}
 		const UnicodeString title = getTitle(window, look);
 		const Real size = getSize(look, isSmall ? 23.0f : 27.0f);
-		const Color titleColor = fade(isSmall && !hot ? (Color)0xFFE4EBF1 : WHITE, opacity);
+		const Color titleColor = fade(hot || !(isSmall || look.quiet) ? WHITE : look.quiet ? TEXT_SOFT : (Color)0xFFE4EBF1, opacity);
 		if (look.hint.isEmpty())
 			page.text(title, b.x, b.y, textRight - b.x, b.height, size, REGULAR, titleColor);
 		else
@@ -847,8 +1005,30 @@ namespace
 		combo->editBox->winGetSize(&width, &height);
 		window->winGetSize(&width, &height);
 		const Bool hot = opacity == 1.0f && BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_HILITED);
+		if (look.kind == COMBO_CELL)
+		{
+			// what the player cannot change is only a value: readable, but without the sign of a list
+			const Bool usable = opacity == 1.0f;
+			if (!look.quiet || (usable && (hot || open)))
+				page.fill(b.x, b.y, b.width, b.height, usable ? (hot ? FIELD : (Color)0x12FFFFFF) : (Color)0x08FFFFFF);
+			if (open)
+				page.frame(b.x, b.y, b.width, b.height, 2.0f, ACCENT);
+			if (usable)
+				page.icon(ICON_CHEVRON_DOWN, b.x + b.width - 30.0f, b.y + (b.height - 10.0f) * 0.5f, 16.0f, 10.0f, hot || open ? WHITE : (Color)0xFF93A4B5);
+			if (look.paint != nullptr)
+				look.paint(window, page);
+			else
+				page.text(GadgetComboBoxGetText(window), b.x + 14.0f, b.y, b.width - 54.0f, b.height, 22.0f, REGULAR, WHITE);
+			return;
+		}
 
+		const GameWindow *focus = TheWindowManager->winGetFocus();
+		const Bool isTyping = combo->isEditable && (focus == window || focus == combo->editBox);
 		page.fill(b.x, b.y, b.width, b.height, fade(hot ? FIELD_HOVER : FIELD, opacity));
+		if (combo->isEditable)
+			page.frame(b.x, b.y, b.width, b.height, 1.5f, isTyping ? ACCENT : fade((Color)0x66FFFFFF, opacity));
+		if (look.quiet)
+			return;
 		if (open)
 			page.frame(b.x, b.y, b.width, b.height, 2.0f, ACCENT);
 		const Bool isSmall = b.height < 50.0f;
@@ -893,7 +1073,7 @@ namespace
 			list->slider->winGetSize(&barWidth, &barHeight);
 		}
 		const Int rowWidth = width - barWidth;
-		const Int padding = inCombo ? page.pixels(getBox(parent, page).width < 300.0f ? 14.0f : 20.0f) : page.pixels(10.0f);
+		const Int padding = inCombo ? page.pixels(getBox(parent, page).width < 300.0f ? 14.0f : 20.0f) : look.quiet ? 0 : page.pixels(10.0f);
 		GameFont *font = window->winGetFont();
 
 		for (Int row = 0; row < list->endPos; ++row)
@@ -948,7 +1128,29 @@ namespace
 						}
 					}
 					else
-						drawString(string, cellX + padding, top + list->rowPad / 2, color, &clip);
+					{
+						const Int textY = top + list->rowPad / 2;
+						const UnicodeString text = string->getText();
+						const WideChar *nameEnd = look.quiet && text.getCharAt(0) == L'[' ? wcschr(text.str(), L']') : nullptr;
+						if (nameEnd == nullptr)
+							drawString(string, cellX + padding, textY, color, &clip);
+						else
+						{
+							// the name in the color of its player, then the rest of its line and the lines below
+							UnicodeString name = text;
+							name.truncateTo((Int)(nameEnd - text.str()) + 1);
+							DisplayString *nameString = getString(name, font, 0, color);
+							drawString(nameString, cellX + padding, textY, color, &clip);
+							IRegion2D part = clip;
+							part.lo.x = cellX + padding + nameString->getWidth();
+							part.hi.y = min(clip.hi.y, textY + font->height);
+							drawString(string, cellX + padding, textY, TEXT, &part);
+							part = clip;
+							part.lo.y = max(clip.lo.y, textY + font->height);
+							if (part.lo.y < part.hi.y && bottom > part.lo.y)
+								drawString(string, cellX + padding, textY, TEXT, &part);
+						}
+					}
 				}
 				else if (cell.cellType == LISTBOX_IMAGE && cell.data != nullptr)
 				{
@@ -1064,12 +1266,13 @@ Look &dress(GameWindow *window, Kind kind)
 			break;
 
 		case COMBO:
+		case COMBO_CELL:
 		{
 			ComboBoxData *combo = (ComboBoxData *)window->winGetUserData();
 			Int width = 0, height = 0;
 			window->winGetSize(&width, &height);
 			const Bool isSmall = height < page.pixels(50.0f);
-			GameFont *font = getFont(page.pixels(isSmall ? 23.0f : 25.0f), REGULAR);
+			GameFont *font = getFont(page.pixels(kind == COMBO_CELL ? 22.0f : isSmall ? 23.0f : 25.0f), REGULAR);
 			window->winSetFont(font);
 			window->winSetDrawFunc(drawCombo);
 			combo->dropDownButton->winSetSize(page.pixels(isSmall ? 40.0f : 56.0f), height);
@@ -1101,6 +1304,24 @@ Look &dress(GameWindow *window, Kind kind)
 			break;
 	}
 	return look;
+}
+
+Look *getLook(GameWindow *window)
+{
+	// an old screen may have a window at the address of a dressed one that is gone
+	const GameWinDrawFunc draw = window != nullptr ? window->winGetDrawFunc() : nullptr;
+	if (draw != drawButton && draw != drawSwitch && draw != drawSlider && draw != drawProgress && draw != drawEntry
+		&& draw != drawCombo && draw != drawList && draw != drawNothing)
+		return nullptr;
+	const LookMap::iterator found = s_looks.find(window);
+	return found != s_looks.end() ? &found->second : nullptr;
+}
+
+void setRowHeight(GameWindow *list, Real height)
+{
+	const Page page;
+	if (getLook(list) != nullptr && list->winGetFont() != nullptr)
+		dressList(list, list->winGetFont(), height, page);
 }
 
 static GameWindow *createGadget(GameWindow *parent, const char *name, UnsignedInt style)

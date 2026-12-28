@@ -119,7 +119,11 @@ public:
 
 	/// Make a white image from opacity values (one byte per pixel), to be drawn in any color. Give it back with freeMaskImage.
 	virtual Image *createMaskImage( Int width, Int height, const UnsignedByte *opacity ) { return nullptr; }
+	/// The same with colors (0xAARRGGBB, the colors not multiplied with the opacity). Give it back with freeMaskImage.
+	virtual Image *createColorImage( Int width, Int height, const UnsignedInt *pixels ) { return nullptr; }
 	virtual void freeMaskImage( Image *image ) {}
+	/// Reads a picture (PNG) that is part of the exe, a resource of this name. FALSE: there is none.
+	virtual Bool readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels ) { return FALSE; }
 
 	//---------------------------------------------------------------------------------------
 	// Drawing management

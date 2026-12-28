@@ -73,7 +73,16 @@ namespace MenuStyle
 
 	enum Weight { LIGHT, REGULAR, SEMIBOLD, WEIGHT_COUNT };
 	enum Align { LEFT, CENTER, RIGHT };
-	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_COUNT };
+	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_COUNT };
+
+	/// Own pictures with colors, part of the exe (GeneralsMD/Code/Main/Pictures, RTS.RC). The same in both games.
+	enum Picture
+	{
+		PICTURE_VICTORY, PICTURE_DEFEAT,
+		PICTURE_UNITS_BUILT, PICTURE_UNITS_LOST, PICTURE_UNITS_DESTROYED,
+		PICTURE_BUILDINGS_BUILT, PICTURE_BUILDINGS_LOST, PICTURE_BUILDINGS_DESTROYED, PICTURE_RESOURCES,
+		PICTURE_COUNT
+	};
 
 	/// FALSE without a picture (headless): then no window is touched.
 	Bool isActive();
@@ -96,6 +105,8 @@ namespace MenuStyle
 		Int pixels(Real length) const;
 
 		void place(GameWindow *window, Real x, Real y, Real width, Real height) const;
+		/// Where the window stands, in units of this page. Of a drop-down list only its field, also while the list is open.
+		void getPlace(GameWindow *window, Real &x, Real &y, Real &width, Real &height) const;
 		/// The window covers the whole screen.
 		static void placeFullScreen(GameWindow *window);
 
@@ -108,6 +119,10 @@ namespace MenuStyle
 		void icon(Icon icon, Real x, Real y, Real width, Real height, Color color) const;
 		/// Keeps the proportions of the picture: it fits into the box, at its left upper corner or in its middle.
 		void image(const Image *image, Real x, Real y, Real width, Real height, Bool centered) const;
+		/// In the middle of the box, with its proportions. It is made for each size once, so it is sharp at every resolution.
+		void picture(Picture picture, Real x, Real y, Real width, Real height, Real opacity = 1.0f) const;
+		/// A soft light, strongest in its middle.
+		void glow(Real centerX, Real centerY, Real width, Real height, Color color) const;
 		/// One line, in the middle of the height. Too long text ends with three dots. Returns the width of the drawn text.
 		Real text(const UnicodeString &text, Real x, Real y, Real width, Real height, Real size, Weight weight, Color color, Align align = LEFT) const;
 		/// Several lines from y down. Returns their height.
@@ -137,6 +152,7 @@ namespace MenuStyle
 		LINK,						///< a button that is only text
 		SEGMENT,				///< one of several names, selected: the current one
 		COMBO,					///< a drop-down list with its text field, button and list
+		COMBO_CELL,			///< the same in a table: quieter, and only a value while it cannot be used. paint draws the value then
 		SWITCH,					///< a check box over a whole line: title and hint left, the switch right
 		SWITCH_SMALL,		///< the same, smaller and without On and Off
 		SLIDER,
@@ -158,13 +174,18 @@ namespace MenuStyle
 		Align align;
 		Bool selected;
 		Bool arrow;
-		Bool quiet;						///< SIDE_ITEM: not one of the choices (Back): gray, with a line above
+		Bool quiet;						///< COMBO: only its text field, there is nothing to choose from. SIDE_ITEM: not one of the choices (Back): gray, with a line above. SWITCH: without On and Off.
+													///< LIST: a chat, only the [name] has the color of the line. COMBO_CELL: without the field behind the value
 		void (*paint)(GameWindow *window, const Page &page);	///< PAGE: the picture. Others: drawn over the control
 		UnicodeString (*value)(Int position);									///< sliders: the text of the value, null: percent of the range
 	};
 
 	/// Gives the window (and its parts) this look and returns it for the details. Call it after the window has its place.
 	Look &dress(GameWindow *window, Kind kind);
+	/// The look of a dressed window, null for all others.
+	Look *getLook(GameWindow *window);
+	/// The lines of a dressed list are so high. Before the list is filled.
+	void setRowHeight(GameWindow *list, Real height);
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);

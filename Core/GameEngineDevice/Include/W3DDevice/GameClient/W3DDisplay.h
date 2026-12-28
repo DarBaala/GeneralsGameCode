@@ -160,7 +160,9 @@ public:
 	virtual VideoBuffer*	createVideoBuffer() override;							///< Create a video buffer that can be used for this display
 
 	virtual Image *createMaskImage( Int width, Int height, const UnsignedByte *opacity ) override;
+	virtual Image *createColorImage( Int width, Int height, const UnsignedInt *pixels ) override;
 	virtual void freeMaskImage( Image *image ) override;
+	virtual Bool readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels ) override;
 
 	virtual void takeScreenShot(ScreenshotFormat format, Int jpegQuality) override;	//save screenshot in specified format
 	virtual void takeScreenShotToFile(ScreenshotFormat format, const char *filePath) override;
