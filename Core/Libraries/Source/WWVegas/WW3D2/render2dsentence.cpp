@@ -1049,6 +1049,8 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 		int char_spacing = Font->Get_Char_Spacing (ch);
 		const int char_width = Font->Get_Char_Width (ch);
 
+		// TheSuperHackers @bugfix DarBaala 28/12/2026 The space at which a line ends does not start the next line.
+		bool wrapped_at_space = false;
 		bool exceeded_texture_width	= ((TextureOffset.I + char_width) >= CurrTextureSize);
 		bool encountered_break_char	= (ch == L' ' || ch == L'\n' || ch == 0);
 		bool wordBiggerThenLine = ((useHardWordWrap) && ( WrapWidth != 0 ) &&((Cursor.X + TextureOffset.I -TextureStartX + char_spacing) >= WrapWidth));
@@ -1098,6 +1100,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 						Cursor.X = 0;
 						Cursor.Y += char_height;
 						calcHotKeyX = true;
+						wrapped_at_space = true;
 					}
 				}
 
@@ -1130,7 +1133,7 @@ Vector2	Render2DSentenceClass::Build_Sentence_Not_Centered (const WCHAR *text, i
 			}
 		}
 
-		if (ch != L'\n' ) {
+		if (ch != L'\n' && !wrapped_at_space ) {
 
 			//
 			//	Ensure the surface is locked
