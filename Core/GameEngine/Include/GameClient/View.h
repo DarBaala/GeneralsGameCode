@@ -85,7 +85,7 @@ public:
 	// TheSuperHackers @feature The user can zoom out this many times farther than the default height of the map, which stays
 	// the height at the start and after a camera reset.
 	static constexpr const Real UserMaxHeightScale = 1.75f;
-	static constexpr const Real UserMaxHeightScaleContra = 2.0f;
+	static constexpr const Real UserMaxHeightScaleContra = 1.34f;
 	// The normal terrain draw size covers the view up to about this height, and LOW_ANGLE_DRAW_WIDTH up to twice of it.
 	static constexpr const Real NormalTerrainMaxHeight = 350.0f;
 
