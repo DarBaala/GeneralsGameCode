@@ -48,6 +48,7 @@ namespace
 	Result s_result = OVER;
 	Bool s_isMission = FALSE;
 	Bool s_wonByAllies = FALSE;	///< or lost together with them
+	Bool s_alliesFight = FALSE;
 	UnsignedInt s_start = 0;
 
 	Bool isMatch()
@@ -55,13 +56,14 @@ namespace
 		return TheGameLogic->isInSkirmishGame() || TheGameLogic->isInLanGame() || TheGameLogic->isInInternetGame();
 	}
 
-	Bool hasAlly()
+	Bool hasAlly(Bool mustBeAlive = FALSE)
 	{
 		const Player *local = ThePlayerList->getLocalPlayer();
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 		{
 			Player *player = ThePlayerList->getPlayerFromSlotIndex(i);
-			if (player != nullptr && player != local && !player->isPlayerObserver() && local->getRelationship(player->getDefaultTeam()) == ALLIES)
+			if (player != nullptr && player != local && !player->isPlayerObserver() && local->getRelationship(player->getDefaultTeam()) == ALLIES
+				&& !(mustBeAlive && TheVictoryConditions->hasSinglePlayerBeenDefeated(player)))
 				return TRUE;
 		}
 		return FALSE;
@@ -122,10 +124,13 @@ namespace
 		const Real appearance = getAppearance();
 		const Real width = 440.0f;
 		const Real x = (page.width() - width) * 0.5f;
-		page.fill(x, 24.0f, width, 92.0f, MenuStyle::fade((Color)0xF0090E15, appearance));
+		// without a living ally only the others fight on, and there is no second line
+		const Real height = s_alliesFight ? 92.0f : 60.0f;
+		page.fill(x, 24.0f, width, height, MenuStyle::fade((Color)0xF0090E15, appearance));
 		page.fill(x, 24.0f, width, 3.0f, MenuStyle::fade(RED, appearance));
 		page.text(MenuText::get(MenuText::END_BASE_LOST), x, 34.0f, width, 40.0f, 27.0f, MenuStyle::SEMIBOLD, MenuStyle::fade(MenuStyle::WHITE, appearance), MenuStyle::CENTER);
-		page.text(MenuText::get(MenuText::END_ALLIES_FIGHT), x, 74.0f, width, 30.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_SOFT, appearance), MenuStyle::CENTER);
+		if (s_alliesFight)
+			page.text(MenuText::get(MenuText::END_ALLIES_FIGHT), x, 74.0f, width, 30.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_SOFT, appearance), MenuStyle::CENTER);
 	}
 
 	void take(GameWindow *window, Result result)
@@ -163,8 +168,11 @@ void dress(GameWindow *window, Bool victorious)
 
 void dressBaseLost(GameWindow *window)
 {
-	if (window != nullptr && MenuStyle::isActive())
-		take(window, BASE_LOST);
+	if (window == nullptr || !MenuStyle::isActive())
+		return;
+
+	s_alliesFight = hasAlly(TRUE);
+	take(window, BASE_LOST);
 }
 
 } // namespace BattleEnd
