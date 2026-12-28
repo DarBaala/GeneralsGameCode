@@ -1097,6 +1097,32 @@ static void returnAskYes()
 		MessageBoxOk(title, why, nullptr);
 }
 
+/// A match to go back to in the other game: the menu says so and offers to go there. An update waits, as with a match of this game.
+static Bool isMatchInOtherGame()
+{
+	static UnsignedInt s_nextCheck = 0;
+	static Bool s_waits = FALSE;
+	const UnsignedInt now = timeGetTime();
+	if (s_nextCheck == 0 || (Int)(now - s_nextCheck) >= 0)
+	{
+		s_nextCheck = (now + 1000) | 1;
+		s_waits = buttonSwitchGame != nullptr && MatchReturn::isUnfinished(!GameChoice::isContra());
+	}
+	return s_waits;
+}
+
+static void askOtherGameOnce()
+{
+	if (!isMatchInOtherGame())
+		return;
+	MatchLog::event("ui: the main menu asks about the match in the other game");
+	const Bool russian = isMenuRussian();
+	UnicodeString body;
+	body.format(russian ? L"\x0412 %ls \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439. \x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0442\x0443\x0434\x0430?\n\n\x042D\x0442\x0430 \x0438\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F, \x0438 \x0441\x0440\x0430\x0437\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F %ls."
+		: L"An unfinished match waits for you in %ls. Go there?\n\nThis game will close, and %ls opens at once.", getOtherGameName(), getOtherGameName());
+	MessageBoxYesNo(UnicodeString(russian ? L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447" : L"Return to the match"), body, switchGameYes, nullptr);
+}
+
 static void askReturnOnce()
 {
 	if (s_returnAsked)
@@ -1111,8 +1137,13 @@ static void askReturnOnce()
 		|| TheTestLanLobby || TheGlobalData->m_headless;
 	if (isTestCopy && !TheTestReturnAsk)
 		return;
-	if (MatchReturn::isStarting() || !MatchReturn::isOffered(nullptr))
+	if (MatchReturn::isStarting())
 		return;
+	if (!MatchReturn::isOffered(nullptr))
+	{
+		askOtherGameOnce();
+		return;
+	}
 	MatchLog::event("ui: the main menu asks about the running match");
 	// a short title of its own: the text of the button takes two lines here and was cut
 	GameWindow *box = MessageBoxYesNo(UnicodeString(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0442 \x0432 \x043C\x0430\x0442\x0447"),
@@ -1137,6 +1168,9 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	{
 		return;
 	}
+	// the start went well when the scene behind the menu is loaded too
+	if (!TheGlobalData->m_shellMapOn || TheGameLogic->isInShellGame())
+		GameChoice::setStarted();
 	updateRoomsButton();
 	if (buttonSwitchGame != nullptr)
 		followExitButton(buttonSwitchGame, TRUE);
@@ -1186,7 +1220,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		askReturnOnce();
 		// a match to go back to comes first: another version could not enter it. Never over the options or another screen.
 		const WindowLayout *options = TheShell->getOptionsLayout(FALSE);
-		if (s_returnAsked && !s_returnRowShown && !buttonPushed && layout == TheShell->top() && (options == nullptr || options->isHidden()))
+		if (s_returnAsked && !s_returnRowShown && !isMatchInOtherGame() && !buttonPushed && layout == TheShell->top() && (options == nullptr || options->isHidden()))
 			UpdateCheck::ask();
 	}
 

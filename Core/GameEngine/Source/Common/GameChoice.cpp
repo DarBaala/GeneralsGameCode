@@ -20,6 +20,7 @@
 
 #include "Common/GameChoice.h"
 
+#include "Common/CommandLine.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
@@ -27,6 +28,7 @@
 #include "GameNetwork/MatchReturn.h"
 
 #include <shellapi.h>
+#include <shlobj.h>
 #include <string>
 
 #pragma comment(lib, "shell32")
@@ -63,6 +65,11 @@ namespace
 	HBITMAP s_pictures[GAME_COUNT];
 	Bool s_unfinished[GAME_COUNT];
 
+	enum ContraState { CONTRA_READY, CONTRA_NOT_INSTALLED, CONTRA_DAMAGED };
+	ContraState s_contraState = CONTRA_NOT_INSTALLED;
+
+	Bool s_remember = FALSE;	///< a start by a player: only such a start reads and writes what was played last
+
 	// the change of the game in the main menu
 	const DWORD SWITCH_START_MS = 10000;	///< the new process must be there by then; the watchdog fires after 20 s
 	const DWORD SWITCH_END_MS = 60000;		///< the old process must be gone by then
@@ -70,9 +77,35 @@ namespace
 
 	Int scale(Int value) { return MulDiv(value, s_dpi, 96); }
 
+	/// The size in the head of an archive is the one of the whole file: a copy that was cut off is found without reading it all.
+	Bool isArchiveComplete(const char *file)
+	{
+		HANDLE handle = CreateFileA(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (handle == INVALID_HANDLE_VALUE)
+			return FALSE;
+		DWORD head[2] = {}, length = 0;
+		const Bool ok = ReadFile(handle, head, sizeof(head), &length, nullptr) && length == sizeof(head)
+			&& memcmp(head, "BIGF", 4) == 0 && head[1] == GetFileSize(handle, nullptr);
+		CloseHandle(handle);
+		return ok;
+	}
+
+	Bool areArchivesComplete(const char *dir)
+	{
+		static const char *const names[] = { "Contra1_Data.ctr", "Contra2_Sounds.ctr", "Contra3_Music.ctr", "Contra4_Icons.ctr" };
+		for (size_t i = 0; i < ARRAY_SIZE(names); ++i)
+		{
+			char file[_MAX_PATH];
+			if (snprintf(file, sizeof(file), "%s%s", dir, names[i]) >= (int)sizeof(file) || !isArchiveComplete(file))
+				return FALSE;
+		}
+		return TRUE;
+	}
+
 	void findContra()
 	{
 		s_contraDir[0] = '\0';
+		s_contraState = CONTRA_NOT_INSTALLED;
 		char dir[_MAX_PATH];
 		const DWORD length = GetModuleFileNameA(nullptr, dir, ARRAY_SIZE(dir));
 		char *leaf = (length > 0 && length < ARRAY_SIZE(dir)) ? strrchr(dir, '\\') : nullptr;
@@ -86,6 +119,13 @@ namespace
 		if (GetFileAttributesA(mark) == INVALID_FILE_ATTRIBUTES)
 			return;
 		snprintf(s_contraDir, sizeof(s_contraDir), "%sContra\\", dir);
+		if (!areArchivesComplete(s_contraDir))
+		{
+			s_contraDir[0] = '\0';
+			s_contraState = CONTRA_DAMAGED;
+			return;
+		}
+		s_contraState = CONTRA_READY;
 		snprintf(s_contraSplash, sizeof(s_contraSplash), "%sInstall_Final_Contra.bmp", s_contraDir);
 	}
 
@@ -173,7 +213,7 @@ namespace
 		FillRect(dc, &client, back);
 		DeleteObject(back);
 		SetBkMode(dc, TRANSPARENT);
-		drawLine(dc, L"\x0412\x043E \x0447\x0442\x043E \x0438\x0433\x0440\x0430\x0435\x043C?", 0, COLOR_TEXT, 0, scale(14), client.right, scale(46));
+		drawLine(dc, L"\x0412 \x043F\x0440\x043E\x0448\x043B\x044B\x0439 \x0440\x0430\x0437 \x0438\x0433\x0440\x0430 \x043D\x0435 \x043E\x0442\x043A\x0440\x044B\x043B\x0430\x0441\x044C. \x0412\x043E \x0447\x0442\x043E \x0438\x0433\x0440\x0430\x0435\x043C?", 0, COLOR_TEXT, 0, scale(14), client.right, scale(46));
 		for (Int game = 0; game < GAME_COUNT; ++game)
 			drawCard(dc, game);
 		BitBlt(screen, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
@@ -299,6 +339,74 @@ namespace
 			s_pictures[game] = nullptr;
 		}
 		return s_picked;
+	}
+
+	// What was played last: one small file for both games, beside the one of an unfinished match. "contra started": the game and
+	// whether its start got to the main menu ("starting" until then).
+	Bool getLastGamePath(wchar_t (&path)[MAX_PATH])
+	{
+		const char *overrideDir = CommandLine::getUserDataDirOverride();
+		if (overrideDir != nullptr)
+		{
+			wchar_t dir[MAX_PATH];
+			return MultiByteToWideChar(CP_ACP, 0, overrideDir, -1, dir, MAX_PATH) != 0 && _snwprintf_s(path, _TRUNCATE, L"%s\\LastGame.txt", dir) > 0;
+		}
+		wchar_t *local = nullptr;
+		if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) || local == nullptr)
+			return FALSE;
+		Bool ok = _snwprintf_s(path, _TRUNCATE, L"%s\\NMTEG", local) > 0;
+		CoTaskMemFree(local);
+		if (ok)
+		{
+			CreateDirectoryW(path, nullptr);
+			ok = wcscat_s(path, L"\\LastGame.txt") == 0;
+		}
+		return ok;
+	}
+
+	void writeLastGame(Bool started)
+	{
+		wchar_t path[MAX_PATH];
+		if (!s_remember || !getLastGamePath(path))
+			return;
+		HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return;
+		char text[32];
+		DWORD written = 0;
+		snprintf(text, sizeof(text), "%s %s", isContra() ? "contra" : "original", started ? "started" : "starting");
+		WriteFile(file, text, (DWORD)strlen(text), &written, nullptr);
+		CloseHandle(file);
+	}
+
+	/// GAME_NONE when nothing is remembered, or nothing that can be read.
+	Game readLastGame(Bool *started)
+	{
+		wchar_t path[MAX_PATH];
+		char text[32] = {};
+		*started = TRUE;
+		if (!getLastGamePath(path))
+			return GAME_NONE;
+		HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return GAME_NONE;
+		DWORD length = 0;
+		ReadFile(file, text, sizeof(text) - 1, &length, nullptr);
+		CloseHandle(file);
+		*started = strstr(text, " starting") == nullptr;
+		if (strncmp(text, "contra ", 7) == 0)
+			return GAME_CONTRA;
+		return strncmp(text, "original ", 9) == 0 ? GAME_ORIGINAL : GAME_NONE;
+	}
+
+	/// The player wants Contra, but it cannot start: the original game starts, and this says why.
+	void tellNoContra()
+	{
+		const wchar_t *const text = s_contraState == CONTRA_DAMAGED
+			? L"\x0424\x0430\x0439\x043B\x044B Contra \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0435\x043D\x044B \x0438\x043B\x0438 \x0441\x043A\x043E\x043F\x0438\x0440\x043E\x0432\x0430\x043D\x044B \x043D\x0435 \x0434\x043E \x043A\x043E\x043D\x0446\x0430, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F Zero Hour. \x0427\x0442\x043E\x0431\x044B \x0432\x0435\x0440\x043D\x0443\x0442\x044C Contra, \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x043F\x043E\x0441\x043B\x0435\x0434\x043D\x044E\x044E \x0432\x0435\x0440\x0441\x0438\x044E \x0435\x0449\x0451 \x0440\x0430\x0437 \x043F\x043E\x043B\x043D\x044B\x043C \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0449\x0438\x043A\x043E\x043C: t.me/nmteg\n\nThe files of Contra are damaged, so Zero Hour starts. Run the full setup again to repair them."
+			: L"Contra \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435 \x0431\x043E\x043B\x044C\x0448\x0435 \x043D\x0435 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0430, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F Zero Hour. \x041F\x043E\x043B\x043D\x044B\x0439 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0449\x0438\x043A: t.me/nmteg\n\nContra is not installed any more, so Zero Hour starts.";
+		if (!TheGlobalData->m_headless)
+			MessageBoxW(nullptr, text, L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 	}
 
 	/// The new process sets this event when it is ready to take over from the old one.
@@ -453,15 +561,21 @@ Bool switchGame()
 Bool choose(HINSTANCE__ *instance)
 {
 	findContra();
-	if (s_game != GAME_NONE)
-		return isAvailable(s_game) && (s_switchFrom == 0 || waitForOldGame());
-
 	// Not a start by a player: tests, replay runs and mods given on the command line.
-	if (TheGlobalData->m_headless || TheGlobalData->m_modDir.isNotEmpty() || TheGlobalData->m_modBIG.isNotEmpty()
-		|| rts::ClientInstance::isMultiInstance())
+	s_remember = !TheGlobalData->m_headless && TheGlobalData->m_modDir.isEmpty() && TheGlobalData->m_modBIG.isEmpty()
+		&& !rts::ClientInstance::isMultiInstance();
+	if (s_switchFrom != 0 && s_game != GAME_NONE)
 	{
-		s_game = GAME_ORIGINAL;
+		if (!isAvailable(s_game) || !waitForOldGame())
+			return FALSE;
+		writeLastGame(FALSE);
 		return TRUE;
+	}
+	if (!s_remember)
+	{
+		if (s_game == GAME_NONE)
+			s_game = GAME_ORIGINAL;
+		return isAvailable(s_game);
 	}
 
 	// The game or the question is open already: no second one, show that window.
@@ -481,8 +595,34 @@ Bool choose(HINSTANCE__ *instance)
 		return FALSE;
 	}
 
-	s_game = askPlayer(instance);
-	return s_game != GAME_NONE;
+	if (s_game == GAME_NONE)
+	{
+		Bool started = TRUE;
+		s_game = readLastGame(&started);
+		if (!started && isAvailable(GAME_CONTRA))
+		{
+			s_game = askPlayer(instance);
+			if (s_game == GAME_NONE)
+				return FALSE;
+		}
+		else if (s_game == GAME_NONE)
+			s_game = GAME_ORIGINAL;
+	}
+	if (!isAvailable(s_game))
+	{
+		tellNoContra();
+		s_game = GAME_ORIGINAL;
+	}
+	writeLastGame(FALSE);
+	return TRUE;
+}
+
+void setStarted()
+{
+	static Bool s_done = FALSE;
+	if (!s_done)
+		writeLastGame(TRUE);
+	s_done = TRUE;
 }
 
 void apply()

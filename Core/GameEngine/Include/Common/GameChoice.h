@@ -17,7 +17,8 @@
 */
 
 // TheSuperHackers @feature DarBaala 27/12/2026 One program, two games: the original Zero Hour and the mod Contra.
-// The player chooses in a small window at every start, before anything of the game is loaded.
+// A start opens the game played last (at first the original one), the main menu changes to the other one. A small window asks
+// only when the last start did not reach the main menu, so that a game that does not start never locks the other one out.
 // Contra lies in the folder Contra beside the program. Its archives are called *.ctr, because the original game loads every
 // *.big it finds below its folder. It keeps its saves, replays, maps and its unfinished match apart from the original game;
 // the options (screen, sound, keys) are common.
@@ -36,8 +37,11 @@ namespace GameChoice
 	/// -game contra|original: the game without the window.
 	Bool setFromCommandLine(const char *name);
 
-	/// Shows the window when a player starts the game. FALSE: the window was closed, the game does not start.
+	/// Finds out which game to start. FALSE: none, the window was closed or the game runs already.
 	Bool choose(HINSTANCE__ *instance);
+
+	/// The main menu is there: this start went well.
+	void setStarted();
 
 	/// -switchFrom <process id>: started by the other game, see switchGame.
 	void setSwitchFrom(const char *processId);
