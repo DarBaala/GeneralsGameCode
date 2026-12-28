@@ -22,6 +22,7 @@
 
 #include "Common/GameUtility.h"
 #include "Common/SpecialPower.h"
+#include "GameClient/BattleSigns.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameText.h"
@@ -53,74 +54,11 @@ static void drawBlock(const Page &page, Real x, Real y, Real width, Real height,
 	page.frame(x, y, width, height, 1.0f, MenuStyle::fade((Color)0x26FFFFFF, opacity));
 }
 
-//-------------------------------------------------------------------------------------------------
-// Signs: lines on a field of 26 x 26, drawn once for each size with soft edges.
-//-------------------------------------------------------------------------------------------------
-namespace
+static void drawSign(const Page &page, Sign sign, Real x, Real y, Real size, Color color)
 {
-	const Real SIGN_FIELD = 26.0f;
-	const Real PEN_UP = -1.0f;
-	const Real PEN_END = -2.0f;
-
-	const Real s_warning[] = { 13,3, 24,22, 2,22, 13,3, PEN_UP,0, 13,10, 13,15, PEN_UP,0, 13,18.6f, 13,18.8f, PEN_END };
-	const Real s_done[] = { 4,14, 10,20, 22,6, PEN_END };
-	const Real s_spotted[] = { 2,13, 5,9.6f, 9,7.5f, 13,7, 17,7.5f, 21,9.6f, 24,13, 21,16.4f, 17,18.5f, 13,19, 9,18.5f, 5,16.4f, 2,13, PEN_UP,0, 13,12, 13,14, PEN_END };
-	const Real s_flag[] = { 6,24, 6,4, 21,4, 17,9, 21,14, 6,14, PEN_END };
-	const Real s_chat[] = { 3,4, 23,4, 23,18, 12,18, 7,23, 7,18, 3,18, 3,4, PEN_END };
-	const Real *const s_signs[SIGN_COUNT] = { nullptr, s_warning, s_done, s_spotted, s_flag, s_chat };
-
-	typedef std::map<std::pair<Int, Int>, Image *> SignMap;
-	SignMap s_signImages;
-
-	Real distanceToLine(Real x, Real y, const Real *a, const Real *b)
-	{
-		const Real dx = b[0] - a[0];
-		const Real dy = b[1] - a[1];
-		const Real part = clamp(0.0f, ((x - a[0]) * dx + (y - a[1]) * dy) / max(0.0001f, dx * dx + dy * dy), 1.0f);
-		const Real ox = x - (a[0] + part * dx);
-		const Real oy = y - (a[1] + part * dy);
-		return sqrtf(ox * ox + oy * oy);
-	}
-
-	const Image *getSignImage(Sign sign, Int size)
-	{
-		const std::pair<Int, Int> key(sign, size);
-		const SignMap::const_iterator found = s_signImages.find(key);
-		if (found != s_signImages.end())
-			return found->second;
-
-		std::vector<UnsignedByte> opacity(size * size);
-		const Real scale = SIGN_FIELD / (Real)size;
-		const Real halfPen = max(1.2f, 0.65f * scale);
-		for (Int y = 0; y < size; ++y)
-		{
-			for (Int x = 0; x < size; ++x)
-			{
-				Real distance = SIGN_FIELD;
-				for (const Real *point = s_signs[sign]; point[2] != PEN_END; point += 2)
-				{
-					if (point[0] != PEN_UP && point[2] != PEN_UP)
-						distance = min(distance, distanceToLine(((Real)x + 0.5f) * scale, ((Real)y + 0.5f) * scale, point, point + 2));
-				}
-				opacity[y * size + x] = (UnsignedByte)(255.0f * clamp(0.0f, (halfPen - distance) / scale + 0.5f, 1.0f));
-			}
-		}
-		Image *image = TheDisplay->createMaskImage(size, size, &opacity[0]);
-		s_signImages[key] = image;
-		return image;
-	}
-
-	void drawSign(const Page &page, Sign sign, Real x, Real y, Real size, Color color)
-	{
-		if (sign == SIGN_NONE)
-			return;
-		const Int pixels = max(8, page.pixels(size));
-		const Image *image = getSignImage(sign, pixels);
-		const Int left = page.pixelX(x);
-		const Int top = page.pixelY(y);
-		if (image != nullptr)
-			TheDisplay->drawImage(image, left, top, left + pixels, top + pixels, color);
-	}
+	static const BattleSigns::Sign signs[SIGN_COUNT] = { BattleSigns::WARNING, BattleSigns::WARNING, BattleSigns::DONE, BattleSigns::SPOTTED, BattleSigns::FLAG, BattleSigns::CHAT };
+	if (sign != SIGN_NONE)
+		BattleSigns::draw(page, signs[sign], x, y, size, color);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -401,12 +339,7 @@ void drawEvents(const Event *events, Int count, Int top, Int left)
 
 void freeResources()
 {
-	if (TheDisplay != nullptr)
-	{
-		for (SignMap::iterator it = s_signImages.begin(); it != s_signImages.end(); ++it)
-			TheDisplay->freeMaskImage(it->second);
-	}
-	s_signImages.clear();
+	BattleSigns::freeResources();
 	s_powerImages.clear();
 	s_weapons.clear();
 }
