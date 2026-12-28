@@ -56,6 +56,7 @@
 #include "Common/GameEngine.h"
 #include "Common/GameMusic.h"
 #include "Common/GameSounds.h"
+#include "Common/MatchLog.h"
 #include "Common/MiscAudio.h"
 #include "Common/OSDisplay.h"
 #include "Common/Player.h"
@@ -1219,6 +1220,7 @@ void AudioManager::muteAudio( MuteAudioReason reason )
 
 	// Now, set them all to 0.
 	setVolume(0.0f, (AudioAffect) (AudioAffect_All | AudioAffect_SystemSetting));
+	MatchLog::event("sound: muted, reason %s", MuteAudioReasonNames[reason]);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1242,6 +1244,7 @@ void AudioManager::unmuteAudio( MuteAudioReason reason )
 	// Now, blow away the old volumes.
 	delete [] m_savedValues;
 	m_savedValues = nullptr;
+	MatchLog::event("sound: on again, music %.2f, effects %.2f, 3D %.2f, voices %.2f", m_musicVolume, m_soundVolume, m_sound3DVolume, m_speechVolume);
 }
 
 //-------------------------------------------------------------------------------------------------
