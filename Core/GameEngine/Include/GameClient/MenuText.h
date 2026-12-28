@@ -365,6 +365,7 @@ namespace MenuText
 		REFUSED_OLDER,
 		REFUSED_NEWER,
 		HOST_WANTS_START,
+		PANEL_MAKING,
 		COUNT
 	};
 

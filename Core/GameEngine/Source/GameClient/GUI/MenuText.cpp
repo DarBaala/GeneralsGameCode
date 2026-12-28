@@ -705,6 +705,8 @@ namespace
 			L"%ls cannot join: this player has version %hs, you have %hs. You need to update the game." }, // REFUSED_NEWER
 		{ L"\u0425\u043e\u0437\u044f\u0438\u043d \u0445\u043e\u0447\u0435\u0442 \u043d\u0430\u0447\u0430\u0442\u044c \u0431\u043e\u0439. \u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u00ab\u0413\u043e\u0442\u043e\u0432\u00bb.",
 			L"The host wants to start the match. Press \u201cReady\u201d." }, // HOST_WANTS_START
+		{ L"\u0441\u0442\u0440\u043e\u0438\u0442\u0441\u044f",
+			L"in production" }, // PANEL_MAKING
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
