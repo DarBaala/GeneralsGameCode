@@ -364,6 +364,7 @@ WindowMsgHandledType IdleWorkerSystem( GameWindow *window, UnsignedInt msg, Wind
 // Disconnect Menu --------------------------------------------------------------------------------
 extern void ShowDisconnectWindow();
 extern void HideDisconnectWindow();
+extern Int GetDisconnectWindowBottom();	///< The first pixel line below the strip, 0 while it is hidden.
 extern void SetDisconnectWindowText(const UnicodeString &text);
 extern Bool IsDisconnectQuitClicked();	///< for loops that hold the game: asks the real mouse, no message of the game is needed
 extern WindowMsgHandledType DisconnectControlSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );

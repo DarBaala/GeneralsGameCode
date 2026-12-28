@@ -175,19 +175,26 @@ void addSuperweapon(const Superweapon &weapon)
 	s_weapons.push_back(weapon);
 }
 
-Int getHeight(Bool withTime)
+/// In units of the page. top: first free pixel line.
+static Real getFirstLine(const Page &page, Int top)
 {
-	const Page page(0.0f, MIN_PAGE_WIDTH);
-	return page.pixelY(MARGIN + (withTime ? ROW_HEIGHT + GAP : 0.0f) + (Real)s_weapons.size() * ROW_HEIGHT);
+	return max(MARGIN, (Real)top / (Real)TheDisplay->getHeight() * page.height());
 }
 
-void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right)
+Int getHeight(Bool withTime, Int top)
+{
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	return page.pixelY(getFirstLine(page, top) + (withTime ? ROW_HEIGHT + GAP : 0.0f) + (Real)s_weapons.size() * ROW_HEIGHT);
+}
+
+void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right, Int top)
 {
 	if (!MenuStyle::isActive())
 		return;
 	const Page page(0.0f, MIN_PAGE_WIDTH);
 	const Real x = page.width() - MARGIN - BLOCK_WIDTH - (Real)right / (Real)TheDisplay->getHeight() * page.height();
-	const Real listY = MARGIN + (seconds >= 0 ? ROW_HEIGHT + GAP : 0.0f);
+	const Real timeY = getFirstLine(page, top);
+	const Real listY = timeY + (seconds >= 0 ? ROW_HEIGHT + GAP : 0.0f);
 
 	Int shown = (Int)s_weapons.size();
 	if (shown > 0)
@@ -208,7 +215,7 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right)
 	// First all areas in one go, then the pictures, then the texts: each change costs a draw call.
 	TheDisplay->beginBatch();
 	if (seconds >= 0)
-		drawBlock(page, x, MARGIN, BLOCK_WIDTH, ROW_HEIGHT);
+		drawBlock(page, x, timeY, BLOCK_WIDTH, ROW_HEIGHT);
 	if (shown > 0)
 		drawBlock(page, x, listY, BLOCK_WIDTH, (Real)shown * ROW_HEIGHT + (more > 0 ? MORE_HEIGHT : 0.0f));
 	for (Int i = 0; i < shown; ++i)
@@ -233,8 +240,8 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right)
 			time.format(L"%d:%2.2d:%2.2d", seconds / 3600, seconds / 60 % 60, seconds % 60);
 		else
 			time.format(L"%2.2d:%2.2d", seconds / 60, seconds % 60);
-		page.text(MenuText::get(MenuText::HUD_TIME), x + 16.0f, MARGIN, 200.0f, ROW_HEIGHT, TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-		page.text(time, x + 216.0f, MARGIN, BLOCK_WIDTH - 232.0f, ROW_HEIGHT, 26.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::RIGHT);
+		page.text(MenuText::get(MenuText::HUD_TIME), x + 16.0f, timeY, 200.0f, ROW_HEIGHT, TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		page.text(time, x + 216.0f, timeY, BLOCK_WIDTH - 232.0f, ROW_HEIGHT, 26.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::RIGHT);
 	}
 	for (Int i = 0; i < shown; ++i)
 		drawWeaponText(page, s_weapons[i], x, listY + (Real)i * ROW_HEIGHT);
@@ -330,7 +337,7 @@ void drawEvents(const Event *events, Int count, Int top, Int left)
 	const Real textX = x + 46.0f;
 	const Real textWidth = BLOCK_WIDTH - 62.0f;
 	const Real between = 10.0f;
-	Real blockY = max(MARGIN, (Real)top * unit);
+	Real blockY = getFirstLine(page, top);
 	if (left > 0 && x + BLOCK_WIDTH + GAP > s_listX)
 		blockY = max(blockY, s_listEnd + GAP);	// a narrow screen has no room beside the list
 	Real height = 12.0f + between * (Real)(count - 1);

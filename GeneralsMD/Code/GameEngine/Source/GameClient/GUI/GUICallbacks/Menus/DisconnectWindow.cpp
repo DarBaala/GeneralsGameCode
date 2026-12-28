@@ -188,6 +188,16 @@ void HideDisconnectWindow()
 	disconnectMenuLayout->hide(TRUE);
 }
 
+Int GetDisconnectWindowBottom()
+{
+	if (disconnectMenuLayout == nullptr || stripWindow == nullptr || stripWindow->winIsHidden())
+		return 0;
+	Int x = 0, y = 0, width = 0, height = 0;
+	stripWindow->winGetScreenPosition(&x, &y);
+	stripWindow->winGetSize(&width, &height);
+	return y + height;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Input callback for the control bar parent */
 //-------------------------------------------------------------------------------------------------
