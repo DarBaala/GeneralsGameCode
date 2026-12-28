@@ -103,6 +103,9 @@ public:
 
 	Int getSciencePurchaseCost(ScienceType science) const;
 
+	/// What the player needs before. Empty for an unknown science.
+	const ScienceVec &getPrereqSciences(ScienceType science) const;
+
 	ScienceType getScienceFromInternalName(const AsciiString& name) const;
 	AsciiString getInternalNameForScience(ScienceType science) const;
 

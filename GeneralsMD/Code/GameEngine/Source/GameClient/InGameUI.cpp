@@ -64,6 +64,7 @@
 #include "GameClient/GameWindowID.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/BattleHud.h"
+#include "GameClient/BattlePanel.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/MenuStyle.h"
 #include "GameClient/VideoPlayer.h"
@@ -2024,6 +2025,8 @@ void InGameUI::update()
 
 	updateIdleWorker();
 
+	BattlePanel::update();
+
 	// update any random window layout that so requests
 	for (std::list<WindowLayout *>::iterator it = m_windowLayouts.begin(); it != m_windowLayouts.end(); ++it)
 	{
@@ -2144,6 +2147,7 @@ void InGameUI::reset()
 	m_superweaponUsedFlashColor = TRUE; // so next one is false
 
 	BattleHud::freeResources();
+	BattlePanel::freeResources();
 	setSuperweaponDisplayEnabledByScript(true);
 
 	clearFloatingText();

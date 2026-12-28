@@ -75,6 +75,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/AnimateWindowManager.h"
+#include "GameClient/BattlePanel.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/Gadget.h"
@@ -127,6 +128,14 @@ void ControlBarPopupDescriptionUpdateFunc( WindowLayout *layout, void *param )
 // ---------------------------------------------------------------------------------------
 void ControlBar::showBuildTooltipLayout( GameWindow *cmdButton )
 {
+	// the new window of the points has the words beside its powers
+	if (BattlePanel::isOn() && cmdButton != nullptr && isPurchaseScienceVisible()
+		&& (cmdButton->winGetParent() == m_contextParent[ CP_PURCHASE_SCIENCE ]
+			|| cmdButton->winGetWindowId() == TheNameKeyGenerator->nameToKey("ControlBar.wnd:ButtonGeneral")))
+	{
+		return;
+	}
+
 	if (TheInGameUI->areTooltipsDisabled() 	|| TheScriptEngine->isGameEnding())
 	{
 		return;
@@ -619,7 +628,12 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 	}
 
 	win = TheWindowManager->winGetWindowFromId(m_buildToolTipLayout->getFirstWindow(), TheNameKeyGenerator->nameToKey("ControlBarPopupDescription.wnd:StaticTextDescription"));
-	if(win)
+	if(win && BattlePanel::isOn())
+	{
+		GadgetStaticTextSetText(win, descrip);
+		BattlePanel::arrangeDescription(m_buildToolTipLayout->getFirstWindow());
+	}
+	else if(win)
 	{
 
 		static NameKeyType winNamekey	= TheNameKeyGenerator->nameToKey( "ControlBar.wnd:BackgroundMarker" );

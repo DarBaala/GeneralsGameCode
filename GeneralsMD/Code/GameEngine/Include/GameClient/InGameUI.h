@@ -580,8 +580,9 @@ public:  // ********************************************************************
 	void hideReplayControls();
 	void toggleReplayControls();
 
-private:
 	virtual Int getIdleWorkerCount();
+
+private:
 	virtual Object *findIdleWorker( Object *obj);
 	virtual void showIdleWorkerLayout();
 	virtual void hideIdleWorkerLayout();
