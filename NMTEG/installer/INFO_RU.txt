@@ -1,5 +1,5 @@
 ﻿Generals NMTEG - неофициальная 64-битная версия Zero Hour
-https://t.me/nmteg
+https://t.me/generals_nmteg
 
 - Нужна купленная и установленная Zero Hour. Файлов оригинальной игры в
   установщике нет, оригинальный generalszh.exe не меняется.

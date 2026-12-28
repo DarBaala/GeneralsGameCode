@@ -48,7 +48,7 @@
 
 ## Вопросы и ошибки
 
-Пишите в [Telegram](https://t.me/nmteg) или во вкладку [Issues](https://github.com/DarBaala/generals-nmteg/issues). Новости выходят в канале [Generals NMTEG](https://t.me/generals_nmteg).
+Поддержка в Telegram: [@nmteg](https://t.me/nmteg). Об ошибке можно написать туда или во вкладку [Issues](https://github.com/DarBaala/generals-nmteg/issues). Новости выходят в канале [Generals NMTEG](https://t.me/generals_nmteg).
 
 Это неофициальный фанатский проект. Он не связан с Electronic Arts Inc. и не одобрен ею. Здесь только исходный код: файлов оригинальной игры нет ни в проекте, ни в установщике.
 

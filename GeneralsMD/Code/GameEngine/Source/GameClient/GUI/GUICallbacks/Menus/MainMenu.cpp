@@ -763,7 +763,7 @@ static const Real LOGO_HEIGHT = 56.0f;
 static UnicodeString getFooterText()
 {
 	UnicodeString text;
-	text.format(L"%ls %hs  \x00B7  t.me/nmteg  \x00B7", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+	text.format(L"%ls %hs  \x00B7  t.me/generals_nmteg  \x00B7", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
 	return text;
 }
 

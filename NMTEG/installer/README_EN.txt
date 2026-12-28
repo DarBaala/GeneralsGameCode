@@ -1,5 +1,5 @@
 ﻿Generals NMTEG - unofficial 64-bit version of Zero Hour
-https://t.me/nmteg
+https://t.me/generals_nmteg
 
 This is a modified version of the game, not the original. It is not affiliated
 with or endorsed by Electronic Arts. A bought and installed Zero Hour is needed

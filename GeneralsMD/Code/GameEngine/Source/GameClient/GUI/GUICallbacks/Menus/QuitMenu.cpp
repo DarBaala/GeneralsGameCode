@@ -198,7 +198,7 @@ static void paintQuitMenu(GameWindow *window, const MenuStyle::Page &page)
 		page.shade(0.3f);
 		page.shadeLeft();
 		UnicodeString footer;
-		footer.format(L"%ls %hs  \x00B7  t.me/nmteg", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+		footer.format(L"%ls %hs  \x00B7  t.me/generals_nmteg", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
 		// the same place and size as in the main menu
 		const Real y = page.height() - 78.0f;
 		page.picture(MenuStyle::PICTURE_LOGO, MENU_LEFT, y - 14.0f, 212.0f, 56.0f);

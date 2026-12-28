@@ -170,7 +170,7 @@ void Intro::drawNames()
 	drawBackground(1.0f);
 	page.text(UnicodeString(MenuText::get(MenuText::START_IMPROVED)), 96.0f, top, 900.0f, 44.0f, 34.0f, MenuStyle::LIGHT, color);
 	page.picture(MenuStyle::PICTURE_LOGO, 96.0f, top + 74.0f, 900.0f, 238.0f, opacity);
-	page.text(UnicodeString(L"t.me/nmteg"), 96.0f, top + 356.0f, 900.0f, 40.0f, 30.0f, MenuStyle::REGULAR, color);
+	page.text(UnicodeString(L"t.me/generals_nmteg"), 96.0f, top + 356.0f, 900.0f, 40.0f, 30.0f, MenuStyle::REGULAR, color);
 	// Origin: this is a modified version of the work of other authors, so they stay named here.
 	page.text(UnicodeString(L"Based on GeneralsGameCode by The Super Hackers and GeneralsCollectionX64"), 96.0f, page.height() - 82.0f,
 		page.width() - 192.0f, 32.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::fade((Color)0xFFA9B8C6, opacity));

@@ -1,5 +1,5 @@
 ﻿Generals NMTEG - неофициальная 64-битная версия Zero Hour
-https://t.me/nmteg
+https://t.me/generals_nmteg
 
 Это изменённая версия игры, а не оригинал. Она не связана с Electronic Arts
 и не одобрена ею. Нужна купленная и установленная Zero Hour (Steam, EA App,

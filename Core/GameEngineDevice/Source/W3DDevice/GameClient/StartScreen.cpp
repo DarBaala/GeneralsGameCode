@@ -347,7 +347,7 @@ namespace
 		const Bool russian = isRussian();
 		UnicodeString version;
 		version.format(MenuText::get(MenuText::START_VERSION, russian), NMTEG_VERSION);
-		version.concat(L"\nt.me/nmteg");
+		version.concat(L"\nt.me/generals_nmteg");
 		writer.write(version.str(), LEFT, 197.0f, COLUMN_ART, 22.0f, 32.0f, "Segoe UI", RGB(0xC3, 0xCF, 0xDA));
 		if (status != MenuText::COUNT)
 			writer.write(MenuText::get(status, russian), LEFT, pageHeight * 500.0f / 1080.0f, COLUMN_ART, 34.0f, 44.0f, "Segoe UI Light", RGB(0xDF, 0xE7, 0xEE));

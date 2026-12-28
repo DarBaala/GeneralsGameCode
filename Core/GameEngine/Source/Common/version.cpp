@@ -327,7 +327,7 @@ UnicodeString Version::getUnicodeProductVersion() const
 UnicodeString Version::getUnicodeProductAuthor() const
 {
 	// The git commit author name is never shown to the player.
-	return L"(t.me/nmteg)";
+	return L"(t.me/generals_nmteg)";
 }
 
 UnicodeString Version::getUnicodeProductString() const
