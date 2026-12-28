@@ -32,6 +32,7 @@
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
 
 #include <bcrypt.h>
@@ -628,7 +629,7 @@ namespace
 
 	UnicodeString titleText()
 	{
-		return UnicodeString(L"\x041E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435 \x0438\x0433\x0440\x044B");
+		return UnicodeString(MenuText::get(MenuText::UPDATE_TITLE));
 	}
 
 	/// The bar takes the lower end of the place for the text.
@@ -667,7 +668,7 @@ namespace
 		{
 			s_bar = nullptr;
 			s_meterPhase = -1;
-			s_box = MessageBoxCancel(titleText(), UnicodeString(L"\x0418\x0449\x0443 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E..."), cancelDownload);
+			s_box = MessageBoxCancel(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_SEARCH)), cancelDownload);
 			if (s_box != nullptr)
 				s_bar = addBar(s_box);
 		}
@@ -708,7 +709,7 @@ namespace
 		s_meterPhase = phase;
 		s_meter.add(now, done);
 		wchar_t body[512];
-		describeProgress(body, phase, s_info.version, done, total, s_meter);
+		describeProgress(body, phase, s_info.version, done, total, s_meter, MenuText::isRussian());
 		GadgetStaticTextSetText(text, UnicodeString(body));
 		if (s_bar != nullptr)
 		{
@@ -755,16 +756,16 @@ namespace
 		CloseHandle(s_setupFile);
 		s_setupFile = INVALID_HANDLE_VALUE;
 		if (error == ERROR_CANCELLED)
-			MessageBoxOk(titleText(), UnicodeString(L"Windows \x043D\x0435 \x043F\x043E\x043B\x0443\x0447\x0438\x043B\x0430 \x0440\x0430\x0437\x0440\x0435\x0448\x0435\x043D\x0438\x044F, \x0438\x0433\x0440\x0430 \x043D\x0435 \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0430. \x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x043C\x043E\x0436\x043D\x043E \x043F\x0440\x0438 \x0441\x043B\x0435\x0434\x0443\x044E\x0449\x0435\x043C \x0437\x0430\x043F\x0443\x0441\x043A\x0435 \x0438\x0433\x0440\x044B."), nullptr);
+			MessageBoxOk(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NO_RIGHTS)), nullptr);
 		else
-			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x044C \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x043A\x0443, \x0438\x0433\x0440\x0430 \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C. \x0421\x043A\x0430\x0447\x0430\x0439\x0442\x0435 \x043D\x043E\x0432\x0443\x044E \x0432\x0435\x0440\x0441\x0438\x044E \x0441\x0430\x043C\x0438: \x0441\x0441\x044B\x043B\x043A\x0430 \x0435\x0441\x0442\x044C \x043D\x0430 t.me/nmteg"), nullptr);
+			MessageBoxOk(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NOT_STARTED)), nullptr);
 	}
 
 	void askForFull()
 	{
 		s_agreedLight = FALSE;
 		UnicodeString body;
-		body.format(L"\x0411\x044B\x0441\x0442\x0440\x043E\x0435 \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435 \x043D\x0435 \x043F\x043E\x043B\x0443\x0447\x0438\x043B\x043E\x0441\x044C, \x043D\x0443\x0436\x043D\x043E \x043F\x043E\x043B\x043D\x043E\x0435: \x044D\x0442\x043E %d \x041C\x0411. \x0418\x0433\x0440\x0430 \x043F\x043E\x043A\x0430 \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C.\n\n\x0421\x043A\x0430\x0447\x0430\x0442\x044C \x043F\x043E\x043B\x043D\x043E\x0435 \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435?",
+		body.format(MenuText::get(MenuText::UPDATE_NEED_FULL),
 			megabytesUp(s_info.full.size));
 		MessageBoxYesNo(titleText(), body, beginDownload, nullptr);
 	}
@@ -774,13 +775,13 @@ namespace
 		if (result == RESULT_NEED_FULL)
 			askForFull();
 		else if (result == RESULT_CURRENT)
-			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x043E\x0432\x043E\x0439 \x0432\x0435\x0440\x0441\x0438\x0438 \x043F\x043E\x043A\x0430 \x043D\x0435\x0442."), nullptr);
+			MessageBoxOk(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NONE)), nullptr);
 		else if (result == RESULT_NO_DISK)
-			MessageBoxOk(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0441\x043E\x0445\x0440\x0430\x043D\x0438\x0442\x044C \x0444\x0430\x0439\x043B \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x044F. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435, \x0435\x0441\x0442\x044C \x043B\x0438 \x043C\x0435\x0441\x0442\x043E \x043D\x0430 \x0434\x0438\x0441\x043A\x0435 C."), nullptr);
+			MessageBoxOk(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NO_DISK)), nullptr);
 		else if (result == RESULT_DAMAGED)
-			MessageBoxYesNo(titleText(), UnicodeString(L"\x0424\x0430\x0439\x043B \x0441\x043A\x0430\x0447\x0430\x043B\x0441\x044F \x0441 \x043E\x0448\x0438\x0431\x043A\x043E\x0439, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x043D \x0443\x0434\x0430\x043B\x0451\x043D. \x0418\x0433\x0440\x0430 \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x0430\x0441\x044C.\n\n\x0421\x043A\x0430\x0447\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437?"), beginDownload, nullptr);
+			MessageBoxYesNo(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_DAMAGED)), beginDownload, nullptr);
 		else
-			MessageBoxYesNo(titleText(), UnicodeString(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x0441\x043A\x0430\x0447\x0430\x0442\x044C \x043E\x0431\x043D\x043E\x0432\x043B\x0435\x043D\x0438\x0435. \x041F\x0440\x043E\x0432\x0435\x0440\x044C\x0442\x0435 \x0438\x043D\x0442\x0435\x0440\x043D\x0435\x0442.\n\n\x041F\x043E\x043F\x0440\x043E\x0431\x043E\x0432\x0430\x0442\x044C \x0435\x0449\x0451 \x0440\x0430\x0437? \x0421\x043A\x0430\x0447\x0430\x043D\x043D\x043E\x0435 \x043D\x0435 \x043F\x0440\x043E\x043F\x0430\x0434\x0451\x0442."), beginDownload, nullptr);
+			MessageBoxYesNo(titleText(), UnicodeString(MenuText::get(MenuText::UPDATE_NO_NETWORK)), beginDownload, nullptr);
 	}
 }
 
@@ -827,7 +828,7 @@ void ask()
 	s_offer = FALSE;
 	s_agreedLight = s_useLight;
 	UnicodeString body;
-	body.format(L"\x0412\x044B\x0448\x043B\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs.\n\n\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443? \x041D\x0443\x0436\x043D\x043E \x0441\x043A\x0430\x0447\x0430\x0442\x044C %d \x041C\x0411. \x0421 \x0440\x0430\x0437\x043D\x044B\x043C\x0438 \x0432\x0435\x0440\x0441\x0438\x044F\x043C\x0438 \x0438\x0433\x0440\x0430\x0442\x044C \x0432\x043C\x0435\x0441\x0442\x0435 \x043D\x0435\x043B\x044C\x0437\x044F.",
+	body.format(MenuText::get(MenuText::UPDATE_ASK),
 		s_info.version, NMTEG_VERSION, megabytesUp(s_useLight ? s_info.light.size : s_info.full.size));
 	MatchLog::event("update: the player is asked about %s, %s setup (%s)", s_info.version, s_useLight ? "light" : "full", s_useLight ? "only what changed" : s_lightRefusal);
 	MessageBoxYesNo(titleText(), body, beginDownload, nullptr);
@@ -885,31 +886,31 @@ void showMismatch(const char *hostVersion)
 {
 	if (s_box != nullptr || (s_mismatchBox != nullptr && isThere(s_mismatchBox)))
 		return;	// a game in a room asks again every two seconds
-	const UnicodeString title(L"\x0420\x0430\x0437\x043D\x044B\x0435 \x0432\x0435\x0440\x0441\x0438\x0438 \x0438\x0433\x0440\x044B");
+	const UnicodeString title(MenuText::get(MenuText::VERSION_TITLE));
 	Int parts[3];
 	const Bool known = parseVersion(hostVersion, parts);
 	const Int order = known ? compareVersions(hostVersion, NMTEG_VERSION) : -1;
 	MatchLog::event("update: not let in, this is %s, the host has %s", NMTEG_VERSION, known ? hostVersion : "an older one");
 	UnicodeString body;
 	if (known && GameChoice::isContraVersion(hostVersion) != GameChoice::isContra())
-		body = GameChoice::isContra() ? L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0445\x043E\x0437\x044F\x0438\x043D \x0438\x0433\x0440\x0430\x0435\x0442 \x0432 \x043E\x0431\x044B\x0447\x043D\x0443\x044E Zero Hour, \x0430 \x0443 \x0432\x0430\x0441 \x0437\x0430\x043F\x0443\x0449\x0435\x043D\x0430 Contra.\n\n\x041F\x0435\x0440\x0435\x0439\x0434\x0438\x0442\x0435 \x0432 Zero Hour: \x0442\x0430\x043A\x0430\x044F \x043A\x043D\x043E\x043F\x043A\x0430 \x0435\x0441\x0442\x044C \x0432 \x0433\x043B\x0430\x0432\x043D\x043E\x043C \x043C\x0435\x043D\x044E."
-			: L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0445\x043E\x0437\x044F\x0438\x043D \x0438\x0433\x0440\x0430\x0435\x0442 \x0432 Contra, \x0430 \x0443 \x0432\x0430\x0441 \x0437\x0430\x043F\x0443\x0449\x0435\x043D\x0430 \x043E\x0431\x044B\x0447\x043D\x0430\x044F Zero Hour.\n\n\x041F\x0435\x0440\x0435\x0439\x0434\x0438\x0442\x0435 \x0432 Contra: \x0442\x0430\x043A\x0430\x044F \x043A\x043D\x043E\x043F\x043A\x0430 \x0435\x0441\x0442\x044C \x0432 \x0433\x043B\x0430\x0432\x043D\x043E\x043C \x043C\x0435\x043D\x044E.";
+		body = GameChoice::isContra() ? MenuText::get(MenuText::VERSION_HOST_ZH)
+			: MenuText::get(MenuText::VERSION_HOST_CONTRA);
 	else if (!known)
-		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B \x0431\x043E\x043B\x0435\x0435 \x0441\x0442\x0430\x0440\x0430\x044F.\n\n\x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0435\x0433\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443: t.me/nmteg", NMTEG_VERSION);
+		body.format(MenuText::get(MenuText::VERSION_HOST_OLD), NMTEG_VERSION);
 	else if (order < 0)
-		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B %hs.\n\n\x041F\x043E\x043F\x0440\x043E\x0441\x0438\x0442\x0435 \x0435\x0433\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443: \x043F\x0440\x0438 \x0437\x0430\x043F\x0443\x0441\x043A\x0435 \x043E\x043D\x0430 \x043F\x0440\x0435\x0434\x043B\x043E\x0436\x0438\x0442 \x044D\x0442\x043E \x0441\x0430\x043C\x0430.", NMTEG_VERSION, hostVersion);
+		body.format(MenuText::get(MenuText::VERSION_HOST_OLDER), NMTEG_VERSION, hostVersion);
 	else if (order == 0)
-		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0432\x0435\x0440\x0441\x0438\x044F \x0443 \x0432\x0430\x0441 \x043E\x0434\x043D\x0430, %hs, \x043D\x043E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B \x043E\x0442\x043B\x0438\x0447\x0430\x044E\x0442\x0441\x044F. \x041E\x0431\x044B\x0447\x043D\x043E \x044D\x0442\x043E \x043C\x043E\x0434 \x0438\x043B\x0438 \x0438\x0437\x043C\x0435\x043D\x0451\x043D\x043D\x044B\x0439 \x0444\x0430\x0439\x043B \x0443 \x043A\x043E\x0433\x043E-\x0442\x043E \x0438\x0437 \x0432\x0430\x0441.\n\n\x0423\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x0432\x0435\x0440\x0441\x0438\x044E %hs \x0437\x0430\x043D\x043E\x0432\x043E.", NMTEG_VERSION, NMTEG_VERSION);
+		body.format(MenuText::get(MenuText::VERSION_OTHER_FILES), NMTEG_VERSION, NMTEG_VERSION);
 	else
 	{
-		body.format(L"\x0412\x043E\x0439\x0442\x0438 \x043D\x0435\x043B\x044C\x0437\x044F: \x0443 \x0432\x0430\x0441 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0430 \x0443 \x0445\x043E\x0437\x044F\x0438\x043D\x0430 \x0438\x0433\x0440\x044B %hs.\n\n", NMTEG_VERSION, hostVersion);
+		body.format(MenuText::get(MenuText::VERSION_HOST_NEWER), NMTEG_VERSION, hostVersion);
 		if (isEnabled())
 		{
-			body.concat(L"\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0432\x0430\x0448\x0443 \x0438\x0433\x0440\x0443 \x0441\x0435\x0439\x0447\x0430\x0441?");
+			body.concat(MenuText::get(MenuText::VERSION_UPDATE_NOW));
 			s_mismatchBox = MessageBoxYesNo(title, body, beginDownload, nullptr);
 			return;
 		}
-		body.concat(L"\x041E\x0431\x043D\x043E\x0432\x0438\x0442\x0435 \x0441\x0432\x043E\x044E \x0438\x0433\x0440\x0443: t.me/nmteg");
+		body.concat(MenuText::get(MenuText::VERSION_UPDATE_SELF));
 	}
 	s_mismatchBox = MessageBoxOk(title, body, nullptr);
 }
@@ -922,15 +923,15 @@ UnicodeString describeRefusedPlayer(const UnicodeString &name, const char *versi
 	const Int order = known ? compareVersions(version, NMTEG_VERSION) : -1;
 	UnicodeString text;
 	if (known && GameChoice::isContraVersion(version) != GameChoice::isContra())
-		text.format(GameChoice::isContra() ? L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0437\x0430\x043F\x0443\x0449\x0435\x043D\x0430 \x043E\x0431\x044B\x0447\x043D\x0430\x044F Zero Hour, \x0430 \x0443 \x0432\x0430\x0441 Contra."
-			: L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0437\x0430\x043F\x0443\x0449\x0435\x043D\x0430 Contra, \x0430 \x0443 \x0432\x0430\x0441 \x043E\x0431\x044B\x0447\x043D\x0430\x044F Zero Hour.", name.str());
+		text.format(GameChoice::isContra() ? MenuText::get(MenuText::REFUSED_ZH)
+			: MenuText::get(MenuText::REFUSED_CONTRA), name.str());
 	else if (!known)
-		text.format(L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0431\x043E\x043B\x0435\x0435 \x0441\x0442\x0430\x0440\x0430\x044F \x0432\x0435\x0440\x0441\x0438\x044F, \x0443 \x0432\x0430\x0441 %hs. \x042D\x0442\x043E\x043C\x0443 \x0438\x0433\x0440\x043E\x043A\x0443 \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443.", name.str(), NMTEG_VERSION);
+		text.format(MenuText::get(MenuText::REFUSED_OLD), name.str(), NMTEG_VERSION);
 	else if (order == 0)
-		text.format(L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0432\x0435\x0440\x0441\x0438\x044F \x0442\x0430 \x0436\x0435, %hs, \x043D\x043E \x0444\x0430\x0439\x043B\x044B \x0438\x0433\x0440\x044B \x043E\x0442\x043B\x0438\x0447\x0430\x044E\x0442\x0441\x044F (\x043C\x043E\x0434?).", name.str(), NMTEG_VERSION);
+		text.format(MenuText::get(MenuText::REFUSED_FILES), name.str(), NMTEG_VERSION);
 	else
-		text.format(order < 0 ? L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs. \x042D\x0442\x043E\x043C\x0443 \x0438\x0433\x0440\x043E\x043A\x0443 \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443."
-			: L"%ls \x043D\x0435 \x043C\x043E\x0436\x0435\x0442 \x0432\x043E\x0439\x0442\x0438: \x0443 \x044D\x0442\x043E\x0433\x043E \x0438\x0433\x0440\x043E\x043A\x0430 \x0432\x0435\x0440\x0441\x0438\x044F %hs, \x0443 \x0432\x0430\x0441 %hs. \x0412\x0430\x043C \x043D\x0443\x0436\x043D\x043E \x043E\x0431\x043D\x043E\x0432\x0438\x0442\x044C \x0438\x0433\x0440\x0443.", name.str(), version, NMTEG_VERSION);
+		text.format(order < 0 ? MenuText::get(MenuText::REFUSED_OLDER)
+			: MenuText::get(MenuText::REFUSED_NEWER), name.str(), version, NMTEG_VERSION);
 	return text;
 }
 }
