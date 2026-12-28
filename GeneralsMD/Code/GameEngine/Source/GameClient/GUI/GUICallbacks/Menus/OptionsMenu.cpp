@@ -944,10 +944,13 @@ static void saveOptions()
 	// MUST NEVER ADD ANOTHER OPTION HERE AT THE END !
 }
 
+extern void SetQuitMenuBehindSettings(Bool behind);
+
 static void DestroyOptionsLayout() {
 
 	SignalUIInteraction(SHELL_SCRIPT_HOOK_OPTIONS_CLOSED);
 
+	SetQuitMenuBehindSettings(FALSE);
 	TheShell->destroyOptionsLayout();
 	OptionsLayout = nullptr;
 }
@@ -1253,9 +1256,7 @@ static Real getRowHeight(const MenuStyle::Page &page, const OptionsRow &row)
 static void paintOptions(GameWindow *, const MenuStyle::Page &)
 {
 	const MenuStyle::Page page(OPTIONS_PAGE_WIDTH);
-	// the letters of the menu behind must not shine through during a match
-	const Bool isInMatch = TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
-	page.shade(isInMatch ? 0.99f : 0.955f);
+	page.shade(0.955f);
 	page.text(getOptionsText(MenuText::SETTINGS), 96.0f, 52.0f, 900.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
 
 	UnicodeString version;
@@ -1399,7 +1400,9 @@ static void showOptionsSection(OptionsSection section)
 		if (s_footer[i].kind == MenuStyle::LINK)
 			x = OPTIONS_LEFT + OPTIONS_WIDTH - width;
 		page.place(button, x, getOptionsFooterTop(page), width, 66.0f);
-		MenuStyle::dress(button, s_footer[i].kind).title = title;
+		MenuStyle::Look &look = MenuStyle::dress(button, s_footer[i].kind);
+		look.title = title;
+		look.align = MenuStyle::RIGHT;	// only a link asks it: it ends with the column of the controls
 		button->winHide(FALSE);
 		x += width + 16.0f;
 	}
@@ -1428,6 +1431,7 @@ static void styleOptions(GameWindow *parent)
 		MenuStyle::Page::placeFullScreen(parent->winGetParent());
 		MenuStyle::dress(parent->winGetParent(), MenuStyle::PAGE);
 	}
+	SetQuitMenuBehindSettings(TRUE);
 	MenuStyle::Page::placeFullScreen(parent);
 	MenuStyle::dress(parent, MenuStyle::PAGE).paint = paintOptions;
 	Int i = 0;

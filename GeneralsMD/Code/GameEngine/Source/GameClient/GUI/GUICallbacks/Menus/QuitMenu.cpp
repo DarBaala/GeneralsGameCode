@@ -110,8 +110,29 @@ static void initGadgetsNoSaveQuit()
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
+/// The settings cover the whole screen, so the menu behind them is hidden as long as they are open. Only the windows hidden here
+/// are shown again. It is also called whenever this menu opens or closes, so that it can never stay hidden.
+static std::vector<GameWindow *> s_windowsBehindSettings;
+
+void SetQuitMenuBehindSettings(Bool behind)
+{
+	for (size_t i = 0; i < s_windowsBehindSettings.size(); ++i)
+		s_windowsBehindSettings[i]->winHide(FALSE);
+	s_windowsBehindSettings.clear();
+	if (!behind || quitMenuLayout == nullptr)
+		return;
+	for (GameWindow *window = quitMenuLayout->getFirstWindow(); window != nullptr; window = window->winGetNextInLayout())
+	{
+		if (window->winIsHidden())
+			continue;
+		window->winHide(TRUE);
+		s_windowsBehindSettings.push_back(window);
+	}
+}
+
 void destroyQuitMenu()
 {
+	s_windowsBehindSettings.clear();
   // destroy the quit menu
 	quitConfirmationWindow = nullptr;
 	if(fullQuitMenuLayout)
@@ -237,6 +258,7 @@ void HideQuitMenu()
 	// So don't do anything that counts on that menu actually being here.
 	if(!isVisible)
 		return;
+	SetQuitMenuBehindSettings(FALSE);
 	if(quitMenuLayout && quitMenuLayout == noSaveLoadQuitMenuLayout)
 		TheTransitionHandler->reverse("QuitNoSaveBack");
 	else if( quitMenuLayout && quitMenuLayout == fullQuitMenuLayout)
@@ -300,6 +322,8 @@ void ToggleQuitMenu()
 		saveLoadMenuLayout = nullptr;
 		return;
 	}
+
+	SetQuitMenuBehindSettings(FALSE);
 
 	// if we're visible hide our quit menu
 	if(isVisible && quitMenuLayout)
