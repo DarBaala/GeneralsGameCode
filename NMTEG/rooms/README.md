@@ -22,6 +22,9 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | `--allow-env-args` | read extra switches from `NMTEGROOMS_ARGS` (see below). The game gives it only in its test mode. |
 | `--test-miss-join` | test only: this helper ignores the join notice of one member until that member leaves (planted fault). |
 | `--test-drop-first-try` | test only: the first link try of one pair gets no keepalives (planted fault). |
+| `--test-room <me>:<port1>,<port2>...` | test only: a room of up to 8 helpers on these loopback ports, without Epic: the library is not started, no settings are read, nobody signs in. `create` and `join` enter it. |
+| `--test-lose-epic A:S` | test only, in a test room: A s after the first link Epic's services do not answer for S s; the links between the players work on. |
+| `--test-lost-limit N` | test only: N s instead of 300 s without the room before `closed lost`. |
 | `--test-search` | test only: command `testsearch <code>` answers `testsearch bucket <count> <result>` and `testsearch id <count> <result>`. |
 
 With `--allow-env-args` on the command line, extra switches also come from the environment variable
@@ -92,7 +95,11 @@ at once when the link is older than 5 s, else if it stays silent for 4 s: the ol
   PC) gets the same number. While locked only players in the table may enter; the owner removes others.
 - Host migration is on. If this helper loses the room it tries to get back every 5 s (join by code, or
   make the room again with the cached table); after 5 minutes it says `closed lost` and forgets the room,
-  so the next `create` / `join` starts clean.
+  so the next `create` / `join` starts clean. While the own match runs (`lock`) and at least one player is
+  linked, the room is kept: closing it would close the links and end a healthy match when only Epic's
+  services are out. It then tries every 20 s after the first minute, and the 5 minutes count from the last
+  moment with a link. The SDK itself sends and receives only while signed in: an outage that outlasts the
+  sign-in (renewed after about an hour) can still end the links.
 - Epic's local copy of a lobby can miss a join. Repairs: other helpers add the players in the owner's `pm`
   list; keepalives carry whom the sender hears both ways (used for the mesh line); a joiner that gets no
   number in 8 s (the owner missed it) leaves and joins once more.
@@ -103,4 +110,5 @@ at once when the link is older than 5 s, else if it stays silent for 4 s: the ol
 `python test_rooms.py --exe <exe> --config <config> --out <folder>` (standard library, no window). It plays
 four games on one PC with the test transport: create, wrong code, version, full, lock, killed helper and
 return with the same number, killed game, owner change, datagrams incl. 1100 bytes and 255, garbage on
-both channels, a flood, and a start without internet.
+both channels, a flood, and a start without internet. `--only epicout` checks a match whose room is lost
+while the links work; it needs neither Epic nor `--config`.

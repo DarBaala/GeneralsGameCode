@@ -44,7 +44,7 @@ class Helper:
         self.lines = queue.Queue()
         self.all = []
         self.helper_port = None
-        assert "--identity-file" in args, "a helper of a test needs its own identity"
+        assert "--identity-file" in args or "--test-room" in args, "a helper of a test needs its own identity"
         cmd = [ARGS.exe, "--config", ARGS.config, "--log", os.path.join(out, name + ".log")] + args
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   creationflags=CREATE_NO_WINDOW, env=env)
@@ -413,6 +413,99 @@ def test_owner_lost(out):
             h.stop()
 
 
+def epic_out(out, tag, outage, lock, limit=15):
+    """Two helpers in a test room (no Epic, no sign-in); 8 s after their link Epic "is out" for <outage> s. Returns helpers and the start of the outage."""
+    socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
+    for s in socks:
+        s.bind(("127.0.0.1", 0))
+    ports = ",".join(str(s.getsockname()[1]) for s in socks)
+    for s in socks:
+        s.close()
+    for k in range(2):  # the logs are read below: no lines of an earlier run
+        f = os.path.join(out, "%s-%s.log" % (tag, "AB"[k]))
+        if os.path.exists(f):
+            os.remove(f)
+    hs = [Helper("%s-%s" % (tag, "AB"[k]), ["--test-room", "%d:%s" % (k + 1, ports), "--test-lose-epic", "8:%d" % outage,
+                                          "--test-lost-limit", str(limit)], out) for k in range(2)]
+    for k, h in enumerate(hs):
+        h.hello()
+        h.send("create")
+        if not check("%s: %s in the room" % (tag, "AB"[k]), h.expect(r"room TESTAA %d 1$" % (k + 1), 10)):
+            return hs, 0
+        if lock:
+            h.send("lock")
+    out_now = all(h.expect(r"peer \d connected", 10) for h in hs) and wait_log(hs, "test: Epic is out", 15) is not None
+    check(tag + ": outage starts", out_now)
+    return hs, time.time() if out_now else 0
+
+
+def log_text(h, out):
+    return open(os.path.join(out, h.name + ".log"), encoding="utf-8", errors="replace").read()
+
+
+def wait_log(hs, pattern, timeout):
+    """Waits until the logs of all helpers hold the pattern; returns the seconds it took or None."""
+    t = time.time()
+    while time.time() - t < timeout:
+        if all(re.search(pattern, log_text(h, ARGS.out)) for h in hs):
+            return time.time() - t
+        time.sleep(0.2)
+    return None
+
+
+def closed_at(h, t0):
+    return [round(t - t0, 1) for t, l in h.all if l.startswith("closed lost")]
+
+
+def test_epicout(out):
+    """Epic's services are out while the players still reach each other, in a room without Epic (limit without the room: 15 s instead of 300)."""
+    def end(hs):
+        for h in hs:
+            h.stop()
+
+    if ARGS.case in ("", "match"):  # a match with a link outlives the limit, then everybody is back in the room
+        hs, t0 = epic_out(out, "match", 100, True)
+        try:
+            if t0:
+                A, B = hs
+                for at in (25, 95):
+                    time.sleep(max(0, t0 + at - time.time()))
+                    echo(A, B, 1, 2, 300, "match: data A->B %d s after the loss" % at)
+                    echo(B, A, 2, 1, 1100, "match: data B->A %d s after the loss" % at)
+                check("match: not closed", not closed_at(A, t0) and not closed_at(B, t0), "%s %s" % (closed_at(A, t0), closed_at(B, t0)))
+                tries = [log_text(h, out).count("test: rejoin") for h in hs]
+                check("match: calm tries", all(12 <= n <= 16 for n in tries), "%s in 100 s" % tries)
+                back = wait_log(hs, r"test: back in the room", 60)
+                check("match: both back in the room", back is not None, "%.0f s after the loss" % (time.time() - t0))
+                time.sleep(6)
+                check("match: numbers and links stay", not any(re.match(r"closed|room|peer \d interrupted", l) for h in hs for t, l in h.all if t > t0))
+                echo(A, B, 1, 2, 300, "match: data after the return")
+        finally:
+            end(hs)
+    if ARGS.case in ("", "nolink"):  # the last link dies during the outage: the limit counts from then
+        hs, t0 = epic_out(out, "nolink", 80, True)
+        try:
+            if t0:
+                time.sleep(max(0, t0 + 25 - time.time()))
+                check("nolink: open while linked", not closed_at(hs[0], t0))
+                hs[1].kill()
+                hs[0].expect(r"closed lost", 30)
+                c = closed_at(hs[0], t0)
+                check("nolink: closed 15 s after the last link", c and 25 + 14 <= c[0] <= 25 + 21, str(c))
+        finally:
+            end(hs)
+    if ARGS.case in ("", "nomatch"):  # outside a match nothing changes
+        hs, t0 = epic_out(out, "nomatch", 60, False)
+        try:
+            if t0:
+                for h in hs:
+                    h.expect(r"closed lost", 30)
+                c = [closed_at(h, t0) for h in hs]
+                check("nomatch: closed at the limit", all(x and 13 <= x[0] <= 18 for x in c), str(c))
+        finally:
+            end(hs)
+
+
 def test_long(out, minutes):
     """A room open for more than an hour: the sign-in has to be renewed, then the room still works."""
     tt = ["--test-transport"]
@@ -748,12 +841,12 @@ def logs_clean(out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
-    ap.add_argument("--config", required=True)
+    ap.add_argument("--config", default="")  # not needed for epicout
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, owner (6 min), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ap.add_argument("--repeats", type=int, default=10)
-    ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry")
+    ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry; epicout: only match, nolink or nomatch")
     ARGS = ap.parse_args()
     if IDENTITY_MARK not in open(ARGS.exe, "rb").read():
         sys.exit("refused: this helper would replace the player's own sign-in in the Windows store; build a newer one")
@@ -765,6 +858,8 @@ if __name__ == "__main__":
         test_offline(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
+    if ARGS.only == "epicout":
+        test_epicout(ARGS.out)
     if ARGS.only == "repairs":
         test_repairs(ARGS.out, ARGS.repeats)
     if ARGS.only == "mesh":

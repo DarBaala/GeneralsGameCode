@@ -43,7 +43,8 @@ static const char ALPHABET[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0 O 1 I 
 static const int CODE_LEN = 6;
 static const int MAX_PACKET = 1101;      // game packet with its port byte, without the number byte
 static const char* SOCKET_NAME = "NMTEG";
-static const double LOST_LIMIT = 300.0;  // seconds without the lobby before "closed lost"
+static double LOST_LIMIT = 300.0;        // seconds without the lobby before "closed lost"; in a match only without any linked player
+static const double REJOIN_FAST = 60.0;  // a match with links: tries every 5 s for this long, then every 20 s
 
 // options
 static string o_config, o_log, o_identityFile;
@@ -51,6 +52,8 @@ static double o_loseAt = 0, o_loseFor = 0; static bool o_loseSilent = false;
 static bool o_identityNew = false, o_testTransport = false, o_relay = false;
 static bool o_testSearch = false; // test only: "testsearch <code>" shows what a search finds
 static bool o_missJoin = false, o_dropFirstTry = false; // test only: planted faults for the two repairs
+static vector<int> o_testRoom; static int o_testRoomMe = 0; // test only: a room of helpers on these loopback ports, without Epic and without any sign-in
+static double o_epicAt = 0, o_epicFor = 0; // test only, in such a room: Epic's services are out while the links stay
 static int o_max = 8;
 
 // log file: only with --log; never addresses, user ids, room codes or secrets
@@ -132,11 +135,11 @@ static WSAEVENT g_lev = WSA_INVALID_EVENT, g_tev = WSA_INVALID_EVENT;
 static int g_gamePort = 0, g_helperPort = 0, g_testPort = 0;
 static sockaddr_in g_gameAddr;
 
-static SOCKET openLoopback(int* port, WSAEVENT* ev)
+static SOCKET openLoopback(int* port, WSAEVENT* ev, int want = 0)
 {
 	SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	if (s == INVALID_SOCKET) return s;
-	sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = 0;
+	sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons((u_short)want);
 	if (bind(s, (sockaddr*)&a, sizeof a) != 0) { closesocket(s); return INVALID_SOCKET; }
 	int len = sizeof a; getsockname(s, (sockaddr*)&a, &len); *port = ntohs(a.sin_port);
 	BOOL off = FALSE; DWORD ret = 0; WSAIoctl(s, SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &ret, nullptr, nullptr);
@@ -217,6 +220,10 @@ static int g_updFails = 0; static double g_updRetryAt = 0; static int g_updCount
 static set<string> g_kicked;
 static bool g_lost = false; static double g_lostSince = 0, g_nextRejoin = 0; static bool g_lostClosed = false;
 static double g_nextCheck = 0;
+static double g_linkedAt = 0;    // room lost during a match: when a player was linked last
+static bool g_lostTold = false;  // the note that the match goes on without the room
+static double g_epicFrom = 0;    // --test-lose-epic A:S: A s after the first link Epic does not answer for S s, the links work on
+static bool testEpicOut() { return g_epicFrom && now() >= g_epicFrom && now() < g_epicFrom + o_epicFor; }
 
 struct Peer { bool joined = false; int conn = 0; /*0 none 1 direct 2 relay 3 interrupted*/ double lastPing = 0; bool accepted = false;
 	double tokens = 0, bytes = 0, lastFill = 0; unsigned dropped = 0; double sesChangedAt = 0; int lastKind = 1;
@@ -263,7 +270,7 @@ static void resetRoom()
 	g_joinChecked = false; g_numberRetried = false;
 	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
 	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
-	g_lost = false; g_lostClosed = false;
+	g_lost = false; g_lostClosed = false; g_linkedAt = 0; g_lostTold = false;
 	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
 	if (N && g_me) { EOS_P2P_CloseConnectionsOptions o = {}; o.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST; o.LocalUserId = g_me; o.SocketId = &g_sock; EOS_P2P_CloseConnections(N, &o); }
 }
@@ -916,15 +923,22 @@ static void startLeave(bool tell)
 static void startRejoin()
 {
 	if (g_lost) return;
-	g_lost = true; g_lostSince = now(); g_nextRejoin = now() + 2; g_updBusy = false;
+	g_lost = true; g_lostSince = now(); g_nextRejoin = now() + 2; g_updBusy = false; g_linkedAt = 0; g_lostTold = false;
 	LOG("the room is lost, trying to get back");
 }
 static void tickRejoin()
 {
 	if (!g_lost || g_lostClosed) return;
-	if (now() - g_lostSince > LOST_LIMIT) { say("closed lost"); LOG("no way back into the room for %d s", (int)LOST_LIMIT); resetRoom(); return; }
-	if (now() < g_nextRejoin || !g_loggedIn || g_joinBusy) return;
-	g_nextRejoin = now() + 5;
+	// Epic's services may be out while the players still reach each other: closing the room would close their links and end a
+	// healthy match. While the own match runs and somebody is linked the time does not run; without a link it runs from the last one.
+	const bool linked = g_wantLock && myMask() != 0;
+	if (linked) g_linkedAt = now();
+	if (now() - max(g_lostSince, g_linkedAt) > LOST_LIMIT) { say("closed lost"); LOG("no way back into the room for %d s", (int)LOST_LIMIT); resetRoom(); return; }
+	if (!g_lostTold && now() - g_lostSince > LOST_LIMIT) { g_lostTold = true; say("note the room is lost for %d s, the match goes on over the links", (int)LOST_LIMIT); }
+	if (now() < g_nextRejoin || (!g_loggedIn && o_testRoom.empty()) || g_joinBusy) return;
+	g_nextRejoin = now() + (linked && now() - g_lostSince > REJOIN_FAST ? 20 : 5);
+	if (testEpicOut()) { LOG("test: rejoin, no answer from Epic"); return; }
+	if (!o_testRoom.empty()) { g_lost = false; LOG("test: back in the room"); return; }
 	EOS_HLobbyDetails D = copyDetails();
 	if (D) { // still a member? then the loss is over
 		bool in = false; for (EOS_ProductUserId u : membersOf(D)) if (idStr(u) == g_meStr) in = true;
@@ -1155,9 +1169,17 @@ static void beginOp()
 	if (op == Op::Create) { g_createTries = 0; startCreate(); }
 	else if (op == Op::Join) { g_code = g_joinCode; g_searchTries = 0; g_st = St::Joining; startJoinById(g_code); }
 }
+static void enterTestRoom() // everybody of --test-room is a member from the start, player 1 owns it
+{
+	g_st = St::InRoom; g_code = g_lobbyId = "TESTAA"; g_myNum = o_testRoomMe; g_ownerNum = 1; g_owner = "test1"; g_roomSent = true;
+	for (int n = 1; n <= (int)o_testRoom.size(); n++) { g_tab[n] = "test" + to_string(n); g_members.insert(g_tab[n]); g_memberTestPort[g_tab[n]] = o_testRoom[n - 1]; }
+	say("room %s %d %d", g_code.c_str(), g_myNum, g_ownerNum);
+	for (int n = 1; n <= (int)o_testRoom.size(); n++) if (n != g_myNum) { g_peer[n].joined = true; say("peer %d joined", n); }
+}
 static void requestOp(Op op)
 {
 	if (g_st != St::Idle || g_op != Op::None) { fail("internal", "already in a room"); return; }
+	if (!o_testRoom.empty()) { if (testEpicOut()) fail("network", "test: Epic is out"); else enterTestRoom(); return; }
 	if (!P) { fail("login", "no configuration"); return; }
 	g_op = op; g_opStart = now();
 	if (g_loggedIn) beginOp(); else startLogin();
@@ -1254,10 +1276,15 @@ static void timers()
 	if ((g_st == St::Creating || g_st == St::Searching || g_st == St::Joining) && t - g_opStart > 30) { fail("network", "no answer from the server"); startLeave(false); }
 	if (g_st == St::WaitNumber && t > g_waitNumberUntil) { fail("network", "the room owner gives no number"); startLeave(false); }
 	if (g_leaving && (g_leaveDone || t > g_leaveUntil)) { g_leaving = false; if (g_leaveTell) say("closed left"); }
-	if (g_st == St::InRoom && !g_lost && t > g_nextCheck) {
+	if (g_st == St::InRoom && !g_lost && t > g_nextCheck && o_testRoom.empty()) {
 		g_nextCheck = t + 5;
 		EOS_HLobbyDetails D = copyDetails();
 		if (!D) startRejoin(); else EOS_LobbyDetails_Release(D);
+	}
+	if (o_epicFor && !o_testRoom.empty()) {
+		static bool s_out = false;
+		if (!g_epicFrom) for (int n = 1; n <= 8; n++) if (linkUp(n)) { g_epicFrom = t + o_epicAt; break; }
+		if (!s_out && testEpicOut()) { s_out = true; LOG("test: Epic is out"); if (g_st == St::InRoom) startRejoin(); }
 	}
 	tickRejoin();
 	tickAddresses();
@@ -1370,6 +1397,14 @@ int main(int argc, char** argv)
 		else if (a == "--test-transport") o_testTransport = true;
 		else if (a == "--relay") o_relay = true;
 		else if ((a == "--test-lose-network" || a == "--test-lose-network-silent") && more) { sscanf_s(args[++i].c_str(), "%lf:%lf", &o_loseAt, &o_loseFor); o_loseSilent = a.back() == 't'; } // silent: the new address goes unseen
+		else if (a == "--test-room" && more) { // <my number>:<port of 1>,<port of 2>,...
+			const string v = args[++i]; o_testRoomMe = atoi(v.c_str()); size_t k = v.find(':');
+			while (k != string::npos && o_testRoom.size() < 8) { o_testRoom.push_back(atoi(v.c_str() + k + 1)); k = v.find(',', k + 1); }
+			if (o_testRoomMe < 1 || o_testRoomMe > (int)o_testRoom.size()) return 2;
+			o_testTransport = true; g_meStr = "test" + to_string(o_testRoomMe);
+		}
+		else if (a == "--test-lose-epic" && more) sscanf_s(args[++i].c_str(), "%lf:%lf", &o_epicAt, &o_epicFor);
+		else if (a == "--test-lost-limit" && more) LOST_LIMIT = atof(args[++i].c_str());
 		else if (a == "--test-miss-join") o_missJoin = true;
 		else if (a == "--test-drop-first-try") o_dropFirstTry = true;
 		else if (a == "--test-search") o_testSearch = true;
@@ -1381,7 +1416,7 @@ int main(int argc, char** argv)
 	WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
 	g_ls = openLoopback(&g_helperPort, &g_lev);
 	if (g_ls == INVALID_SOCKET) { say("error internal no loopback socket"); return 1; }
-	if (o_testTransport) { g_ts = openLoopback(&g_testPort, &g_tev); if (g_ts == INVALID_SOCKET) { say("error internal no loopback socket"); return 1; } }
+	if (o_testTransport) { g_ts = openLoopback(&g_testPort, &g_tev, o_testRoom.empty() ? 0 : o_testRoom[o_testRoomMe - 1]); if (g_ts == INVALID_SOCKET) { say("error internal no loopback socket"); return 1; } }
 
 	InitializeCriticalSection(&g_qcs);
 	g_qev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1393,10 +1428,10 @@ int main(int argc, char** argv)
 		char m[MAX_PATH]; DWORD n = GetModuleFileNameA(nullptr, m, MAX_PATH); string s(m, n);
 		size_t sl = s.find_last_of("\\/"); cfg = (sl == string::npos ? string() : s.substr(0, sl + 1)) + "NMTEGRooms.ini";
 	}
-	bool cfgOk = readConfig(cfg);
+	bool cfgOk = o_testRoom.empty() && readConfig(cfg); // a test room never starts the Epic library: no sign-in, nothing read or written in the Windows store
 	const char* keys[] = { "ProductId", "SandboxId", "DeploymentId", "ClientId", "ClientSecret" };
 	for (const char* k : keys) if (g_cfg[k].empty()) cfgOk = false;
-	if (!cfgOk) LOG("configuration missing or incomplete");
+	if (!cfgOk) LOG(o_testRoom.empty() ? "configuration missing or incomplete" : "test room without Epic");
 	else if (testIdentity() && !redirectStore()) {
 		LOG("the Windows store cannot be kept out of a test identity, the helper ends"); say("error internal test identity"); return 3;
 	} else {
