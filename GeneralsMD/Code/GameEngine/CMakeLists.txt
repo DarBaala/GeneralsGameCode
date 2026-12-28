@@ -192,6 +192,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/InGameUI.h
 #    Include/GameClient/Keyboard.h
     Include/GameClient/KeyDefs.h
+    Include/GameClient/MatchLoadLook.h
     Include/GameClient/MatchSetupLook.h
     Include/GameClient/ScoreScreenLook.h
 #    Include/GameClient/LanguageFilter.h
@@ -745,6 +746,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/GUICallbacks/Menus/LanGameOptionsMenu.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/LanLobbyMenu.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/LanMapSelectMenu.cpp
+    Source/GameClient/GUI/GUICallbacks/Menus/MatchLoadLook.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/MatchSetupLook.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/ScoreScreenLook.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/MainMenu.cpp

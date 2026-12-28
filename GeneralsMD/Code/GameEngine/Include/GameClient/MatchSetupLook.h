@@ -23,9 +23,12 @@
 #pragma once
 
 #include "Common/UnicodeString.h"
+#include "GameClient/Color.h"
 
 class GameInfo;
 class GameWindow;
+class MapMetaData;
+namespace MenuStyle { class Page; }
 
 namespace MatchSetupLook
 {
@@ -88,4 +91,11 @@ namespace MatchSetupLook
 	};
 	void openMapChoice(const MapChoice &choice);
 	void closeMapChoice();
+
+	/// The pieces of the map for other screens. The window has the data of the map and its picture, as here.
+	void paintMapPreview(GameWindow *window, const MenuStyle::Page &page);
+	/// player: the number shown in it, 0 for a place where nobody starts, or where it must stay a secret.
+	void drawStartSpot(const MenuStyle::Page &page, GameWindow *window, Int player, Color color);
+	/// The name without the number of players that ends it in the lists: "Tournament Desert (2)".
+	UnicodeString getMapNameWithoutCount(const UnicodeString &name, const MapMetaData *map);
 }

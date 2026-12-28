@@ -58,6 +58,8 @@ namespace
 	const Real SPOT = 38.0f;
 	const Color GRAY = (Color)0xFF93A4B5;
 	const Color ROW_LINE = (Color)0x21FFFFFF;
+	const Color FREE_SPOT = (Color)0x40FFFFFF;
+	const Color SPOT_RING = (Color)0xFF10161E;
 	const char *const COPY_BUTTON = "MatchSetup:ButtonCopyCodeNMTEG";
 	const UnsignedInt COPIED_MS = 2000;
 
@@ -246,32 +248,36 @@ namespace
 		}
 	}
 
+	/// Without a number nobody starts there.
+	void drawSpot(const Page &page, GameWindow *window, const UnicodeString &number, Color color, Color ring)
+	{
+		Real x, y, width, height;
+		page.getPlace(window, x, y, width, height);
+		page.icon(MenuStyle::ICON_DISC, x, y, width, height, color);
+		page.icon(MenuStyle::ICON_RING, x, y, width, height, ring);
+		// dark letters on light colors, white ones on dark colors
+		const Int light = ((color >> 16) & 0xFF) * 3 + ((color >> 8) & 0xFF) * 6 + (color & 0xFF);
+		page.text(number, x, y, width, height, 21.0f, MenuStyle::SEMIBOLD, light > 1000 ? (Color)0xFF10161E : (Color)MenuStyle::WHITE, MenuStyle::CENTER);
+	}
+
 	void paintSpot(GameWindow *window, const Page &)
 	{
 		const Page page = getPage();
-		Real x, y, width, height;
-		page.getPlace(window, x, y, width, height);
 		const Int index = findSlot(window, s_setup.startSpot);
 		const GameInfo *game = index >= 0 ? getGame() : nullptr;
 		const Bool hot = BitIsSet(window->winGetStatus(), WIN_STATUS_ENABLED) && BitIsSet(window->winGetInstanceData()->getState(), WIN_STATE_HILITED);
-		const Color ring = hot ? (Color)MenuStyle::ACCENT : (Color)0xFF10161E;
+		const Color ring = hot ? (Color)MenuStyle::ACCENT : SPOT_RING;
 		for (Int i = 0; game != nullptr && i < MAX_SLOTS; ++i)
 		{
 			const GameSlot *slot = game->getConstSlot(i);
 			if (slot == nullptr || slot->getStartPos() != index || !slot->isOccupied())
 				continue;
-			const Color color = getSlotColor(slot);
-			page.icon(MenuStyle::ICON_DISC, x, y, width, height, color);
-			page.icon(MenuStyle::ICON_RING, x, y, width, height, ring);
 			UnicodeString number;
 			number.format(L"%d", i + 1);
-			// dark letters on light colors, white ones on dark colors
-			const Int light = ((color >> 16) & 0xFF) * 3 + ((color >> 8) & 0xFF) * 6 + (color & 0xFF);
-			page.text(number, x, y, width, height, 21.0f, MenuStyle::SEMIBOLD, light > 1000 ? (Color)0xFF10161E : (Color)MenuStyle::WHITE, MenuStyle::CENTER);
+			drawSpot(page, window, number, getSlotColor(slot), ring);
 			return;
 		}
-		page.icon(MenuStyle::ICON_DISC, x, y, width, height, hot ? (Color)0x80FFFFFF : (Color)0x40FFFFFF);
-		page.icon(MenuStyle::ICON_RING, x, y, width, height, ring);
+		drawSpot(page, window, UnicodeString::TheEmptyString, hot ? (Color)0x80FFFFFF : FREE_SPOT, ring);
 	}
 
 	void placeMap(GameWindow *parent, GameWindow *map, GameWindow **spots, Real x, Real y, Real size)
@@ -647,6 +653,24 @@ namespace
 			page.paragraph(notes, 1284.0f, y + 84.0f, 540.0f, 18.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
 		}
 	}
+}
+
+void MatchSetupLook::paintMapPreview(GameWindow *window, const MenuStyle::Page &page)
+{
+	paintMap(window, page);
+}
+
+void MatchSetupLook::drawStartSpot(const MenuStyle::Page &page, GameWindow *window, Int player, Color color)
+{
+	UnicodeString number;
+	if (player > 0)
+		number.format(L"%d", player);
+	drawSpot(page, window, number, player > 0 ? color : FREE_SPOT, SPOT_RING);
+}
+
+UnicodeString MatchSetupLook::getMapNameWithoutCount(const UnicodeString &name, const MapMetaData *map)
+{
+	return getShownMapName(name, map);
 }
 
 MatchSetupLook::Setup::Setup()
