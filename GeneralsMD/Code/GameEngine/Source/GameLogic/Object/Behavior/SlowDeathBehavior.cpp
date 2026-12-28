@@ -433,12 +433,17 @@ UpdateSleepTime SlowDeathBehavior::update()
 						obj->clearModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_FLAILING) );
 						obj->clearModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_EXPLODED_BOUNCING) );
 						obj->setModelConditionFlags(   MAKE_MODELCONDITION_MASK(MODELCONDITION_PARACHUTING) ); //looks like he is snagged in a tree
-						obj->setPositionZ( obj->getPosition()->z - (d->m_sinkRate * 50.0f) );// make him sink faster
-						if ( !obj->isAboveTerrain() )
-							TheGameLogic->destroyObject(obj);
-
 					}
 				}
+			}
+
+			// TheSuperHackers @bugfix DarBaala 28/12/2026 A held body is not moved by its physics, so it never comes down by itself. The tree
+			// can be gone a frame later (the same shell destroys it), so sinking must not depend on the tree being there.
+			if ( obj->isDisabledByType( DISABLED_HELD ) && obj->getContainedBy() == nullptr )
+			{
+				obj->setPositionZ( obj->getPosition()->z - (d->m_sinkRate * 50.0f) );// make him sink faster
+				if ( !obj->isAboveTerrain() )
+					TheGameLogic->destroyObject(obj);
 			}
 
 
