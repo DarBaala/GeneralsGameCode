@@ -236,6 +236,8 @@ Source: "{#RussianBik}"; DestName: "Russian_VS_small.bik"; DestDir: "{app}\Data\
 
 [UninstallDelete]
 ; what a setup ended by force left and no later setup removed
+Type: files; Name: "{app}\is-*.tmp"
+Type: files; Name: "{app}\Data\Movies\is-*.tmp"
 Type: files; Name: "{app}\{#GameSub}\is-*.tmp"
 Type: files; Name: "{app}\{#GameSub}\Contra\is-*.tmp"
 Type: filesandordirs; Name: "{app}\{#DataDir}\backup\run"
@@ -1294,6 +1296,8 @@ end;
 { A setup that was ended by force (power cut, Task Manager) leaves its unfinished copies is-*.tmp, of Contra up to 900 MB. }
 procedure RemoveUnfinished;
 begin
+  DelTree(GameRoot + 'is-*.tmp', False, True, False);
+  DelTree(GameRoot + 'Data\Movies\is-*.tmp', False, True, False);
   DelTree(GameRoot + '{#GameSub}\is-*.tmp', False, True, False);
   DelTree(GameRoot + '{#GameSub}\Contra\is-*.tmp', False, True, False);
 end;
