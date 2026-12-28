@@ -720,6 +720,23 @@ static void switchGameYes()
 	MessageBoxOk(title, body, nullptr);
 }
 
+/// The map editor beside the game: its own one, or the one of TheSuperHackers. Null when there is none.
+static const char *findMapEditor()
+{
+#if defined RTS_DEBUG
+	static const char *const editors[] = { "WorldBuilderD.exe", "WorldBuilderZHD.exe", "WorldBuilder.exe", "WorldBuilderZH.exe" };
+#else
+	static const char *const editors[] = { "WorldBuilder.exe", "WorldBuilderZH.exe" };
+#endif
+	for (Int i = 0; i < (Int)ARRAY_SIZE(editors); ++i)
+	{
+		const DWORD attributes = ::GetFileAttributes(editors[i]);
+		if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+			return editors[i];
+	}
+	return nullptr;
+}
+
 static void askSwitchGame()
 {
 	UnicodeString title, body;
@@ -1179,6 +1196,12 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	buttonExit = TheWindowManager->winGetWindowFromId( parentMainMenu, exitID );
 	buttonMOTD = TheWindowManager->winGetWindowFromId( parentMainMenu, motdID );
 	buttonWorldBuilder = TheWindowManager->winGetWindowFromId( parentMainMenu, worldBuilderID );
+	// TheSuperHackers @bugfix No item for a map editor that is not there.
+	if (buttonWorldBuilder != nullptr && findMapEditor() == nullptr)
+	{
+		buttonWorldBuilder->winHide(TRUE);
+		buttonWorldBuilder = nullptr;
+	}
 	buttonReplay = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonReplayID );
 	buttonLoadReplay = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonLoadReplayID );
 	buttonLoad = TheWindowManager->winGetWindowFromId( parentMainMenu, buttonLoadID );
@@ -2304,13 +2327,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			}
 			else if( controlID == worldBuilderID )
 			{
-#if defined RTS_DEBUG
-				if(_spawnl(_P_NOWAIT,"WorldBuilderD.exe","WorldBuilderD.exe", nullptr) < 0)
+				const char *editor = findMapEditor();
+				if (editor == nullptr || _spawnl(_P_NOWAIT, editor, editor, nullptr) < 0)
 					MessageBoxOk(TheGameText->fetch("GUI:WorldBuilder"), TheGameText->fetch("GUI:WorldBuilderLoadFailed"),nullptr);
-#else
-				if(_spawnl(_P_NOWAIT,"WorldBuilder.exe","WorldBuilder.exe", nullptr) < 0)
-					MessageBoxOk(TheGameText->fetch("GUI:WorldBuilder"), TheGameText->fetch("GUI:WorldBuilderLoadFailed"),nullptr);
-#endif
 			}
 			else if( controlID == getUpdateID )
 			{
