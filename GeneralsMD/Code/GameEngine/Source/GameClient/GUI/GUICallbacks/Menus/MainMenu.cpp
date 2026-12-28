@@ -1102,6 +1102,7 @@ static Bool handleStyledButton(GameWindow *button)
 		// no campaign is chosen any more, as with the button Back
 		TheCampaignManager->setCampaign(AsciiString::TheEmptyString);
 		campaignSelected = FALSE;
+		launchChallengeMenu = FALSE;
 		if (button == buttonDiffBack)
 			part = PART_SINGLE;
 	}
@@ -2108,7 +2109,9 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 #endif
 
 			// don't allow mouse click slop that occurs during transitions to unset this flag
-			if (TheTransitionHandler->isFinished() &&
+			// In the own look the other buttons stay beside the difficulties (settings, exit, the other game): the
+			// list is still open after them, so the choice stays too. It ends in handleStyledButton with the list.
+			if (TheTransitionHandler->isFinished() && !(s_styled && s_part == PART_DIFFICULTY) &&
 				controlID != buttonEasyID && controlID != buttonMediumID && controlID != buttonHardID)
 			{
 				// this toggle must only be reset if one of these buttons have not been pressed
