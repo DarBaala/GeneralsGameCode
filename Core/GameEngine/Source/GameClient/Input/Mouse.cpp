@@ -44,6 +44,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Keyboard.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GlobalLanguage.h"
 
@@ -525,6 +526,11 @@ Mouse::Mouse()
 	m_orthoZoom = 1.0f;
 
 	m_isTooltipEmpty = TRUE;
+	m_isObjectTooltip = FALSE;
+	m_isTooltipOwned = FALSE;
+	m_isTooltipDrawn = FALSE;
+	m_tooltipDrawStart = 0;
+	m_tooltipOwnerColor = MenuStyle::WHITE;
 
 	m_cursorTextDisplayString = nullptr;
 	m_cursorTextColor.red   = 255;
@@ -892,6 +898,7 @@ void Mouse::setCursorTooltip( UnicodeString tooltip, Int delay, const RGBColor *
 	//DEBUG_LOG(("%d Tooltip: %ls", TheGameClient->getFrame(), tooltip.str()));
 
 	m_isTooltipEmpty = tooltip.isEmpty();
+	m_isObjectTooltip = FALSE;
   m_tooltipDelay = delay;
 
 	Bool forceRecalc = FALSE;
@@ -958,6 +965,22 @@ void Mouse::setCursorTooltip( UnicodeString tooltip, Int delay, const RGBColor *
 		m_tooltipBackColor = m_tooltipColorBackground;
 	}
 
+}
+
+//-------------------------------------------------------------------------------------------------
+void Mouse::setObjectTooltip( const UnicodeString &name, const UnicodeString &owner, const RGBColor &color, Bool isOwned )
+{
+	UnicodeString tooltip = name;
+	if (!owner.isEmpty())
+	{
+		tooltip.concat(L"\n");
+		tooltip.concat(owner);
+	}
+	setCursorTooltip(tooltip, -1, &color);
+	m_isObjectTooltip = TRUE;
+	m_isTooltipOwned = isOwned;
+	m_tooltipOwner = owner;
+	m_tooltipOwnerColor = GameMakeColor(REAL_TO_INT(color.red * 255.0f), REAL_TO_INT(color.green * 255.0f), REAL_TO_INT(color.blue * 255.0f), 255);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1185,12 +1208,165 @@ void Mouse::resetTooltipDelay()
 	m_displayTooltip = FALSE;
 }
 
+// ------------------------------------------------------------------------------------------------
+namespace
+{
+	const Real TIP_PADDING_X = 18.0f;	// all measures are the ones of the descriptions of the battle panel
+	const Real TIP_PADDING_Y = 12.0f;
+	const Real TIP_NAME_SIZE = 20.0f;
+	const Real TIP_NAME_HEIGHT = 28.0f;
+	const Real TIP_TEXT_SIZE = 17.0f;
+	const Real TIP_TEXT_WIDTH = 424.0f;
+	const Real TIP_LINE_GAP = 4.0f;
+	const Real TIP_MARGIN = 8.0f;
+	const UnsignedInt TIP_FADE_TIME = 120;
+	const Color TIP_TEXT = (Color)0xFFC3CFDA;
+
+	/// Mixed with white until it is bright enough for the dark plate.
+	Color getReadableColor(Color color, Real brightness)
+	{
+		UnsignedByte red, green, blue, alpha;
+		GameGetColorComponents(color, &red, &green, &blue, &alpha);
+		const Real own = 0.299f * red + 0.587f * green + 0.114f * blue;
+		if (own >= brightness)
+			return color;
+		const Real part = (brightness - own) / (255.0f - own);
+		return GameMakeColor(red + REAL_TO_INT((255 - red) * part), green + REAL_TO_INT((255 - green) * part),
+			blue + REAL_TO_INT((255 - blue) * part), alpha);
+	}
+
+	/// The width of the longest line without a break of its own.
+	Real getLongestLine(const MenuStyle::Page &page, const UnicodeString &text)
+	{
+		Real width = 0.0f;
+		UnicodeString line;
+		for (const WideChar *c = text.str(); ; ++c)
+		{
+			if (*c == L'\n' || *c == 0)
+			{
+				width = max(width, page.textWidth(line, TIP_TEXT_SIZE, MenuStyle::REGULAR));
+				line.clear();
+				if (*c == 0)
+					return width;
+			}
+			else
+				line.concat(*c);
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The tooltips look like the descriptions of the battle panel.
+// ------------------------------------------------------------------------------------------------
+void Mouse::drawStyledTooltip() const
+{
+	const MenuStyle::Page page(0.0f, 1200.0f);
+	const Real scale = page.width() / (Real)TheDisplay->getWidth();
+	const Real opacity = min(1.0f, (Real)(timeGetTime() - m_tooltipDrawStart) / (Real)TIP_FADE_TIME);
+
+	UnicodeString name;
+	UnicodeString text = m_tooltipDisplayString->getText();
+	UnicodeString owner;
+	if (m_isObjectTooltip)
+	{
+		// the first line is the name, a line between it and the owner is the money of a warehouse
+		owner = m_tooltipOwner;
+		const Int length = text.getLength() - (owner.isEmpty() ? 0 : owner.getLength() + 1);
+		UnicodeString rest;
+		Bool isName = TRUE;
+		for (Int i = 0; i < length; ++i)
+		{
+			const WideChar c = text.getCharAt(i);
+			if (isName && c == L'\n')
+				isName = FALSE;
+			else
+				(isName ? name : rest).concat(c);
+		}
+		text = rest;
+	}
+
+	const Real most = page.width() - 2.0f * TIP_MARGIN - 2.0f * TIP_PADDING_X;
+	Real width = min(most, max(TIP_TEXT_WIDTH, m_tooltipWidth * m_lastTooltipWidth * page.width()));
+	const Real longest = max(getLongestLine(page, text), max(page.textWidth(name, TIP_NAME_SIZE, MenuStyle::SEMIBOLD), page.textWidth(owner, TIP_TEXT_SIZE, MenuStyle::REGULAR)));
+	Real textHeight = page.paragraphHeight(text, width, TIP_TEXT_SIZE, MenuStyle::REGULAR);
+	while (textHeight > page.height() - 2.0f * TIP_MARGIN - 2.0f * TIP_PADDING_Y && width < most)
+	{
+		width = min(most, width * 1.5f);
+		textHeight = page.paragraphHeight(text, width, TIP_TEXT_SIZE, MenuStyle::REGULAR);
+	}
+	// two units more, so that a rounded width does not break the line
+	width = min(width, longest + 2.0f);
+
+	const Bool isLongName = page.textWidth(name, TIP_NAME_SIZE, MenuStyle::SEMIBOLD) > width;
+	const Real nameHeight = isLongName ? page.paragraphHeight(name, width, TIP_NAME_SIZE, MenuStyle::SEMIBOLD) : name.isEmpty() ? 0.0f : TIP_NAME_HEIGHT;
+	const Real ownerHeight = owner.isEmpty() ? 0.0f : page.paragraphHeight(owner, width, TIP_TEXT_SIZE, MenuStyle::REGULAR);
+	Real height = 2.0f * TIP_PADDING_Y + nameHeight + textHeight + ownerHeight;
+	if (!name.isEmpty() && (!text.isEmpty() || !owner.isEmpty()))
+		height += TIP_LINE_GAP;
+	if (!text.isEmpty() && !owner.isEmpty())
+		height += TIP_LINE_GAP;
+	const Real plateWidth = width + 2.0f * TIP_PADDING_X;
+
+	// Beside the pointer. Its picture has the same size in pixels on every screen, and some of them have their point in the middle.
+	const Real gap = max(28.0f, 28.0f * scale);
+	const Real pointerX = (Real)m_currMouse.pos.x * scale;
+	const Real pointerY = (Real)m_currMouse.pos.y * scale;
+	Real x = pointerX + gap;
+	Real y = pointerY;
+	if (x + plateWidth > page.width() - TIP_MARGIN)
+		x = pointerX - gap - plateWidth;
+	if (x < TIP_MARGIN)
+	{
+		// too wide for both sides: under it or over it
+		x = max(TIP_MARGIN, min(pointerX, page.width() - TIP_MARGIN - plateWidth));
+		y = pointerY + gap;
+		if (y + height > page.height() - TIP_MARGIN)
+			y = pointerY - gap - height;
+	}
+	y = max(TIP_MARGIN, min(y, page.height() - TIP_MARGIN - height));
+
+	page.fill(x, y, plateWidth, height, MenuStyle::fade((Color)0xF0060C14, opacity));
+	page.frame(x, y, plateWidth, height, 1.0f, MenuStyle::fade((Color)0x33FFFFFF, opacity));
+	if (m_isObjectTooltip && m_isTooltipOwned)
+		page.fill(x, y, 5.0f, height, MenuStyle::fade(getReadableColor(m_tooltipOwnerColor, 60.0f), opacity));
+
+	x += TIP_PADDING_X;
+	y += TIP_PADDING_Y;
+	if (!name.isEmpty())
+	{
+		if (isLongName)
+			page.paragraph(name, x, y, width, TIP_NAME_SIZE, MenuStyle::SEMIBOLD, MenuStyle::fade(MenuStyle::WHITE, opacity));
+		else
+			page.text(name, x, y, width, TIP_NAME_HEIGHT, TIP_NAME_SIZE, MenuStyle::SEMIBOLD, MenuStyle::fade(MenuStyle::WHITE, opacity));
+		y += nameHeight + TIP_LINE_GAP;
+	}
+	if (!text.isEmpty())
+	{
+		page.paragraph(text, x, y, width, TIP_TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade(TIP_TEXT, opacity));
+		y += textHeight + TIP_LINE_GAP;
+	}
+	if (!owner.isEmpty())
+		page.paragraph(owner, x, y, width, TIP_TEXT_SIZE, MenuStyle::REGULAR, MenuStyle::fade(getReadableColor(m_tooltipOwnerColor, 145.0f), opacity));
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Draw the mouse tooltip if one is set */
 //-------------------------------------------------------------------------------------------------
 void Mouse::drawTooltip()
 {
 	if (TheScriptEngine->getFade()!=ScriptEngine::FADE_NONE) {
+		m_isTooltipDrawn = FALSE;
+		return;
+	}
+
+	if (MenuStyle::isActive())
+	{
+		const Bool isShown = m_displayTooltip && m_tooltipDisplayString != nullptr && m_tooltipDisplayString->getTextLength() > 0 && !m_isTooltipEmpty;
+		if (isShown && !m_isTooltipDrawn)
+			m_tooltipDrawStart = timeGetTime();
+		m_isTooltipDrawn = isShown;
+		if (isShown)
+			drawStyledTooltip();
 		return;
 	}
 

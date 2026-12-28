@@ -2641,12 +2641,10 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 
       if (player)
 			{
-				UnicodeString tooltip;
+				UnicodeString owner;
 				//if (TheRecorder->isMultiplayer() && player->getPlayerType() == PLAYER_HUMAN)
 				if (TheRecorder->isMultiplayer() && player->isPlayableSide())
-					tooltip.format(L"%s\n%s", str.str(), ((Player *)player)->getPlayerDisplayName().str());
-				else
-					tooltip = str;
+					owner = ((Player *)player)->getPlayerDisplayName();
 
 				const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
@@ -2683,7 +2681,7 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 					//any popup box at all if that is the case!
 					if( displayName.compare( TheGameText->fetch( "OBJECT:Prop" ) ) )
 					{
-	  				TheMouse->setCursorTooltip(tooltip, -1, &rgb );
+	  				TheMouse->setObjectTooltip(str, owner, rgb, player->isPlayableSide());
 					}
 				}
 			}

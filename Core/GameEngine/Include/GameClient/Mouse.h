@@ -53,6 +53,7 @@
 #include "Common/SubsystemInterface.h"
 #include "Common/AsciiString.h"
 #include "Common/UnicodeString.h"
+#include "GameClient/Color.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////
 
@@ -298,6 +299,8 @@ public:
   void setCursorTooltipDelay(Int delay) { m_tooltipDelay = delay; }
 
 	void setCursorTooltip( UnicodeString tooltip, Int tooltipDelay = -1, const RGBColor *color = nullptr, Real width = 1.0f );		///< set tooltip string at cursor
+	/// The tooltip of a thing in the battle. The owner may be empty. isOwned: it belongs to a player, not to nobody.
+	void setObjectTooltip( const UnicodeString &name, const UnicodeString &owner, const RGBColor &color, Bool isOwned );
 	void setMouseText( UnicodeString text, const RGBAColorInt *color, const RGBAColorInt *dropColor );					///< set the cursor text, *NOT* the tooltip text
 	virtual void setMouseLimits();					///< update the limit extents the mouse can move in
 	MouseCursor getMouseCursor() { return m_currentCursor; }	///< get the current mouse cursor image type
@@ -384,6 +387,8 @@ protected:
 	void checkForDrag();												///< check for mouse drag
 	void moveMouse( Int x, Int y, Int relOrAbs );			///< move mouse by delta or absolute
 
+	void drawStyledTooltip() const;		///< in the style of the menus
+
 	//---------------------------------------------------------------------------
 	// internal mouse data members
 
@@ -396,6 +401,12 @@ protected:
 	Bool m_displayTooltip;  /**< when the mouse has been still long enough this will be
 													set to TRUE indicating it's Ok to fire off a tooltip */
 	Bool m_isTooltipEmpty;
+	Bool m_isObjectTooltip;
+	Bool m_isTooltipOwned;
+	Bool m_isTooltipDrawn;						///< in the last frame
+	UnsignedInt m_tooltipDrawStart;		///< it fades in from here
+	UnicodeString m_tooltipOwner;
+	Color m_tooltipOwnerColor;
 
 	enum { NUM_MOUSE_EVENTS = 256 };
 	MouseIO m_mouseEvents[ NUM_MOUSE_EVENTS ];  ///< for event list
