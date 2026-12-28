@@ -610,8 +610,8 @@ UpdateSleepTime StealthUpdate::update()
 	Object *self = getObject();
 	Object *stealthOwner = calcStealthOwner();
 
-	// NMTEG @bugfix A rider without stealth of its own (rocket soldier, terrorist, worker on a combat bike) left the
-	// delay unset, so the time of the next stealth could differ between the players. The own delay stands in for it.
+	// NMTEG @tweak Start from the own delay, so it always has a value even if a rider had no stealth module.
+	// In the original data every object has one (Default/Object.ini), so this changes nothing there.
 	UnsignedInt stealthDelay = getStealthUpdateModuleData()->m_stealthDelay;
 
 	if( self != stealthOwner )
