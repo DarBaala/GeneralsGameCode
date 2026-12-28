@@ -38,6 +38,8 @@
 #include "Common/STLTypedefs.h"
 typedef std::vector<ICoord2D> VecICoord2D;
 
+class TerrainType;
+
 
 /** MapObject class
 Not ref counted.  Do not store pointers to this class.  */
@@ -169,6 +171,14 @@ protected:
 	int m_numTextureClasses;
 	TXTextureClass m_textureClasses[NUM_TEXTURE_CLASSES];
 
+	/// The terrain type of each texture class, valid while the revision is that of the terrain type collection.
+	struct TerrainTypeOfClass
+	{
+		TerrainType *type = nullptr;
+		UnsignedInt revision = 0;
+	};
+	TerrainTypeOfClass m_terrainTypeOfClass[NUM_TEXTURE_CLASSES];
+
 	// Edge Texture classes.  There is one texture class for each bitmap read in.
 	// An edge class will normally have 4 tiles.
 	int m_numEdgeTextureClasses;
@@ -200,6 +210,7 @@ protected:
 
 
 protected:
+	Int getTextureClassIndexAt(Real x, Real y) const;	///< index into m_textureClasses, or -1
 	TileData *getSourceTile(UnsignedInt ndx) { if (ndx<NUM_SOURCE_TILES) return(m_sourceTiles[ndx]); return(nullptr); };
 	TileData *getEdgeTile(UnsignedInt ndx) { if (ndx<NUM_SOURCE_TILES) return(m_edgeTiles[ndx]); return(nullptr); };
 	/// UV mapping data for a cell to map into the terrain texture.
@@ -323,6 +334,8 @@ public:  // tile and texture info.
 	void getAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip);
 	void getTerrainColorAt(Real x, Real y, RGBColor *pColor);
 	AsciiString getTerrainNameAt(Real x, Real y);
+	/// TheSuperHackers @performance Same as TheTerrainTypes->findTerrain(getTerrainNameAt(x, y)), but looks up each name only once.
+	TerrainType *getTerrainTypeAt(Real x, Real y);
 	Bool isCliffMappedTexture(Int xIndex, Int yIndex);
 
 

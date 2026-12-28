@@ -755,14 +755,12 @@ TerrainType *W3DTerrainVisual::getTerrainTile( Real x, Real y )
 #ifdef DO_SEISMIC_SIMULATIONS
 	if( m_clientHeightMap )
 	{
-		AsciiString tileName = m_clientHeightMap->getTerrainNameAt( x, y );
-		tile = TheTerrainTypes->findTerrain( tileName );
+		tile = m_clientHeightMap->getTerrainTypeAt( x, y );
 	}
 #else
   if( m_logicHeightMap )
 	{
-		AsciiString tileName = m_logicHeightMap->getTerrainNameAt( x, y );
-		tile = TheTerrainTypes->findTerrain( tileName );
+		tile = m_logicHeightMap->getTerrainTypeAt( x, y );
 	}
 #endif
 

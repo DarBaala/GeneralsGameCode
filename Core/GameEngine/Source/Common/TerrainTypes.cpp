@@ -37,6 +37,7 @@
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 TerrainTypeCollection *TheTerrainTypes = nullptr;
+UnsignedInt TerrainTypeCollection::s_revision = 1;
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 const FieldParse TerrainType::m_terrainTypeFieldParseTable[] =
@@ -82,6 +83,7 @@ TerrainTypeCollection::TerrainTypeCollection()
 {
 
 	m_terrainList = nullptr;
+	++s_revision;
 
 }
 
@@ -90,6 +92,8 @@ TerrainTypeCollection::TerrainTypeCollection()
 TerrainTypeCollection::~TerrainTypeCollection()
 {
 	TerrainType *temp;
+
+	++s_revision;
 
 	// delete all the type instances
 	while( m_terrainList )
@@ -158,6 +162,7 @@ TerrainType *TerrainTypeCollection::newTerrain( AsciiString name )
 	// tie to list
 	terrain->friend_setNext( m_terrainList );
 	m_terrainList = terrain;
+	++s_revision;
 
 	// return the new terrain
 	return terrain;

@@ -228,7 +228,12 @@ public:
 	/// get next terrain in list
 	TerrainType *nextTerrain( TerrainType *terrainType ) { return terrainType->friend_getNext(); }
 
+	/// TheSuperHackers @performance Changes whenever a kept result of findTerrain can be out of date. Is never 0.
+	static UnsignedInt getRevision() { return s_revision; }
+
 protected:
+
+	static UnsignedInt s_revision;
 
 	TerrainType *m_terrainList;						///< list of available terrain types
 

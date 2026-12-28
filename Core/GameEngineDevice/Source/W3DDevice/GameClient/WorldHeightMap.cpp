@@ -2493,7 +2493,7 @@ void WorldHeightMap::getTerrainColorAt(Real x, Real y, RGBColor *pColor)
 	}
 }
 
-AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
+Int WorldHeightMap::getTextureClassIndexAt(Real x, Real y) const
 {
 	Int xIndex = REAL_TO_INT_FLOOR(x/MAP_XY_FACTOR);
 	Int yIndex = REAL_TO_INT_FLOOR(y/MAP_XY_FACTOR);
@@ -2504,17 +2504,38 @@ AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
 	if (xIndex >= m_width) xIndex = m_width-1;
 	if (yIndex >= m_height) yIndex = m_height-1;
 	Int ndx = (yIndex*m_width)+xIndex;
-	if (ndx<0 || ndx >= this->m_dataSize) return AsciiString::TheEmptyString;
+	if (ndx<0 || ndx >= this->m_dataSize) return -1;
 	Int tileNdx = m_tileNdxes[ndx];
 	tileNdx = tileNdx>>2;	 // We pack 4 grids into a tile.
 
 	Int i;
 	for (i=0; i<this->m_numTextureClasses; i++) {
 		if (tileNdx >= m_textureClasses[i].firstTile && tileNdx < m_textureClasses[i].firstTile + m_textureClasses[i].numTiles) {
-			return(m_textureClasses[i].name);
+			return i;
 		}
 	}
-	return AsciiString::TheEmptyString;
+	return -1;
+}
+
+AsciiString WorldHeightMap::getTerrainNameAt(Real x, Real y)
+{
+	const Int i = getTextureClassIndexAt(x, y);
+	return i >= 0 ? m_textureClasses[i].name : AsciiString::TheEmptyString;
+}
+
+TerrainType *WorldHeightMap::getTerrainTypeAt(Real x, Real y)
+{
+	const Int i = getTextureClassIndexAt(x, y);
+	if (i < 0)
+		return TheTerrainTypes->findTerrain(AsciiString::TheEmptyString);
+
+	TerrainTypeOfClass &known = m_terrainTypeOfClass[i];
+	if (known.revision != TerrainTypeCollection::getRevision())
+	{
+		known.type = TheTerrainTypes->findTerrain(m_textureClasses[i].name);
+		known.revision = TerrainTypeCollection::getRevision();
+	}
+	return known.type;
 }
 
 
