@@ -41,6 +41,8 @@
 #include "GameClient/GameText.h"
 #include "GameClient/LanguageFilter.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/MessageBox.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/FileTransfer.h"
@@ -136,7 +138,10 @@ void LANAPI::OnAccept( UnsignedInt playerIP, Bool status )
 		if( m_currentGame->getIP(0) == playerIP )
 		{
 			UnicodeString text;
-			text = TheGameText->fetch("GUI:HostWantsToStart");
+			if (MenuStyle::isActive())
+				text = MenuText::get(MenuText::HOST_WANTS_START);	// the text of the game names the button of the old screen
+			else
+				text = TheGameText->fetch("GUI:HostWantsToStart");
 			OnChat(L"SYSTEM", m_localIP, text, LANCHAT_SYSTEM);
 		}
 	}

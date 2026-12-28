@@ -219,7 +219,8 @@ namespace
 		Int x = 0, y = 0, width = 0, height = 0;
 		window->winGetScreenPosition(&x, &y);
 		window->winGetSize(&width, &height);
-		TheDisplay->drawFillRect(x, y, width, height, (Color)0x66000000);
+		// visible beside a map that is not square: the box keeps the edges of the column
+		TheDisplay->drawFillRect(x, y, width, height, (Color)0x24FFFFFF);
 		const MapMetaData *map = (const MapMetaData *)window->winGetUserData();
 		ICoord2D from, to;
 		from.x = x;
@@ -298,6 +299,18 @@ namespace
 		if (map != nullptr && map->m_isMultiplayer)
 			text.format(MenuText::get(MenuText::UP_TO_PLAYERS), map->m_numPlayers);
 		return text;
+	}
+
+	/// The line below the name tells the number of players: without the " (2)" of the lists.
+	UnicodeString getShownMapName(UnicodeString name, const MapMetaData *map)
+	{
+		if (getPlayerCountText(map).isEmpty())
+			return name;
+		UnicodeString count;
+		count.format(L" (%d)", map->m_numPlayers);
+		if (name.endsWith(count))
+			name.truncateTo(name.getLength() - count.getLength());
+		return name;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -429,8 +442,9 @@ namespace
 
 		// the map
 		Real y = getTop() + SIDE_WIDTH + 10.0f;
-		page.text(GadgetStaticTextGetText(s_setup.mapName), SIDE_LEFT, y, SIDE_WIDTH, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-		page.text(getPlayerCountText(TheMapCache->findMap(game->getMap())), SIDE_LEFT, y + 42.0f, SIDE_WIDTH, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		const MapMetaData *map = TheMapCache->findMap(game->getMap());
+		page.text(getShownMapName(GadgetStaticTextGetText(s_setup.mapName), map), SIDE_LEFT, y, SIDE_WIDTH, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		page.text(getPlayerCountText(map), SIDE_LEFT, y + 42.0f, SIDE_WIDTH, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 		y = getTop() + 584.0f;
 		page.line(SIDE_LEFT, y, SIDE_WIDTH, ROW_LINE);
 		page.text(getText(MenuText::START_CASH), SIDE_LEFT, y, SIDE_WIDTH - 166.0f, ROW, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
@@ -617,8 +631,8 @@ namespace
 			return;
 		const MapMetaData *map = (const MapMetaData *)s_choice.map->winGetUserData();
 		Real y = 212.0f + 540.0f + 12.0f;
-		page.text(GadgetListBoxGetText(s_choice.list, selected, GadgetListBoxGetNumColumns(s_choice.list) - 1), 1284.0f, y, 540.0f, 42.0f, 29.0f,
-			MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		const UnicodeString name = GadgetListBoxGetText(s_choice.list, selected, GadgetListBoxGetNumColumns(s_choice.list) - 1);
+		page.text(getShownMapName(name, map), 1284.0f, y, 540.0f, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 		page.text(getPlayerCountText(map), 1284.0f, y + 42.0f, 540.0f, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 		if (s_choice.notes != nullptr)
 		{

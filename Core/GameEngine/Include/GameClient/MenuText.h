@@ -364,6 +364,7 @@ namespace MenuText
 		REFUSED_FILES,
 		REFUSED_OLDER,
 		REFUSED_NEWER,
+		HOST_WANTS_START,
 		COUNT
 	};
 
