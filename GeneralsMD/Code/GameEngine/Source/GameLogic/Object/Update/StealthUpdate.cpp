@@ -610,14 +610,11 @@ UpdateSleepTime StealthUpdate::update()
 	Object *self = getObject();
 	Object *stealthOwner = calcStealthOwner();
 
-	UnsignedInt stealthDelay;
+	// NMTEG @bugfix A rider without stealth of its own (rocket soldier, terrorist, worker on a combat bike) left the
+	// delay unset, so the time of the next stealth could differ between the players. The own delay stands in for it.
+	UnsignedInt stealthDelay = getStealthUpdateModuleData()->m_stealthDelay;
 
-	if( self == stealthOwner )
-	{
-		const StealthUpdateModuleData *data = getStealthUpdateModuleData();
-		stealthDelay = data->m_stealthDelay;
-	}
-	else
+	if( self != stealthOwner )
 	{
 		//Extract the rules from the rider's stealthupdate module data instead
 		//of our own, because the rider determines if the container can stealth or not.
@@ -871,15 +868,11 @@ void StealthUpdate::markAsDetected(UnsignedInt numFrames)
 	Object *self = getObject();
 	Object *stealthOwner = calcStealthOwner();
 
-	UnsignedInt stealthDelay, orderIdlesToAttack;
-	if( self == stealthOwner )
-	{
-		const StealthUpdateModuleData *data = getStealthUpdateModuleData();
-		//Use the standard module data information (because we stealth ourself)
-		stealthDelay = data->m_stealthDelay;
-		orderIdlesToAttack = data->m_orderIdleEnemiesToAttackMeUponReveal;
-	}
-	else
+	//Use the standard module data information (because we stealth ourself, or the rider has no stealth of its own)
+	const StealthUpdateModuleData *data = getStealthUpdateModuleData();
+	UnsignedInt stealthDelay = data->m_stealthDelay;
+	UnsignedInt orderIdlesToAttack = data->m_orderIdleEnemiesToAttackMeUponReveal;
+	if( self != stealthOwner )
 	{
 		//Extract the rules from the rider's stealthupdate module data instead
 		//of our own, because the rider determines if the container can stealth or not.
