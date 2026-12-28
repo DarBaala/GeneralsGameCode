@@ -464,6 +464,22 @@ void RecorderClass::update() {
 }
 
 /**
+ * Returns true if the command to start the match is not processed yet, or if a movie delays the start.
+ */
+static Bool isGameStartPending()
+{
+	if (TheGameLogic->isIntroMoviePlaying())
+		return true;
+
+	for (const GameMessage *msg = TheCommandList->getFirstMessage(); msg != nullptr; msg = msg->next())
+	{
+		if (msg->getType() == GameMessage::MSG_NEW_GAME)
+			return true;
+	}
+	return false;
+}
+
+/**
  * Do the update for the next frame of this playback.
  */
 void RecorderClass::updatePlayback() {
@@ -483,6 +499,13 @@ void RecorderClass::updatePlayback() {
 		// This is reached if there are no more commands to be executed.
 		return;
 	}
+
+	// TheSuperHackers @bugfix The commands of frame 0 wait until the map is loaded, as they did in the recorded match.
+	// Previously they ran one update too early, before the start scripts. Each command uses up an AI group id, so the
+	// groups of these scripts got other ids than in the match, and the replay could stop with a mismatch in frame 0.
+	if (!m_doingAnalysis && isGameStartPending())
+		return;
+
 	UnsignedInt curFrame = TheGameLogic->getFrame();
 	if (m_doingAnalysis)
 		curFrame = m_nextFrame;
