@@ -256,6 +256,50 @@ namespace MenuText
 		SCORE_REPLAY_NAME,
 		SCORE_REPLAY_SAVED,
 		SAVE,
+		ESC_PAUSE,
+		ESC_RUNNING,
+		ESC_BACK,
+		ESC_BACK_REPLAY,
+		ESC_SAVE,
+		ESC_RESTART,
+		ESC_SURRENDER,
+		ESC_LEAVE,
+		ESC_LEAVE_MISSION,
+		ESC_LEAVE_REPLAY,
+		ESC_LEAVE_ASK,
+		ESC_LEAVE_MISSION_ASK,
+		ESC_LEAVE_REPLAY_ASK,
+		ESC_ARMY,
+		ESC_ARMY_LOST,
+		ESC_GOES_ON,
+		ESC_ENDS,
+		ESC_NO_RETURN,
+		ESC_WATCH,
+		ESC_UNSAVED,
+		ESC_REPLAY_KEPT,
+		ESC_SURRENDER_ASK,
+		ESC_RESTART_ASK,
+		ESC_STAY,
+		ESC_GO,
+		ESC_CLOSE,
+		RANK_TITLE,
+		RANK_ROW,
+		RANK_NEXT,
+		RANK_LOCKED,
+		RANK_PANEL,
+		RANK_OPEN,
+		RANK_TAKE,
+		RANK_TAKEN,
+		RANK_LEVEL_FIRST,
+		RANK_NO_POINTS,
+		RANK_DONE,
+		START_GAME,
+		START_MENU,
+		START_VERSION,
+		START_IMPROVED,
+		START_COPYRIGHT,
+		START_UNOFFICIAL,
+		START_UNOFFICIAL_CONTRA,
 		COUNT
 	};
 
@@ -263,4 +307,6 @@ namespace MenuText
 	/// answer comes from the texts themselves.
 	Bool isRussian();
 	const WideChar *get(Id id);
+	/// Before the texts of the game are loaded.
+	const WideChar *get(Id id, Bool russian);
 }

@@ -489,6 +489,94 @@ namespace
 			L"Replay saved" }, // SCORE_REPLAY_SAVED
 		{ L"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c",
 			L"Save" }, // SAVE
+		{ L"\u041f\u0430\u0443\u0437\u0430",
+			L"Paused" }, // ESC_PAUSE
+		{ L"\u0411\u043e\u0439 \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0430\u0435\u0442\u0441\u044f",
+			L"The battle goes on" }, // ESC_RUNNING
+		{ L"\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f \u0432 \u0438\u0433\u0440\u0443",
+			L"Return to the game" }, // ESC_BACK
+		{ L"\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f \u043a \u043f\u043e\u0432\u0442\u043e\u0440\u0443",
+			L"Return to the replay" }, // ESC_BACK_REPLAY
+		{ L"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c",
+			L"Save and load" }, // ESC_SAVE
+		{ L"\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e",
+			L"Restart" }, // ESC_RESTART
+		{ L"\u0421\u0434\u0430\u0442\u044c\u0441\u044f",
+			L"Surrender" }, // ESC_SURRENDER
+		{ L"\u0412\u044b\u0439\u0442\u0438 \u0438\u0437 \u0431\u043e\u044f",
+			L"Leave the battle" }, // ESC_LEAVE
+		{ L"\u0412\u044b\u0439\u0442\u0438 \u0438\u0437 \u0437\u0430\u0434\u0430\u043d\u0438\u044f",
+			L"Leave the mission" }, // ESC_LEAVE_MISSION
+		{ L"\u0417\u0430\u043a\u0440\u044b\u0442\u044c \u043f\u043e\u0432\u0442\u043e\u0440",
+			L"Close the replay" }, // ESC_LEAVE_REPLAY
+		{ L"\u0412\u044b\u0439\u0442\u0438 \u0438\u0437 \u0431\u043e\u044f?",
+			L"Leave the battle?" }, // ESC_LEAVE_ASK
+		{ L"\u0412\u044b\u0439\u0442\u0438 \u0438\u0437 \u0437\u0430\u0434\u0430\u043d\u0438\u044f?",
+			L"Leave the mission?" }, // ESC_LEAVE_MISSION_ASK
+		{ L"\u0417\u0430\u043a\u0440\u044b\u0442\u044c \u043f\u043e\u0432\u0442\u043e\u0440?",
+			L"Close the replay?" }, // ESC_LEAVE_REPLAY_ASK
+		{ L"\u0412\u0430\u0448\u0438 \u0432\u043e\u0439\u0441\u043a\u0430 \u0441\u0440\u0430\u0437\u0443 \u043f\u0435\u0440\u0435\u0439\u0434\u0443\u0442 \u043a \u0441\u043e\u044e\u0437\u043d\u0438\u043a\u0443.",
+			L"Your army goes to an ally at once." }, // ESC_ARMY
+		{ L"\u0416\u0438\u0432\u043e\u0433\u043e \u0441\u043e\u044e\u0437\u043d\u0438\u043a\u0430 \u0443 \u0432\u0430\u0441 \u043d\u0435\u0442, \u043f\u043e\u044d\u0442\u043e\u043c\u0443 \u0432\u0430\u0448\u0438 \u0432\u043e\u0439\u0441\u043a\u0430 \u043f\u043e\u0433\u0438\u0431\u043d\u0443\u0442.",
+			L"You have no ally left, so your army is lost." }, // ESC_ARMY_LOST
+		{ L"\u041e\u0441\u0442\u0430\u043b\u044c\u043d\u044b\u0435 \u0438\u0433\u0440\u0430\u044e\u0442 \u0434\u0430\u043b\u044c\u0448\u0435.",
+			L"The others play on." }, // ESC_GOES_ON
+		{ L"\u0414\u043b\u044f \u043e\u0441\u0442\u0430\u043b\u044c\u043d\u044b\u0445 \u0431\u043e\u0439 \u043d\u0430 \u044d\u0442\u043e\u043c \u0437\u0430\u043a\u043e\u043d\u0447\u0438\u0442\u0441\u044f.",
+			L"For the others the battle ends with that." }, // ESC_ENDS
+		{ L"\u0412\u0435\u0440\u043d\u0443\u0442\u044c\u0441\u044f \u0432 \u044d\u0442\u043e\u0442 \u0431\u043e\u0439 \u0431\u0443\u0434\u0435\u0442 \u043d\u0435\u043b\u044c\u0437\u044f.",
+			L"You cannot return to this battle." }, // ESC_NO_RETURN
+		{ L"\u0412\u044b \u0441\u043c\u043e\u0436\u0435\u0442\u0435 \u0441\u043c\u043e\u0442\u0440\u0435\u0442\u044c \u0431\u043e\u0439 \u0434\u0430\u043b\u044c\u0448\u0435.",
+			L"You can go on watching the battle." }, // ESC_WATCH
+		{ L"\u0412\u0441\u0451, \u0447\u0442\u043e \u0432\u044b \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u043b\u0438, \u043f\u0440\u043e\u043f\u0430\u0434\u0451\u0442.",
+			L"Everything you have not saved is lost." }, // ESC_UNSAVED
+		{ L"\u0421\u0430\u043c \u043f\u043e\u0432\u0442\u043e\u0440 \u043e\u0441\u0442\u0430\u043d\u0435\u0442\u0441\u044f \u0432 \u0441\u043f\u0438\u0441\u043a\u0435.",
+			L"The replay itself stays in the list." }, // ESC_REPLAY_KEPT
+		{ L"\u0421\u0434\u0430\u0442\u044c\u0441\u044f?",
+			L"Surrender?" }, // ESC_SURRENDER_ASK
+		{ L"\u041d\u0430\u0447\u0430\u0442\u044c \u0437\u0430\u043d\u043e\u0432\u043e?",
+			L"Restart?" }, // ESC_RESTART_ASK
+		{ L"\u041e\u0441\u0442\u0430\u0442\u044c\u0441\u044f",
+			L"Stay" }, // ESC_STAY
+		{ L"\u0412\u044b\u0439\u0442\u0438",
+			L"Leave" }, // ESC_GO
+		{ L"\u0417\u0430\u043a\u0440\u044b\u0442\u044c",
+			L"Close" }, // ESC_CLOSE
+		{ L"\u0413\u0435\u043d\u0435\u0440\u0430\u043b %d \u0440\u0430\u043d\u0433\u0430",
+			L"Rank %d General" }, // RANK_TITLE
+		{ L"\u0420\u0430\u043d\u0433 %d",
+			L"Rank %d" }, // RANK_ROW
+		{ L"\u0434\u043e %d \u0440\u0430\u043d\u0433\u0430 \u0435\u0449\u0451 %s \u043e\u043f\u044b\u0442\u0430",
+			L"to rank %d: %s more experience" }, // RANK_NEXT
+		{ L"\u041e\u0442\u043a\u0440\u043e\u0435\u0442\u0441\u044f \u0441 %d \u0440\u0430\u043d\u0433\u0430",
+			L"Opens at rank %d" }, // RANK_LOCKED
+		{ L"\u0440\u0430\u043d\u0433 %d \u0438\u0437 %d, \u043e\u043f\u044b\u0442 %d %%",
+			L"rank %d of %d, experience %d %%" }, // RANK_PANEL
+		{ L"\u043e\u0442\u043a\u0440\u044b\u0442\u043e",
+			L"open" }, // RANK_OPEN
+		{ L"\u041c\u043e\u0436\u043d\u043e \u0432\u0437\u044f\u0442\u044c \u0441\u0435\u0439\u0447\u0430\u0441",
+			L"You can take it now" }, // RANK_TAKE
+		{ L"\u0423\u0436\u0435 \u0432\u0437\u044f\u0442\u043e",
+			L"Already taken" }, // RANK_TAKEN
+		{ L"\u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u043d\u0443\u0436\u0435\u043d \u043f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0438\u0439 \u0443\u0440\u043e\u0432\u0435\u043d\u044c",
+			L"The level before it comes first" }, // RANK_LEVEL_FIRST
+		{ L"\u043e\u0447\u043a\u043e\u0432 \u043d\u0435\u0442",
+			L"no points" }, // RANK_NO_POINTS
+		{ L"\u0413\u043e\u0442\u043e\u0432\u043e",
+			L"Done" }, // RANK_DONE
+		{ L"\u0417\u0430\u043f\u0443\u0441\u043a \u0438\u0433\u0440\u044b",
+			L"Starting the game" }, // START_GAME
+		{ L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043c\u0435\u043d\u044e",
+			L"Loading the menu" }, // START_MENU
+		{ L"64-\u0431\u0438\u0442\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f %hs",
+			L"64-bit version %hs" }, // START_VERSION
+		{ L"\u0418\u0433\u0440\u0443 \u0434\u043e\u0440\u0430\u0431\u043e\u0442\u0430\u043b\u0438",
+			L"Game improved by" }, // START_IMPROVED
+		{ L"\u00a9 2003 ELECTRONIC ARTS INC. \u041b\u041e\u041a\u0410\u041b\u0418\u0417\u0410\u0426\u0418\u042f 2003 \u00abSIBERIAN STUDIO\u00bb. \u0412\u0421\u0415 \u041f\u0420\u0410\u0412\u0410 \u0417\u0410\u0429\u0418\u0429\u0415\u041d\u042b.",
+			L"\u00a9 2003 ELECTRONIC ARTS INC. ALL RIGHTS RESERVED" }, // START_COPYRIGHT
+		{ L"\u041d\u0435\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f.\n\u041d\u0435 \u0441\u0432\u044f\u0437\u0430\u043d\u0430 \u0441 Electronic Arts \u0438 \u043d\u0435 \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0430 \u0435\u044e.",
+			L"Unofficial version.\nNot connected with Electronic Arts and not approved by it." }, // START_UNOFFICIAL
+		{ L"\u041d\u0435\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u0430\u044f \u0432\u0435\u0440\u0441\u0438\u044f. \u041d\u0435 \u0441\u0432\u044f\u0437\u0430\u043d\u0430 \u0441 Electronic Arts\n\u0438 \u043a\u043e\u043c\u0430\u043d\u0434\u043e\u0439 Contra, \u043d\u0435 \u043e\u0434\u043e\u0431\u0440\u0435\u043d\u0430 \u0438\u043c\u0438.",
+			L"Unofficial version. Not connected with Electronic Arts\nand the Contra team, not approved by them." }, // START_UNOFFICIAL_CONTRA
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
@@ -512,6 +600,10 @@ Bool MenuText::isRussian()
 
 const WideChar *MenuText::get(Id id)
 {
-	const Entry &entry = s_texts[id];
-	return isRussian() ? entry.russian : entry.english;
+	return get(id, isRussian());
+}
+
+const WideChar *MenuText::get(Id id, Bool russian)
+{
+	return russian ? s_texts[id].russian : s_texts[id].english;
 }
