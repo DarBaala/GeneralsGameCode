@@ -72,6 +72,7 @@
 #include "GameClient/LanguageFilter.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/MetaEvent.h"
+#include "GameClient/BattleHud.h"
 #include "GameClient/MenuStyle.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/ParticleSys.h"
@@ -176,6 +177,7 @@ GameClient::~GameClient()
 	delete TheWindowManager;
 	TheWindowManager = nullptr;
 
+	BattleHud::freeResources();
 	MenuStyle::shutdown();
 
 	// delete the font library

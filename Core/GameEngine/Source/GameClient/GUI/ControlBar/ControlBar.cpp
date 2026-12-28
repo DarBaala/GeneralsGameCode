@@ -3714,6 +3714,34 @@ void ControlBar::updateSpecialPowerShortcut()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool ControlBar::getSpecialPowerShortcutRegion( IRegion2D *region ) const
+{
+	if( m_specialPowerShortcutParent == nullptr || m_specialPowerShortcutParent->winIsHidden() )
+		return FALSE;
+
+	Bool found = FALSE;
+	for( Int i = 0; i < m_currentlyUsedSpecialPowersButtons; ++i )
+	{
+		GameWindow *window = m_specialPowerShortcutButtonParents[ i ];
+		if( window == nullptr || window->winIsHidden() )
+			continue;
+		ICoord2D pos, size;
+		window->winGetScreenPosition( &pos.x, &pos.y );
+		window->winGetSize( &size.x, &size.y );
+		if( !found || pos.x < region->lo.x )
+			region->lo.x = pos.x;
+		if( !found || pos.y < region->lo.y )
+			region->lo.y = pos.y;
+		if( !found || pos.x + size.x > region->hi.x )
+			region->hi.x = pos.x + size.x;
+		if( !found || pos.y + size.y > region->hi.y )
+			region->hi.y = pos.y + size.y;
+		found = TRUE;
+	}
+	return found;
+}
+
+//-------------------------------------------------------------------------------------------------
 void ControlBar::drawSpecialPowerShortcutMultiplierText()
 {
 	for( Int i = 0; i < m_currentlyUsedSpecialPowersButtons; i++ )

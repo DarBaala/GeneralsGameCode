@@ -788,6 +788,8 @@ public:
 	void triggerRadarAttackGlow();
 
 	void drawSpecialPowerShortcutMultiplierText();
+	/// The place of the shown shortcuts on the screen. FALSE if there are none.
+	Bool getSpecialPowerShortcutRegion( IRegion2D *region ) const;
 
 protected:
 	void updateRadarAttackGlow ();

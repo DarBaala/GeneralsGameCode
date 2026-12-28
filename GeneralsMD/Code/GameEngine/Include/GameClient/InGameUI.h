@@ -39,6 +39,7 @@
 #include "Common/STLTypedefs.h"
 #include "Common/SubsystemInterface.h"
 #include "Common/UnicodeString.h"
+#include "GameClient/BattleHud.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RadiusDecal.h"
@@ -173,8 +174,6 @@ class SuperweaponInfo : public MemoryPoolObject
 
 private:
 // not saved
-	DisplayString *             m_nameDisplayString;						///< display string used to render the message
-	DisplayString *             m_timeDisplayString;						///< display string used to render the message
 	Color												m_color;
 	const SpecialPowerTemplate*	m_powerTemplate;
 
@@ -187,19 +186,12 @@ public:
 		Bool hiddenByScience,
 		Bool ready,
     Bool evaReadyPlayed,
-		const AsciiString& superweaponNormalFont,
-		Int superweaponNormalPointSize,
-		Bool superweaponNormalBold,
 		Color c,
 		const SpecialPowerTemplate* spt
 	);
 
 	const SpecialPowerTemplate*	getSpecialPowerTemplate() const { return m_powerTemplate; }
-	void setFont(const AsciiString& superweaponNormalFont, Int superweaponNormalPointSize, Bool superweaponNormalBold);
-	void setText(const UnicodeString& name, const UnicodeString& time);
-	void drawName(Int x, Int y, Color color, Color dropColor);
-	void drawTime(Int x, Int y, Color color, Color dropColor);
-	Real getHeight() const;
+	Color getColor() const { return m_color; }
 
 // saved & public
 	AsciiString									m_powerName;
@@ -210,7 +202,7 @@ public:
  	Bool												m_ready;											///< Stores if we were ready last draw, since readiness can change without time changing
   Bool                        m_evaReadyPlayed;             ///< Stores if Eva announced superweapon is ready
 // not saved, but public
- 	Bool												m_forceUpdateText;
+	UnicodeString								m_name;											///< fetched when it is first drawn
 
 };
 
@@ -599,7 +591,7 @@ private:
 	void updateRenderFpsString();
 	void drawNetworkLatency(Int &x, Int &y);
 	void drawRenderFps(Int &x, Int &y);
-	void drawGameTime();
+	void drawTimeAndSuperweapons(Int seconds);
 	void drawPlayerInfoList();
 
 public:
@@ -661,9 +653,9 @@ protected:
 	struct UIMessage
 	{
 		UnicodeString fullText;									///< the whole text message
-		DisplayString *displayString;						///< display string used to render the message
+		BattleHud::Sign sign;										///< stands before the text
 		UnsignedInt timestamp;									///< logic frame message was created on
-		Color color;														///< color to render this in
+		Color color;														///< color of the sign; its alpha fades sign and text
 	};
 	enum { MAX_UI_MESSAGES = 6 };
 
@@ -796,8 +788,6 @@ protected:
 	Color												m_systemTimeDropColor;
 
 	// Game Time
-	DisplayString *										m_gameTimeString;
-	DisplayString *										m_gameTimeFrameString;
 	AsciiString											m_gameTimeFont;
 	Int													m_gameTimePointSize;
 	Bool												m_gameTimeBold;

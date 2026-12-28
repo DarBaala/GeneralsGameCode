@@ -41,6 +41,7 @@
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
@@ -62,7 +63,9 @@
 #include "GameClient/GameWindowGlobal.h"
 #include "GameClient/GameWindowID.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/BattleHud.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/VideoPlayer.h"
 #include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
@@ -260,9 +263,6 @@ SuperweaponInfo::SuperweaponInfo(
 	Bool hiddenByScience,
 	Bool ready,
   Bool evaReadyPlayed,
-	const AsciiString& superweaponNormalFont,
-	Int superweaponNormalPointSize,
-	Bool superweaponNormalBold,
 	Color c,
 	const SpecialPowerTemplate* spt
 ) :
@@ -272,74 +272,15 @@ SuperweaponInfo::SuperweaponInfo(
 	m_hiddenByScience(hiddenByScience),
 	m_ready(ready),
   m_evaReadyPlayed( evaReadyPlayed ),
-	m_forceUpdateText(false),
-	m_nameDisplayString(nullptr),
-	m_timeDisplayString(nullptr),
 	m_color(c),
 	m_powerTemplate(spt)
 {
-	m_nameDisplayString = TheDisplayStringManager->newDisplayString();
-	m_nameDisplayString->reset();
-	m_nameDisplayString->setText( UnicodeString::TheEmptyString );
-
-	m_timeDisplayString = TheDisplayStringManager->newDisplayString();
-	m_timeDisplayString->reset();
-	m_timeDisplayString->setText( UnicodeString::TheEmptyString );
-
-	setFont( superweaponNormalFont, superweaponNormalPointSize, superweaponNormalBold );
 }
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 SuperweaponInfo::~SuperweaponInfo()
 {
-	if (m_nameDisplayString)
-		TheDisplayStringManager->freeDisplayString( m_nameDisplayString );
-	m_nameDisplayString = nullptr;
-
-	if (m_timeDisplayString)
-		TheDisplayStringManager->freeDisplayString( m_timeDisplayString );
-	m_timeDisplayString = nullptr;
-}
-
-// ------------------------------------------------------------------------------------------------
-// ------------------------------------------------------------------------------------------------
-void SuperweaponInfo::setFont(const AsciiString& superweaponNormalFont, Int superweaponNormalPointSize, Bool superweaponNormalBold)
-{
-	m_nameDisplayString->setFont( TheFontLibrary->getFont( superweaponNormalFont,
-		TheGlobalLanguageData->adjustFontSize(superweaponNormalPointSize), superweaponNormalBold ) );
-	m_timeDisplayString->setFont( TheFontLibrary->getFont( superweaponNormalFont,
-		TheGlobalLanguageData->adjustFontSize(superweaponNormalPointSize), superweaponNormalBold ) );
-}
-
-// ------------------------------------------------------------------------------------------------
-void SuperweaponInfo::setText(const UnicodeString& name, const UnicodeString& time)
-{
-	m_nameDisplayString->setText(name);
-	m_timeDisplayString->setText(time);
-}
-
-// ------------------------------------------------------------------------------------------------
-void SuperweaponInfo::drawName(Int x, Int y, Color color, Color dropColor)
-{
-	if (color == 0)
-		color = m_color;
- 	m_nameDisplayString->draw(x - m_nameDisplayString->getWidth(), y, color, dropColor);
-}
-
-// ------------------------------------------------------------------------------------------------
-void SuperweaponInfo::drawTime(Int x, Int y, Color color, Color dropColor)
-{
-	if (color == 0)
-		color = m_color;
- 	m_timeDisplayString->draw(x, y, color, dropColor);
-}
-
-// ------------------------------------------------------------------------------------------------
-// ------------------------------------------------------------------------------------------------
-Real SuperweaponInfo::getHeight() const
-{
-	return m_nameDisplayString->getFont()->height;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -501,9 +442,6 @@ void InGameUI::xfer( Xfer *xfer )
 					hiddenByScience,
 					ready,
           evaReadyPlayed,
-					m_superweaponNormalFont,
-					m_superweaponNormalPointSize,
-					m_superweaponNormalBold,
 					player->getPlayerColor(),
 					powerTemplate);
 				m_superweapons[playerIndex][powerName].push_back(swInfo);
@@ -517,8 +455,6 @@ void InGameUI::xfer( Xfer *xfer )
 				swInfo->m_ready = ready;
         swInfo->m_evaReadyPlayed = evaReadyPlayed;
 			}
-			swInfo->m_forceUpdateText = true;
-
 		}
 	}
 
@@ -591,9 +527,6 @@ void InGameUI::addSuperweapon(Int playerIndex, const AsciiString& powerName, Obj
 													// the timer never, ever, ever get drawn.... unless the owning object is post-science constructed.
 					FALSE,	// ready
           FALSE,  // evaReadyPlayed
-					m_superweaponNormalFont,
-					m_superweaponNormalPointSize,
-					m_superweaponNormalBold,
 					player->getPlayerColor(),
 					powerTemplate);
 
@@ -1137,7 +1070,7 @@ InGameUI::InGameUI()
 	{
 
 		m_uiMessages[ i ].fullText.clear();
-		m_uiMessages[ i ].displayString = nullptr;
+		m_uiMessages[ i ].sign = BattleHud::SIGN_NONE;
 		m_uiMessages[ i ].timestamp = 0;
 		m_uiMessages[ i ].color = 0;
 
@@ -1181,8 +1114,6 @@ InGameUI::InGameUI()
 	m_systemTimeColor = GameMakeColor( 255, 255, 255, 255 );
 	m_systemTimeDropColor = GameMakeColor( 0, 0, 0, 255 );
 
-	m_gameTimeString = nullptr;
-	m_gameTimeFrameString = nullptr;
 	m_gameTimeFont = "Tahoma";
 	m_gameTimePointSize = TheGlobalData->m_gameTimeFontSize;
 	m_gameTimeBold = TRUE;
@@ -2211,6 +2142,8 @@ void InGameUI::reset()
 	clearPopupMessageData();
 	m_superweaponLastFlashFrame = 0;
 	m_superweaponUsedFlashColor = TRUE; // so next one is false
+
+	BattleHud::freeResources();
 	setSuperweaponDisplayEnabledByScript(true);
 
 	clearFloatingText();
@@ -2263,11 +2196,6 @@ void InGameUI::freeMessageResources()
 		// empty text
 		m_uiMessages[ i ].fullText.clear();
 
-		// free display string
-		if( m_uiMessages[ i ].displayString )
-			TheDisplayStringManager->freeDisplayString( m_uiMessages[ i ].displayString );
-		m_uiMessages[ i ].displayString = nullptr;
-
 		// set timestamp to zero
 		m_uiMessages[ i ].timestamp = 0;
 
@@ -2281,10 +2209,6 @@ void InGameUI::freeCustomUiResources()
 	m_networkLatencyString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_renderFpsString);
 	m_renderFpsString = nullptr;
-	TheDisplayStringManager->freeDisplayString(m_gameTimeString);
-	m_gameTimeString = nullptr;
-	TheDisplayStringManager->freeDisplayString(m_gameTimeFrameString);
-	m_gameTimeFrameString = nullptr;
 
 	m_playerInfoList.clear();
 }
@@ -2394,20 +2318,9 @@ void InGameUI::messageColor( const RGBColor *rgbColor, UnicodeString format, ...
 void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBColor *rgbColor )
 {
 	Int i;
-	Color color1 = m_messageColor1;
-	Color color2 = m_messageColor2;
-
-	if (rgbColor)
-	{
-		color1 = rgbColor->getAsInt() | GameMakeColor( 0, 0, 0, 255 );
-		color2 = rgbColor->getAsInt() | GameMakeColor( 0, 0, 0, 255 );
-	}
 
 	// delete the message stuff at the last index
 	m_uiMessages[ MAX_UI_MESSAGES - 1 ].fullText.clear();
-	if( m_uiMessages[ MAX_UI_MESSAGES - 1 ].displayString )
-		TheDisplayStringManager->freeDisplayString( m_uiMessages[ MAX_UI_MESSAGES - 1 ].displayString );
-	m_uiMessages[ MAX_UI_MESSAGES - 1 ].displayString = nullptr;
 	m_uiMessages[ MAX_UI_MESSAGES - 1 ].timestamp = 0;
 
 	// shift all the messages down one index and remove the last one
@@ -2415,25 +2328,20 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 		m_uiMessages[ i ] = m_uiMessages[ i - 1 ];
 
 	//
-	// set the new message in index 0, note that we need to allocate a display string, but
-	// we do not need to free the one that is already there because it has been moved
-	// "up" an index
+	// set the new message in index 0
 	//
 	m_uiMessages[ 0 ].fullText = formattedMessage;
 	m_uiMessages[ 0 ].timestamp = TheGameLogic->getFrame();
-	m_uiMessages[ 0 ].displayString = TheDisplayStringManager->newDisplayString();
-	m_uiMessages[ 0 ].displayString->setFont( TheFontLibrary->getFont( m_messageFont,
-																						TheGlobalLanguageData->adjustFontSize(m_messagePointSize), m_messageBold ) );
-	m_uiMessages[ 0 ].displayString->setText( m_uiMessages[ 0 ].fullText );
+	m_uiMessages[ 0 ].sign = BattleHud::prepareEvent( m_uiMessages[ 0 ].fullText );
+	if( m_uiMessages[ 0 ].sign == BattleHud::SIGN_NONE && rgbColor )
+		m_uiMessages[ 0 ].sign = BattleHud::SIGN_CHAT;	// only the chat gives the color of a player
 
-	//
-	// assign a color for this string instance that will stay with it no matter what
-	// line it is rendered on
-	//
-	if( m_uiMessages[ 1 ].displayString == nullptr || m_uiMessages[ 1 ].color == color2 )
-		m_uiMessages[ 0 ].color = color1;
+	if( rgbColor )
+		m_uiMessages[ 0 ].color = rgbColor->getAsInt() | GameMakeColor( 0, 0, 0, 255 );
+	else if( m_uiMessages[ 0 ].sign == BattleHud::SIGN_WARNING )
+		m_uiMessages[ 0 ].color = MenuStyle::ACCENT;
 	else
-		m_uiMessages[ 0 ].color = color2;
+		m_uiMessages[ 0 ].color = MenuStyle::TEXT_DIM;
 
 }
 
@@ -2444,9 +2352,6 @@ void InGameUI::removeMessageAtIndex( Int i )
 {
 
 	m_uiMessages[ i ].fullText.clear();
-	if( m_uiMessages[ i ].displayString )
-		TheDisplayStringManager->freeDisplayString( m_uiMessages[ i ].displayString );
-	m_uiMessages[ i ].displayString = nullptr;
 	m_uiMessages[ i ].timestamp = 0;
 
 }
@@ -3769,11 +3674,6 @@ void InGameUI::postWindowDraw()
 			drawNetworkLatency(hudOffsetX, hudOffsetY);
 	}
 
-	if ( (m_gameTimePointSize > 0) && !TheGameLogic->isInShellGame() && TheGameLogic->isInGame() )
-	{
-		drawGameTime();
-	}
-
 	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn())
 	{
 		drawPlayerInfoList();
@@ -3789,35 +3689,30 @@ void InGameUI::postDraw()
 	// render our display strings for the messages if on
 	if( m_messagesOn )
 	{
-		Int i, x, y;
-		Color dropColor;
-		UnsignedByte r, g, b, a;
-
-		x = m_messagePosition.x;
-		y = m_messagePosition.y;
-		for( i = MAX_UI_MESSAGES - 1; i >= 0; i-- )
+		BattleHud::Event events[ MAX_UI_MESSAGES ];
+		Int count = 0;
+		for( Int i = MAX_UI_MESSAGES - 1; i >= 0; i-- )
 		{
+			const UIMessage &message = m_uiMessages[ i ];
+			if( message.fullText.isEmpty() )
+				continue;
 
-			if( m_uiMessages[ i ].displayString )
-			{
-
-				// make drop color black, but use the alpha setting of the fill color specified (for fading)
-				GameGetColorComponents( m_uiMessages[ i ].color, &r, &g, &b, &a );
-				dropColor = GameMakeColor( 0, 0, 0, a );
-
-				// draw the text
-				m_uiMessages[ i ].displayString->draw( x, y, m_uiMessages[ i ].color, dropColor );
-
-				// increment text spot to next location
-				if (GameFont *font = m_uiMessages[ i ].displayString->getFont())
-				{
-					y += font->height;
-				}
-
-			}
-
+			UnsignedByte r, g, b, a;
+			GameGetColorComponents( message.color, &r, &g, &b, &a );
+			BattleHud::Event &event = events[ count++ ];
+			event.text = message.fullText;
+			event.sign = message.sign;
+			event.signColor = GameMakeColor( r, g, b, 255 );
+			event.opacity = (Real)a / 255.0f;
 		}
-
+		// the numbers in the corner keep their place, the events begin below them
+		Int top = 0;
+		if( TheGlobalData->m_showFps && m_renderFpsString && isAtHudAnchorPos( m_renderFpsPosition ) )
+		{
+			m_renderFpsString->getSize( nullptr, &top );
+			top += kHudAnchorY + 2 * kHudGapPx;
+		}
+		BattleHud::drawEvents( events, count, top );
 	}
 
 	if( m_militarySubtitle )
@@ -3852,40 +3747,19 @@ void InGameUI::postDraw()
   //  want to display the timers -- Eva still needs to be checked
 	if (TheGameLogic->getFrame() > 0 )
 	{
-//	Int superweaponCount = 0;
-		Int startX = (Int)(m_superweaponPosition.x * TheDisplay->getWidth());
-		Int startY = (Int)(m_superweaponPosition.y * TheDisplay->getHeight());
-
-		Int bottomMargin = (Int)( (Real)TheTacticalView->getHeight() * 0.82f );
-
-
-
-		Bool marginExceeded = FALSE;
+		BattleHud::beginSuperweapons();
+		const Player *viewer = rts::getObservedOrLocalPlayer();
 
 		for (Int i=0; i<MAX_PLAYER_COUNT; ++i)
 		{
-			Color bgColor = GameMakeColor( 0, 0, 0, 255 );
 			for (SuperweaponMap::iterator mapIt = m_superweapons[i].begin(); mapIt != m_superweapons[i].end(); ++mapIt)
 			{
-				AsciiString templateName = mapIt->first;
 				for (SuperweaponList::iterator listIt = mapIt->second.begin(); listIt != mapIt->second.end(); ++listIt)
 				{
 					SuperweaponInfo *info = *listIt;
 					DEBUG_ASSERTCRASH(info, ("No superweapon info!"));
 					if (info && !info->m_hiddenByScript && !info->m_hiddenByScience)
 					{
-						//enforce bottom margin of tactical view
-						if ( startY >= bottomMargin)
-						{
-							UnicodeString ellipsis;
-							ellipsis.format(L"...");
-							info->setText( ellipsis, ellipsis );
-							info->setFont( m_superweaponReadyFont, m_superweaponNormalPointSize, m_superweaponNormalBold );
-							info->drawTime( startX,	startY, m_superweaponFlashColor, bgColor );
-
-							marginExceeded = TRUE;
-						}
-
 						Object * owningObject = TheGameLogic->findObjectByID(info->m_id);
 						if (owningObject)
 						{
@@ -3978,70 +3852,29 @@ void InGameUI::postDraw()
                     info->m_evaReadyPlayed = false; // Reset Eva for next time
                 }
 
-                // draw the text
-                if ( !m_superweaponHiddenByScript && !marginExceeded )
+                if ( !m_superweaponHiddenByScript )
                 {
-                  // Similarly, only checking timers is not truly indicative of readiness.
- 								  Bool changeBolding = (readySecs != info->m_timestamp) || (isReady != info->m_ready) || info->m_forceUpdateText;
- 								  if (changeBolding)
- 								  {
- 									  if (isReady)
-									  {
-										  // go bold - we're good to go
-										  info->setFont( m_superweaponReadyFont, m_superweaponReadyPointSize, m_superweaponReadyBold );
-									  }
-									  else
-									  {
-										  // if we were at 0, we've just fired - kill the bold
-										  if (info->m_timestamp == 0)
-										  {
-											  info->setFont( m_superweaponNormalFont, m_superweaponNormalPointSize, m_superweaponNormalBold );
-										  }
-									  }
-
-
-									  info->m_forceUpdateText = false;
- 									  info->m_ready = isReady;
-									  info->m_timestamp = readySecs;
-                    Int min = readySecs/60;
-                    Int sec = readySecs - min*60;
-                    AsciiString strIndex;
-                    strIndex.format("GUI:%s", templateName.str());
-                    UnicodeString name, time;
-                    name.format(L"%ls: ", TheGameText->fetch(strIndex.str()).str());
-                    time.format(L"%d:%2.2d", min, sec);
-                    info->setText(name, time);
+                  info->m_ready = isReady;
+                  info->m_timestamp = readySecs;
+                  if (info->m_name.isEmpty())
+                  {
+                    AsciiString label;
+                    label.format("GUI:%s", mapIt->first.str());
+                    info->m_name = TheGameText->fetch(label.str());
                   }
 
-                  if (isReady)
-								  {
-									  if ( m_superweaponFlashDuration != 0.0f )
-									  {
-										  if ( TheGameLogic->getFrame() >= m_superweaponLastFlashFrame + (Int)(m_superweaponFlashDuration) )
-										  {
-											  m_superweaponUsedFlashColor = !m_superweaponUsedFlashColor;
-											  m_superweaponLastFlashFrame = TheGameLogic->getFrame();
-										  }
-										  info->drawName( startX,
-											  startY, (m_superweaponUsedFlashColor)?0:m_superweaponFlashColor, bgColor );
-										  info->drawTime( startX,
-											  startY, (m_superweaponUsedFlashColor)?0:m_superweaponFlashColor, bgColor );
-									  }
-									  else
-									  {
-										  info->drawName( startX, startY, 0, bgColor );
-										  info->drawTime( startX, startY, 0, bgColor );
-									  }
-								  }
-								  else
-								  {
-									  info->drawName( startX,	startY, 0, bgColor );
-									  info->drawTime( startX, startY, 0, bgColor );
-								  }
-
-								  // increment text spot to next location
-								  startY += info->getHeight();
-
+                  const Player *owner = ThePlayerList->getNthPlayer(i);
+                  BattleHud::Superweapon weapon;
+                  weapon.power = info->getSpecialPowerTemplate();
+                  weapon.emblem = owner->getPlayerTemplate() ? owner->getPlayerTemplate()->getSideIconImage() : nullptr;
+                  weapon.color = info->getColor();
+                  weapon.name = info->m_name;
+                  weapon.seconds = readySecs;
+                  weapon.ready = isReady;
+                  weapon.side = owner == viewer ? BattleHud::OWN : viewer->getRelationship(owningObject->getTeam()) == ALLIES ? BattleHud::ALLY : BattleHud::OTHER;
+                  weapon.player = i;
+                  weapon.count = 1;
+                  BattleHud::addSuperweapon(weapon);
                 }
                 if (info->getSpecialPowerTemplate()->isSharedNSync())
                   break; // Wow, it is almost too easy!
@@ -4056,6 +3889,12 @@ void InGameUI::postDraw()
 				}
 			}
 		}
+	}
+
+	if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 0)
+	{
+		const Bool showTime = m_gameTimePointSize > 0 && !TheDisplay->isLetterBoxed();
+		drawTimeAndSuperweapons( showTime ? (Int)(TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND) : -1 );
 	}
 
 	// draw named timers
@@ -6092,21 +5931,7 @@ void InGameUI::refreshRenderFpsResources()
 
 void InGameUI::refreshGameTimeResources()
 {
-	if (!m_gameTimeString)
-	{
-		m_gameTimeString = TheDisplayStringManager->newDisplayString();
-	}
-
-	if (!m_gameTimeFrameString)
-	{
-		m_gameTimeFrameString = TheDisplayStringManager->newDisplayString();
-	}
-
 	m_gameTimePointSize = TheGlobalData->m_gameTimeFontSize;
-	Int adjustedGameTimeFontSize = TheGlobalLanguageData->adjustFontSize(m_gameTimePointSize);
-	GameFont* gameTimeFont = TheWindowManager->winFindFont(m_gameTimeFont, adjustedGameTimeFontSize, m_gameTimeBold);
-	m_gameTimeString->setFont(gameTimeFont);
-	m_gameTimeFrameString->setFont(gameTimeFont);
 }
 
 void InGameUI::refreshPlayerInfoListResources()
@@ -6239,29 +6064,23 @@ void InGameUI::drawRenderFps(Int &x, Int &y)
 	}
 }
 
-void InGameUI::drawGameTime()
+void InGameUI::drawTimeAndSuperweapons(Int seconds)
 {
-	Int currentFrame = TheGameLogic->getFrame();
-	Int gameSeconds = (Int) (SECONDS_PER_LOGICFRAME_REAL * currentFrame );
-	Int hours = gameSeconds / 60 / 60;
-	Int minutes = (gameSeconds / 60) % 60;
-	Int seconds = gameSeconds % 60;
-	Int frame = currentFrame % 30;
+	const Int height = TheDisplay->getHeight();
+	const Int usualBottom = height * 6 / 10;
+	Int bottom = usualBottom;
+	Int right = 0;
 
-    UnicodeString gameTimeString;
-    gameTimeString.format(L"%2.2d:%2.2d:%2.2d", hours, minutes, seconds);
-    m_gameTimeString->setText(gameTimeString);
-
-	UnicodeString gameTimeFrameString;
-    gameTimeFrameString.format(L".%2.2d", frame);
-    m_gameTimeFrameString->setText(gameTimeFrameString);
-
-	// TheSuperHackers @info this implicitly offsets the game timer from the right instead of left of the screen
-	int horizontalTimerOffset = TheDisplay->getWidth() - (Int)m_gameTimePosition.x - m_gameTimeString->getWidth() - m_gameTimeFrameString->getWidth();
-	int horizontalFrameOffset = TheDisplay->getWidth() - (Int)m_gameTimePosition.x - m_gameTimeFrameString->getWidth();
-
-	m_gameTimeString->draw(horizontalTimerOffset, m_gameTimePosition.y, m_gameTimeColor, m_gameTimeDropColor);
-	m_gameTimeFrameString->draw(horizontalFrameOffset, m_gameTimePosition.y, GameMakeColor(180,180,180,255), m_gameTimeDropColor);
+	// The bar of the general's powers grows from the panel upwards at the same edge. Few weapons fit above it, many stand beside it.
+	IRegion2D bar;
+	if (TheControlBar->getSpecialPowerShortcutRegion(&bar) && bar.lo.y < usualBottom)
+	{
+		if (BattleHud::getHeight(seconds >= 0) < bar.lo.y)
+			bottom = bar.lo.y;
+		else
+			right = TheDisplay->getWidth() - bar.lo.x;
+	}
+	BattleHud::drawTimeAndSuperweapons(seconds, bottom, right);
 }
 
 void InGameUI::drawPlayerInfoList()
