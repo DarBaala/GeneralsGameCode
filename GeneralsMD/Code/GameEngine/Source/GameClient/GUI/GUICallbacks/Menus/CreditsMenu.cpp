@@ -62,6 +62,8 @@
 #include "GameClient/Shell.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/MenuStyle.h"
+#include "GameClient/MenuText.h"
 
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -74,6 +76,32 @@ static GameWindow *parentMainMenu = nullptr;
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+static const char *const BACK_BUTTON = "CreditsMenu:ButtonBackNMTEG";
+
+// TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle, with a button to go back. It was only the Escape key before.
+static void paintCredits(GameWindow *, const MenuStyle::Page &)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	page.shade(1.0f);
+	page.glow(page.width() * 0.5f, page.height() * 0.5f, 1700.0f, 900.0f, (Color)0x30406080);
+	if (TheCredits)
+		TheCredits->draw();
+	page.text(UnicodeString(MenuText::get(MenuText::CREDITS)), 96.0f, 52.0f, 600.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+}
+
+static void openLook()
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	MenuStyle::hideAll(parentMainMenu);
+	MenuStyle::Page::placeFullScreen(parentMainMenu);
+	MenuStyle::dress(parentMainMenu, MenuStyle::PAGE).paint = paintCredits;
+	GameWindow *back = MenuStyle::createButton(parentMainMenu, BACK_BUTTON);
+	const UnicodeString title(MenuText::get(MenuText::BACK));
+	page.place(back, 96.0f, page.height() - 114.0f, page.textWidth(title, 26.0f, MenuStyle::REGULAR) + 76.0f, 72.0f);
+	MenuStyle::dress(back, MenuStyle::BUTTON).title = title;
+	back->winHide(FALSE);
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Initialize the single player menu */
 //-------------------------------------------------------------------------------------------------
@@ -92,6 +120,8 @@ void CreditsMenuInit( WindowLayout *layout, void *userData )
 
 	// show menu
 	layout->hide( FALSE );
+	if (MenuStyle::isActive())
+		openLook();
 
 	// set keyboard focus to main parent
 	TheWindowManager->winSetFocus( parentMainMenu );
@@ -234,6 +264,8 @@ WindowMsgHandledType CreditsMenuSystem( GameWindow *window, UnsignedInt msg,
 		//---------------------------------------------------------------------------------------------
 		case GBM_SELECTED:
 		{
+			if( ((GameWindow *)mData1)->winGetWindowId() == (Int)TheNameKeyGenerator->nameToKey( BACK_BUTTON ) )
+				TheShell->pop();
 
 			break;
 		}

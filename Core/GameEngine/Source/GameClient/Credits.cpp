@@ -57,6 +57,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GlobalLanguage.h"
+#include "GameClient/MenuStyle.h"
 
 
 //-----------------------------------------------------------------------------
@@ -97,6 +98,30 @@ void INI::parseCredits( INI *ini )
 
 }
 
+
+/// The size of a line in the look of MenuStyle.
+static Real getMenuTextSize(Int style)
+{
+	return style == CREDIT_STYLE_TITLE ? 36.0f : style == CREDIT_STYLE_POSITION ? 26.0f : 23.0f;
+}
+
+static void drawMenuLine(const CreditsLine &line, Real opacity)
+{
+	const MenuStyle::Page page(MenuStyle::PAGE_WIDTH);
+	const Real size = getMenuTextSize(line.m_style);
+	const Real y = line.m_pos.y * 10000.0f / page.pixels(10000.0f);
+	const Color color = MenuStyle::fade(line.m_style == CREDIT_STYLE_TITLE ? MenuStyle::ACCENT : line.m_style == CREDIT_STYLE_POSITION ? MenuStyle::WHITE
+		: MenuStyle::TEXT_SOFT, opacity);
+	const MenuStyle::Weight weight = line.m_style == CREDIT_STYLE_TITLE ? MenuStyle::LIGHT : line.m_style == CREDIT_STYLE_POSITION ? MenuStyle::SEMIBOLD
+		: MenuStyle::REGULAR;
+	if (line.m_style != CREDIT_STYLE_COLUMN)
+	{
+		page.text(line.m_text, 100.0f, y, page.width() - 200.0f, size * 1.5f, size, weight, color, MenuStyle::CENTER);
+		return;
+	}
+	page.text(line.m_text, page.width() * 0.5f - 720.0f, y, 700.0f, size * 1.5f, size, weight, color, MenuStyle::RIGHT);
+	page.text(line.m_secondText, page.width() * 0.5f + 20.0f, y, 700.0f, size * 1.5f, size, weight, color);
+}
 
 CreditsLine::CreditsLine()
 {
@@ -231,6 +256,14 @@ void CreditsManager::update()
 		return;
 
 	CreditsLine *cLine = *m_creditLineListIt;
+	if (MenuStyle::isActive())
+	{
+		cLine->m_height = MenuStyle::Page(MenuStyle::PAGE_WIDTH).pixels(getMenuTextSize(cLine->m_style) * 1.5f);
+		cLine->m_pos.y = start + (cLine->m_height * offsetStartMultiplier);
+		m_displayedCreditLineList.push_back(cLine);
+		m_creditLineListIt++;
+		return;
+	}
 	ICoord2D pos;
 	switch (cLine->m_style)
 	{
@@ -369,6 +402,12 @@ void CreditsManager::draw()
 		}
 		else
 			perc = 1.0f;
+		if (MenuStyle::isActive())
+		{
+			drawMenuLine(*cLine, perc);
+			drawIt++;
+			continue;
+		}
 		UnsignedByte r,g,b,a;
 		GameGetColorComponents(cLine->m_color, &r, &g, &b, &a);
 		Int color = GameMakeColor( r,g,b, a * perc);
