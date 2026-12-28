@@ -193,7 +193,9 @@ void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color)
 
 void startNextCampaignGame()
 {
-	TheShell->popImmediate();
+	// TheSuperHackers @bugfix DarBaala 28/12/2026 Do not open the main menu in between: it asked for the scene behind the menu,
+	// which then loaded the map of the mission instead, while the mission itself was refused (see GameLogic::onNewGame).
+	TheShell->popImmediate(TRUE);
 	TheShell->hideShell();
 	TheWritableGlobalData->m_pendingFile = TheCampaignManager->getCurrentMap();
 	if (TheCampaignManager->getCurrentCampaign() && TheCampaignManager->getCurrentCampaign()->isChallengeCampaign())
