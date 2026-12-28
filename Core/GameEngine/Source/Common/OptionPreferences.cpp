@@ -710,6 +710,16 @@ Bool OptionPreferences::getCameraDrag() const
 	return getOptionalYesNo("CameraDrag") == 1;
 }
 
+Bool OptionPreferences::getShowFps() const
+{
+	return getOptionalYesNo("ShowFps") == 1;
+}
+
+Bool OptionPreferences::getNewBattlePanel() const
+{
+	return BATTLE_PANEL_EXISTS && getOptionalYesNo("NewBattlePanel") == 1;
+}
+
 Int OptionPreferences::getOptionalYesNo(const char *key) const
 {
 	OptionPreferences::const_iterator it = find(key);

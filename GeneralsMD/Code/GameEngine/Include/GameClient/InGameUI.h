@@ -571,7 +571,6 @@ public:  // ********************************************************************
 	virtual void refreshCustomUiResources();
 	virtual void refreshNetworkLatencyResources();
 	virtual void refreshRenderFpsResources();
-	virtual void refreshSystemTimeResources();
 	virtual void refreshGameTimeResources();
 	virtual void refreshPlayerInfoListResources();
 
@@ -600,7 +599,6 @@ private:
 	void updateRenderFpsString();
 	void drawNetworkLatency(Int &x, Int &y);
 	void drawRenderFps(Int &x, Int &y);
-	void drawSystemTime(Int &x, Int &y);
 	void drawGameTime();
 	void drawPlayerInfoList();
 
@@ -776,8 +774,6 @@ protected:
 
 	// Render FPS Counter
 	DisplayString *							m_renderFpsString;
-	DisplayString *							m_renderFpsLowString;
-	DisplayString *							m_renderFpsLimitString;
 	AsciiString									m_renderFpsFont;
 	Int													m_renderFpsPointSize;
 	Bool												m_renderFpsBold;
@@ -789,11 +785,9 @@ protected:
 	UnsignedInt									m_renderFpsRefreshMs;
 	UnsignedInt									m_lastRenderFps;
 	UnsignedInt									m_lastRenderFpsLow;
-	UnsignedInt									m_lastRenderFpsLimit;
 	UnsignedInt									m_lastRenderFpsUpdateMs;
 
 	// System Time
-	DisplayString *										m_systemTimeString;
 	AsciiString											m_systemTimeFont;
 	Int													m_systemTimePointSize;
 	Bool												m_systemTimeBold;

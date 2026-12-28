@@ -128,6 +128,12 @@ public:
 	Bool getNewLight() const;
 	/// TheSuperHackers @feature Optional key CameraDrag: yes to drag the view with the held wheel button. No if absent.
 	Bool getCameraDrag() const;
+	/// TheSuperHackers @feature Optional key ShowFps: yes to show FPS and network delay in the corner. No if absent.
+	Bool getShowFps() const;
+	/// TheSuperHackers @feature Optional key NewBattlePanel: yes for the new control bar in a match. No if absent.
+	/// The setting is hidden and off until the panel exists.
+	static const Bool BATTLE_PANEL_EXISTS = FALSE;
+	Bool getNewBattlePanel() const;
 	/// TheSuperHackers @feature An optional yes/no key: 1 for yes/true/1, 0 for no/false/0, -1 if absent or anything else.
 	Int getOptionalYesNo(const char *key) const;
 	/// TheSuperHackers @feature Optional key SnowStyle: Classic or Large, SNOW_STYLE_DEFAULT if absent or unknown.

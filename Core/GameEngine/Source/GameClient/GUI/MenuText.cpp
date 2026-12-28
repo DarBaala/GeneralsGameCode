@@ -247,6 +247,10 @@ namespace
 			L"Limit superweapons" }, // LIMIT_SUPERWEAPONS
 		{ L"\u0414\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0438 \u043d\u0430 \u0441\u0443\u043f\u0435\u0440\u0442\u0435\u0445\u043d\u0438\u043a\u0443",
 			L"Also limits the super vehicles" }, // LIMIT_SUPERWEAPONS_HINT
+		{ L"\u041d\u043e\u0432\u0430\u044f \u043f\u0430\u043d\u0435\u043b\u044c \u0431\u043e\u044f",
+			L"New battle panel" }, // NEW_PANEL
+		{ L"\u041a\u043e\u043c\u043f\u0430\u043a\u0442\u043d\u0430\u044f \u043f\u0430\u043d\u0435\u043b\u044c, \u0432\u0438\u0434\u043d\u043e \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u043e\u043b\u044f \u0431\u043e\u044f",
+			L"A compact panel, more of the battlefield stays visible" }, // NEW_PANEL_HINT
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

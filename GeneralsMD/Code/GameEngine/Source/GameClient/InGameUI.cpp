@@ -64,6 +64,7 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/VideoPlayer.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/View.h"
@@ -1158,8 +1159,6 @@ InGameUI::InGameUI()
 	m_lastNetworkLatencyFrames = ~0u;
 
 	m_renderFpsString = nullptr;
-	m_renderFpsLowString = nullptr;
-	m_renderFpsLimitString = nullptr;
 	m_renderFpsFont = "Tahoma";
 	m_renderFpsPointSize = TheGlobalData->m_renderFpsFontSize;
 	m_renderFpsBold = TRUE;
@@ -1172,10 +1171,8 @@ InGameUI::InGameUI()
 	m_renderFpsRefreshMs = 1000;
 	m_lastRenderFps = ~0u;
 	m_lastRenderFpsLow = ~0u;
-	m_lastRenderFpsLimit = ~0u;
 	m_lastRenderFpsUpdateMs = 0u;
 
-	m_systemTimeString = nullptr;
 	m_systemTimeFont = "Tahoma";
 	m_systemTimePointSize = TheGlobalData->m_systemTimeFontSize;
 	m_systemTimeBold = TRUE;
@@ -2284,12 +2281,6 @@ void InGameUI::freeCustomUiResources()
 	m_networkLatencyString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_renderFpsString);
 	m_renderFpsString = nullptr;
-	TheDisplayStringManager->freeDisplayString(m_renderFpsLowString);
-	m_renderFpsLowString = nullptr;
-	TheDisplayStringManager->freeDisplayString(m_renderFpsLimitString);
-	m_renderFpsLimitString = nullptr;
-	TheDisplayStringManager->freeDisplayString(m_systemTimeString);
-	m_systemTimeString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_gameTimeString);
 	m_gameTimeString = nullptr;
 	TheDisplayStringManager->freeDisplayString(m_gameTimeFrameString);
@@ -3771,19 +3762,11 @@ void InGameUI::postWindowDraw()
 	Int hudOffsetX = 0;
 	Int hudOffsetY = 0;
 
-	if (m_networkLatencyPointSize > 0 && TheGameLogic->isInMultiplayerGame())
-	{
-		drawNetworkLatency(hudOffsetX, hudOffsetY);
-	}
-
-	if (m_renderFpsPointSize > 0)
+	if (TheGlobalData->m_showFps)
 	{
 		drawRenderFps(hudOffsetX, hudOffsetY);
-	}
-
-	if (m_systemTimePointSize > 0)
-	{
-		drawSystemTime(hudOffsetX, hudOffsetY);
+		if (TheGameLogic->isInMultiplayerGame())
+			drawNetworkLatency(hudOffsetX, hudOffsetY);
 	}
 
 	if ( (m_gameTimePointSize > 0) && !TheGameLogic->isInShellGame() && TheGameLogic->isInGame() )
@@ -6065,9 +6048,17 @@ void InGameUI::refreshCustomUiResources()
 {
 	refreshNetworkLatencyResources();
 	refreshRenderFpsResources();
-	refreshSystemTimeResources();
 	refreshGameTimeResources();
 	refreshPlayerInfoListResources();
+}
+
+// FPS and delay have words in the language of the game, this font has the letters of all of them.
+static const char *const HUD_NUMBERS_FONT = "Segoe UI Semibold";
+
+// The font size 0 of Options.ini hid these numbers before they had a switch of their own (m_showFps).
+static Int getHudPointSize(Int optionPointSize)
+{
+	return optionPointSize > 0 ? optionPointSize : 8;
 }
 
 void InGameUI::refreshNetworkLatencyResources()
@@ -6078,9 +6069,9 @@ void InGameUI::refreshNetworkLatencyResources()
 		m_lastNetworkLatencyFrames = ~0u;
 	}
 
-	m_networkLatencyPointSize = TheGlobalData->m_networkLatencyFontSize;
+	m_networkLatencyPointSize = getHudPointSize(TheGlobalData->m_networkLatencyFontSize);
 	Int adjustedNetworkLatencyFontSize = TheGlobalLanguageData->adjustFontSize(m_networkLatencyPointSize);
-	GameFont* latencyFont = TheWindowManager->winFindFont(m_networkLatencyFont, adjustedNetworkLatencyFontSize, m_networkLatencyBold);
+	GameFont* latencyFont = TheWindowManager->winFindFont(HUD_NUMBERS_FONT, adjustedNetworkLatencyFontSize, m_networkLatencyBold);
 	m_networkLatencyString->setFont(latencyFont);
 }
 
@@ -6093,42 +6084,10 @@ void InGameUI::refreshRenderFpsResources()
 		m_lastRenderFpsUpdateMs = 0u;
 	}
 
-	if (!m_renderFpsLowString)
-	{
-		m_renderFpsLowString = TheDisplayStringManager->newDisplayString();
-		m_lastRenderFpsLow = ~0u;
-	}
-
-	if (!m_renderFpsLimitString)
-	{
-		m_renderFpsLimitString = TheDisplayStringManager->newDisplayString();
-		m_lastRenderFpsLimit = ~0u;
-	}
-
-	m_renderFpsPointSize = TheGlobalData->m_renderFpsFontSize;
+	m_renderFpsPointSize = getHudPointSize(TheGlobalData->m_renderFpsFontSize);
 	Int adjustedRenderFpsFontSize = TheGlobalLanguageData->adjustFontSize(m_renderFpsPointSize);
-	GameFont *fpsFont = TheWindowManager->winFindFont(m_renderFpsFont, adjustedRenderFpsFontSize, m_renderFpsBold);
+	GameFont *fpsFont = TheWindowManager->winFindFont(HUD_NUMBERS_FONT, adjustedRenderFpsFontSize, m_renderFpsBold);
 	m_renderFpsString->setFont(fpsFont);
-	m_renderFpsLowString->setFont(fpsFont);
-	m_renderFpsLimitString->setFont(fpsFont);
-
-	if (m_renderFpsPointSize > 0)
-	{
-		updateRenderFpsString();
-	}
-}
-
-void InGameUI::refreshSystemTimeResources()
-{
-	if (!m_systemTimeString)
-	{
-		m_systemTimeString = TheDisplayStringManager->newDisplayString();
-	}
-
-	m_systemTimePointSize = TheGlobalData->m_systemTimeFontSize;
-	Int adjustedSystemTimeFontSize = TheGlobalLanguageData->adjustFontSize(m_systemTimePointSize);
-	GameFont* systemTimeFont = TheWindowManager->winFindFont(m_systemTimeFont, adjustedSystemTimeFontSize, m_systemTimeBold);
-	m_systemTimeString->setFont(systemTimeFont);
 }
 
 void InGameUI::refreshGameTimeResources()
@@ -6215,22 +6174,15 @@ WindowMsgHandledType IdleWorkerSystem( GameWindow *window, UnsignedInt msg,
 void InGameUI::updateRenderFpsString()
 {
 	const UnsignedInt renderFps = (UnsignedInt)(TheDisplay->getAverageFPS() + 0.5f);
-	if (renderFps != m_lastRenderFps)
-	{
-		UnicodeString fpsStr;
-		fpsStr.format(L"%u", renderFps);
-		m_renderFpsString->setText(fpsStr);
-		m_lastRenderFps = renderFps;
-	}
-
 	const UnsignedInt renderFpsLow = (UnsignedInt)(TheDisplay->getLow1PercentFPS() + 0.5f);
-	if (renderFpsLow != m_lastRenderFpsLow)
-	{
-		UnicodeString fpsLowStr;
-		fpsLowStr.format(L"\x25BC%u", renderFpsLow);
-		m_renderFpsLowString->setText(fpsLowStr);
-		m_lastRenderFpsLow = renderFpsLow;
-	}
+	if (renderFps == m_lastRenderFps && renderFpsLow == m_lastRenderFpsLow)
+		return;
+
+	UnicodeString fpsStr;
+	fpsStr.format(MenuText::get(MenuText::FPS_FORMAT), renderFps, renderFpsLow);
+	m_renderFpsString->setText(fpsStr);
+	m_lastRenderFps = renderFps;
+	m_lastRenderFpsLow = renderFpsLow;
 }
 
 void InGameUI::drawNetworkLatency(Int &x, Int &y)
@@ -6240,7 +6192,8 @@ void InGameUI::drawNetworkLatency(Int &x, Int &y)
 	if (networkLatencyFrames != m_lastNetworkLatencyFrames)
 	{
 		UnicodeString latencyStr;
-		latencyStr.format(L"%u", networkLatencyFrames);
+		const UnsignedInt hundredths = (networkLatencyFrames * 100 + LOGICFRAMES_PER_SECOND / 2) / LOGICFRAMES_PER_SECOND;
+		latencyStr.format(MenuText::get(MenuText::DELAY_FORMAT), hundredths / 100, hundredths % 100);
 		m_networkLatencyString->setText(latencyStr);
 		m_lastNetworkLatencyFrames = networkLatencyFrames;
 	}
@@ -6274,68 +6227,15 @@ void InGameUI::drawRenderFps(Int &x, Int &y)
 		updateRenderFpsString();
 	}
 
-	UnsignedInt renderFpsLimit = RenderFpsPreset::UncappedFpsValue;
-	if (TheGlobalData->m_useFpsLimit)
-	{
-		renderFpsLimit = (UnsignedInt)TheFramePacer->getFramesPerSecondLimit();
-	}
-	if (renderFpsLimit != m_lastRenderFpsLimit)
-	{
-		UnicodeString fpsLimitStr;
-		if (renderFpsLimit == RenderFpsPreset::UncappedFpsValue)
-		{
-			fpsLimitStr.format(L"\x25B2X");
-		}
-		else
-		{
-			fpsLimitStr.format(L"\x25B2%u", renderFpsLimit);
-		}
-		m_renderFpsLimitString->setText(fpsLimitStr);
-		m_lastRenderFpsLimit = renderFpsLimit;
-	}
-
 	// TheSuperHackers @info at the HUD anchor this draws inline and advances x otherwise uses configured position
 	if (isAtHudAnchorPos(m_renderFpsPosition))
 	{
-		const Int drawY = kHudAnchorY + y;
-
-		m_renderFpsString->draw(kHudAnchorX + x, drawY, m_renderFpsColor, m_renderFpsDropColor);
-		x += m_renderFpsString->getWidth() + kHudGapPx / 2;
-		m_renderFpsLowString->draw(kHudAnchorX + x, drawY, m_renderFpsLowColor, m_renderFpsDropColor);
-		x += m_renderFpsLowString->getWidth() + kHudGapPx / 2;
-		m_renderFpsLimitString->draw(kHudAnchorX + x, drawY, m_renderFpsLimitColor, m_renderFpsDropColor);
-		x += m_renderFpsLimitString->getWidth() + kHudGapPx;
+		m_renderFpsString->draw(kHudAnchorX + x, kHudAnchorY + y, m_renderFpsColor, m_renderFpsDropColor);
+		x += m_renderFpsString->getWidth() + 2 * kHudGapPx;
 	}
 	else
 	{
-		Int currentX = m_renderFpsPosition.x;
-		m_renderFpsString->draw(currentX, m_renderFpsPosition.y, m_renderFpsColor, m_renderFpsDropColor);
-		currentX += m_renderFpsString->getWidth() + kHudGapPx / 2;
-		m_renderFpsLowString->draw(currentX, m_renderFpsPosition.y, m_renderFpsLowColor, m_renderFpsDropColor);
-		currentX += m_renderFpsLowString->getWidth() + kHudGapPx / 2;
-		m_renderFpsLimitString->draw(currentX, m_renderFpsPosition.y, m_renderFpsLimitColor, m_renderFpsDropColor);
-	}
-}
-
-void InGameUI::drawSystemTime(Int &x, Int &y)
-{
-	// current system time
-	SYSTEMTIME systemTime;
-	GetLocalTime( &systemTime );
-
-	UnicodeString TimeString;
-	TimeString.format(L"%2.2d:%2.2d:%2.2d", systemTime.wHour, systemTime.wMinute, systemTime.wSecond);
-	m_systemTimeString->setText(TimeString);
-
-	// TheSuperHackers @info at the HUD anchor this draws inline and advances x otherwise uses configured position
-	if (isAtHudAnchorPos(m_systemTimePosition))
-	{
-		m_systemTimeString->draw(kHudAnchorX + x, kHudAnchorY + y, m_systemTimeColor, m_systemTimeDropColor);
-		x += m_systemTimeString->getWidth() + kHudGapPx;
-	}
-	else
-	{
-		m_systemTimeString->draw(m_systemTimePosition.x, m_systemTimePosition.y, m_systemTimeColor, m_systemTimeDropColor);
+		m_renderFpsString->draw(m_renderFpsPosition.x, m_renderFpsPosition.y, m_renderFpsColor, m_renderFpsDropColor);
 	}
 }
 

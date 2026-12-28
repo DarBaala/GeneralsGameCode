@@ -807,7 +807,6 @@ static void saveOptions()
 		AsciiString prefString;
 		prefString.format("%d", val);
 		(*pref)["SystemTimeFontSize"] = prefString;
-		TheInGameUI->refreshSystemTimeResources();
 	}
 
 	//-------------------------------------------------------------------------------------------------
