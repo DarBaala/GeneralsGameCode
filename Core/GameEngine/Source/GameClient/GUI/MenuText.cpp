@@ -641,6 +641,18 @@ namespace
 			L"other network" }, // NET_OTHER
 		{ L"\u044d\u0442\u043e\u0442 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440",
 			L"this computer" }, // NET_THIS
+		{ L"%d \u043e\u0447\u043a\u043e",
+			L"%d point" }, // PANEL_COST_ONE
+		{ L"%d \u043e\u0447\u043a\u0430",
+			L"%d points" }, // PANEL_COST_FEW
+		{ L"%d \u043e\u0447\u043a\u043e\u0432",
+			L"%d points" }, // PANEL_COST_MANY
+		{ L"\u0443\u0440\u043e\u0432\u0435\u043d\u044c %d \u0438\u0437 %d",
+			L"level %d of %d" }, // RANK_LEVEL
+		{ L"\u0435\u0449\u0451 %s \u043e\u043f\u044b\u0442\u0430",
+			L"%s more experience" }, // RANK_MORE
+		{ L"\u041d\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 \u043e\u0447\u043a\u043e\u0432",
+			L"Not enough points" }, // RANK_SHORT
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
