@@ -727,16 +727,8 @@ static void switchGameYes()
 		return;
 	}
 	UnicodeString title, body;
-	if (isMenuRussian())
-	{
-		title.format(L"\x041F\x0435\x0440\x0435\x0445\x043E\x0434 \x0432 %ls", getOtherGameName());
-		body.format(MenuText::get(MenuText::SWITCH_FAILED), getOtherGameName());
-	}
-	else
-	{
-		title.format(L"Go to %ls", getOtherGameName());
-		body.format(MenuText::get(MenuText::SWITCH_FAILED), getOtherGameName());
-	}
+	title.format(MenuText::get(MenuText::SWITCH_TITLE), getOtherGameName());
+	body.format(MenuText::get(MenuText::SWITCH_FAILED), getOtherGameName());
 	MessageBoxOk(title, body, nullptr);
 }
 

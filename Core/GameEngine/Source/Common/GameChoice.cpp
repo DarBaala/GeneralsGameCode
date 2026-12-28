@@ -195,9 +195,9 @@ namespace
 		}
 		const Int top = r.top + inset + scale(PICTURE_HEIGHT);
 		drawLine(dc, game == GAME_ORIGINAL ? L"Zero Hour" : L"Contra", 1, available ? COLOR_TEXT : COLOR_NOTE, r.left, top + scale(6), r.right, scale(38));
-		const wchar_t *note = !available ? L"\x041D\x0435 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0430. \x0421\x043A\x0430\x0447\x0430\x0439\x0442\x0435 \x043F\x043E\x043B\x043D\x044B\x0439 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0449\x0438\x043A: t.me/nmteg"
-			: s_unfinished[game] ? L"\x0417\x0434\x0435\x0441\x044C \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439"
-			: game == GAME_ORIGINAL ? L"\x041E\x0440\x0438\x0433\x0438\x043D\x0430\x043B\x044C\x043D\x0430\x044F \x0438\x0433\x0440\x0430" : L"\x0411\x043E\x043B\x044C\x0448\x043E\x0439 \x043C\x043E\x0434: \x043D\x043E\x0432\x044B\x0435 \x0430\x0440\x043C\x0438\x0438 \x0438 \x0442\x0435\x0445\x043D\x0438\x043A\x0430";
+		const wchar_t *note = !available ? MenuText::get(MenuText::CHOICE_NOT_INSTALLED, isLastTextRussian())
+			: s_unfinished[game] ? MenuText::get(MenuText::CHOICE_UNFINISHED, isLastTextRussian())
+			: game == GAME_ORIGINAL ? MenuText::get(MenuText::CHOICE_ORIGINAL, isLastTextRussian()) : MenuText::get(MenuText::CHOICE_CONTRA, isLastTextRussian());
 		drawLine(dc, note, 2, s_unfinished[game] ? COLOR_FRAME_HOT : COLOR_NOTE, r.left + inset, top + scale(46), r.right - inset, scale(26));
 	}
 
@@ -215,7 +215,7 @@ namespace
 		FillRect(dc, &client, back);
 		DeleteObject(back);
 		SetBkMode(dc, TRANSPARENT);
-		drawLine(dc, L"\x0412 \x043F\x0440\x043E\x0448\x043B\x044B\x0439 \x0440\x0430\x0437 \x0438\x0433\x0440\x0430 \x043D\x0435 \x043E\x0442\x043A\x0440\x044B\x043B\x0430\x0441\x044C. \x0412\x043E \x0447\x0442\x043E \x0438\x0433\x0440\x0430\x0435\x043C?", 0, COLOR_TEXT, 0, scale(14), client.right, scale(46));
+		drawLine(dc, MenuText::get(MenuText::CHOICE_ASK, isLastTextRussian()), 0, COLOR_TEXT, 0, scale(14), client.right, scale(46));
 		for (Int game = 0; game < GAME_COUNT; ++game)
 			drawCard(dc, game);
 		BitBlt(screen, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
@@ -429,8 +429,8 @@ namespace
 	void tellNoContra()
 	{
 		const wchar_t *const text = s_contraState == CONTRA_DAMAGED
-			? L"\x0424\x0430\x0439\x043B\x044B Contra \x043F\x043E\x0432\x0440\x0435\x0436\x0434\x0435\x043D\x044B \x0438\x043B\x0438 \x0441\x043A\x043E\x043F\x0438\x0440\x043E\x0432\x0430\x043D\x044B \x043D\x0435 \x0434\x043E \x043A\x043E\x043D\x0446\x0430, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F Zero Hour. \x0427\x0442\x043E\x0431\x044B \x0432\x0435\x0440\x043D\x0443\x0442\x044C Contra, \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0438\x0442\x0435 \x043F\x043E\x0441\x043B\x0435\x0434\x043D\x044E\x044E \x0432\x0435\x0440\x0441\x0438\x044E \x0435\x0449\x0451 \x0440\x0430\x0437 \x043F\x043E\x043B\x043D\x044B\x043C \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0449\x0438\x043A\x043E\x043C: t.me/nmteg\n\nThe files of Contra are damaged, so Zero Hour starts. Run the full setup again to repair them."
-			: L"Contra \x043D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435 \x0431\x043E\x043B\x044C\x0448\x0435 \x043D\x0435 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x043B\x0435\x043D\x0430, \x043F\x043E\x044D\x0442\x043E\x043C\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F Zero Hour. \x041F\x043E\x043B\x043D\x044B\x0439 \x0443\x0441\x0442\x0430\x043D\x043E\x0432\x0449\x0438\x043A: t.me/nmteg\n\nContra is not installed any more, so Zero Hour starts.";
+			? MenuText::get(MenuText::CONTRA_DAMAGED, isLastTextRussian())
+			: MenuText::get(MenuText::CONTRA_GONE, isLastTextRussian());
 		if (!TheGlobalData->m_headless)
 			MessageBoxW(nullptr, text, L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 	}
@@ -473,7 +473,7 @@ namespace
 			return TRUE;
 		cover(FALSE);
 		if (!TheGlobalData->m_headless)
-			MessageBoxW(nullptr, L"\x041F\x0440\x0435\x0436\x043D\x044F\x044F \x0438\x0433\x0440\x0430 \x0432\x0441\x0451 \x0435\x0449\x0451 \x0437\x0430\x043A\x0440\x044B\x0432\x0430\x0435\x0442\x0441\x044F. \x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435 \x043D\x0435\x043C\x043D\x043E\x0433\x043E \x0438 \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x0435 \x0438\x0433\x0440\x0443 \x0441\x043D\x043E\x0432\x0430.\n\nThe other game is still closing. Wait a moment and start the game again.",
+			MessageBoxW(nullptr, MenuText::get(MenuText::GAME_STILL_CLOSES, isLastTextRussian()),
 				L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
 		return FALSE;
 	}
