@@ -780,7 +780,11 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 		page.text(count, x + ownWidth - countWidth, top - 4.0f, countWidth, 25.0f, 19.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA, MenuStyle::RIGHT);
 		countWidth += 8.0f;
 	}
-	fitText(page, name, x, top - 5.0f, ownWidth - countWidth, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	const Real nameWidth = ownWidth - countWidth;
+	if (page.textWidth(name, 20.0f, MenuStyle::SEMIBOLD) > nameWidth && page.paragraphHeight(name, nameWidth, 19.0f, MenuStyle::SEMIBOLD) <= 56.0f)
+		page.paragraph(name, x, top - 5.0f, nameWidth, 19.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);	// two lines, there is room for them here
+	else
+		fitText(page, name, x, top - 5.0f, nameWidth, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 	if (selection.maxHealth > 0.0f && content != BEACON)
 	{
 		const Real part = clamp(0.0f, selection.health / selection.maxHealth, 1.0f);
