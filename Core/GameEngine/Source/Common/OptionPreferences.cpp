@@ -717,7 +717,7 @@ Bool OptionPreferences::getShowFps() const
 
 Bool OptionPreferences::getNewBattlePanel() const
 {
-	return BATTLE_PANEL_EXISTS && getOptionalYesNo("NewBattlePanel") == 1;
+	return BATTLE_PANEL_EXISTS && getOptionalYesNo("NewBattlePanel") != 0;
 }
 
 Int OptionPreferences::getOptionalYesNo(const char *key) const

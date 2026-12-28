@@ -641,7 +641,7 @@ GlobalData::GlobalData()
 	m_cameraWASD = FALSE;
 	m_cameraDrag = FALSE;
 	m_showFps = FALSE;
-	m_newBattlePanel = FALSE;
+	m_newBattlePanel = TRUE;
 	m_newLight = TRUE;
 	m_chipSetType = 0;
 	m_headless = FALSE;

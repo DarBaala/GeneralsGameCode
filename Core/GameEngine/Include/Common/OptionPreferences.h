@@ -130,9 +130,9 @@ public:
 	Bool getCameraDrag() const;
 	/// TheSuperHackers @feature Optional key ShowFps: yes to show FPS and network delay in the corner. No if absent.
 	Bool getShowFps() const;
-	/// TheSuperHackers @feature Optional key NewBattlePanel: yes for the new control bar in a match. No if absent.
-	/// The setting is hidden and off until the panel exists.
-	static const Bool BATTLE_PANEL_EXISTS = FALSE;
+	/// TheSuperHackers @feature Optional key NewBattlePanel: no for the original control bar in a match. The new one if absent.
+	/// FALSE hides the setting, then there is only the original bar.
+	static const Bool BATTLE_PANEL_EXISTS = TRUE;
 	Bool getNewBattlePanel() const;
 	/// TheSuperHackers @feature An optional yes/no key: 1 for yes/true/1, 0 for no/false/0, -1 if absent or anything else.
 	Int getOptionalYesNo(const char *key) const;
