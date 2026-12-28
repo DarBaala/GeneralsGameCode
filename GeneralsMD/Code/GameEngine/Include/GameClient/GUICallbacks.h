@@ -43,6 +43,7 @@ extern void MainMenuInit( WindowLayout *layout, void *userData );
 extern void MainMenuUpdate( WindowLayout *layout, void *userData );
 extern void MainMenuShutdown( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+extern Bool MainMenuGoBack();	///< Esc closes the open part of the main menu. FALSE: the main menu is not on the screen.
 extern WindowMsgHandledType MainMenuInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 
 // Single Player Menu -----------------------------------------------------------------------------

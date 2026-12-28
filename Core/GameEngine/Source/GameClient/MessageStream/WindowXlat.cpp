@@ -56,6 +56,8 @@
 #include "GameClient/Shell.h"
 #include "GameClient/Display.h"
 #include "GameClient/LookAtXlat.h"
+#include "GameClient/KeyDefs.h"
+#include "GameClient/MenuBack.h"
 
 
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -321,7 +323,9 @@ GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage 
 			UnsignedByte state	= msg->getArgument( 1 )->integer;
 
 			// process event through window system
-			if( TheWindowManager )
+			if( key == KEY_ESC && MenuBack::handleEscape( state ) )
+				returnCode = WIN_INPUT_USED;
+			else if( TheWindowManager )
 				returnCode = TheWindowManager->winProcessKey( key, state );
 
 

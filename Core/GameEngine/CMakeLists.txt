@@ -227,6 +227,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/Module/AnimatedParticleSysBoneClientUpdate.h
     Include/GameClient/Module/BeaconClientUpdate.h
     Include/GameClient/Module/SwayClientUpdate.h
+    Include/GameClient/MenuBack.h
     Include/GameClient/MenuStyle.h
     Include/GameClient/MenuText.h
     Include/GameClient/Mouse.h
@@ -793,6 +794,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/GameWindowGlobal.cpp
     Source/GameClient/GUI/GameWindowManager.cpp
     Source/GameClient/GUI/GameWindowManagerScript.cpp
+    Source/GameClient/GUI/MenuBack.cpp
     Source/GameClient/GUI/MenuStyle.cpp
     Source/GameClient/GUI/MenuText.cpp
     Source/GameClient/GUI/GameWindowTransitions.cpp

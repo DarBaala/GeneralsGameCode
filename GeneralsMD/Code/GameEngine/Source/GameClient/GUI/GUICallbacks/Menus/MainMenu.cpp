@@ -1060,6 +1060,17 @@ static Bool handleStyledButton(GameWindow *button)
 	return TRUE;
 }
 
+Bool MainMenuGoBack()
+{
+	const WindowLayout *top = TheShell->top();
+	if (!s_styled || top == nullptr || parentMainMenu == nullptr || top->getFirstWindow() != parentMainMenu || parentMainMenu->winIsHidden())
+		return FALSE;
+	GameWindow *button = s_part == PART_NONE ? nullptr : s_part == PART_DIFFICULTY ? buttonDiffBack : findPartBack(s_part);
+	if (button != nullptr)
+		TheWindowManager->winSendSystemMsg(parentMainMenu, GBM_SELECTED, (WindowMsgData)button, 0);
+	return TRUE;
+}
+
 static void openRoomsScreen(const AsciiString &returnCode)
 {
 	NetworkDirectConnectSetRoomsMode(TRUE, returnCode);
