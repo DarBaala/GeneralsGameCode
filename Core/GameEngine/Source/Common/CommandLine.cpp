@@ -416,6 +416,15 @@ Int parseGame(char *args[], int num)
 	return (num > 1 && GameChoice::setFromCommandLine(args[1])) ? 2 : 1;
 }
 
+// TheSuperHackers @feature -switchFrom <process id>: given by the other game when the player changes the game in the main menu.
+Int parseSwitchFrom(char *args[], int num)
+{
+	if (num <= 1)
+		return 1;
+	GameChoice::setSwitchFrom(args[1]);
+	return 2;
+}
+
 Int parseUserDataDir(char *args[], int num)
 {
 	if (num > 1)
@@ -2006,6 +2015,7 @@ static CommandLineParam paramsForStartup[] =
 	{ "-muteOutput", parseMuteOutput },
 	{ "-multiInstance", parseMultiInstance },
 	{ "-game", parseGame },
+	{ "-switchFrom", parseSwitchFrom },
 
 	// TheSuperHackers @feature 2026 Use another user data folder (settings, replays, saves, logs).
 	{ "-userDataDir", parseUserDataDir },

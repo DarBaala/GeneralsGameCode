@@ -36,6 +36,7 @@
 #include "Common/MatchLog.h"
 #include "Common/CommandLine.h"
 #include "Common/FrameShots.h"
+#include "Common/GameChoice.h"
 #include "gamespy/ghttp/ghttp.h"
 
 #include "Common/GameEngine.h"
@@ -527,6 +528,7 @@ static void updateRoomsButton()
 // start does, so No (or a failed try) is not the end. The frame of the menu is one row taller while the button is there.
 //-------------------------------------------------------------------------------------------------
 static GameWindow *buttonReturnMatch = nullptr;
+static GameWindow *buttonSwitchGame = nullptr;	///< see createSwitchGameButton
 static Bool s_returnRowShown = FALSE;
 static UnsignedInt s_returnNextCheck = 0;
 
@@ -536,6 +538,32 @@ static Int returnRowStep()
 	buttonExit->winGetPosition(&x, &exitY);
 	buttonCredits->winGetPosition(&x, &creditsY);
 	return exitY - creditsY;
+}
+
+/// The frame of the menu and its inner window grow with the rows under Exit.
+static void growMainFrame(Int step)
+{
+	GameWindow *frames[2] = { dropDownWindows[DROPDOWN_MAIN],
+		TheWindowManager->winGetWindowFromId(parentMainMenu, TheNameKeyGenerator->nameToKey("MainMenu.wnd:EarthMap2")) };
+	for (Int i = 0; i < 2; ++i)
+	{
+		if (frames[i] == nullptr)
+			continue;
+		Int frameWidth = 0, frameHeight = 0;
+		frames[i]->winGetSize(&frameWidth, &frameHeight);
+		frames[i]->winSetSize(frameWidth, frameHeight + step);
+	}
+}
+
+/// A row under Exit flashes in and out with Exit, the last button of the group.
+static void followExitButton(GameWindow *button, Bool shown)
+{
+	const Bool hidden = !shown || buttonExit->winIsHidden();
+	if (button->winIsHidden() != hidden)
+		button->winHide(hidden);
+	const Bool enabled = BitIsSet(buttonExit->winGetStatus(), WIN_STATUS_ENABLED);
+	if (BitIsSet(button->winGetStatus(), WIN_STATUS_ENABLED) != enabled)
+		button->winEnable(enabled);
 }
 
 static void createReturnMatchButton()
@@ -550,7 +578,7 @@ static void createReturnMatchButton()
 		return;
 	Int x = 0, y = 0;
 	buttonExit->winGetPosition(&x, &y);
-	buttonReturnMatch = createButtonLike(buttonExit, x, y + returnRowStep());
+	buttonReturnMatch = createButtonLike(buttonExit, x, y + returnRowStep() * (buttonSwitchGame != nullptr ? 2 : 1));
 	if (buttonReturnMatch == nullptr)
 		return;
 	buttonReturnMatch->winSetWindowId(returnID);
@@ -570,30 +598,108 @@ static void updateReturnMatchButton()
 		if (offered != s_returnRowShown)
 		{
 			s_returnRowShown = offered;
-			const Int step = offered ? returnRowStep() : -returnRowStep();
-			GameWindow *frames[2] = { dropDownWindows[DROPDOWN_MAIN],
-				TheWindowManager->winGetWindowFromId(parentMainMenu, TheNameKeyGenerator->nameToKey("MainMenu.wnd:EarthMap2")) };
-			for (Int i = 0; i < 2; ++i)
-			{
-				if (frames[i] == nullptr)
-					continue;
-				Int frameWidth = 0, frameHeight = 0;
-				frames[i]->winGetSize(&frameWidth, &frameHeight);
-				frames[i]->winSetSize(frameWidth, frameHeight + step);
-			}
+			growMainFrame(offered ? returnRowStep() : -returnRowStep());
 			Int x = 0, y = 0, width = 0, height = 0;
 			buttonReturnMatch->winGetScreenPosition(&x, &y);
 			buttonReturnMatch->winGetSize(&width, &height);
 			MatchLog::event("ui: main menu return button %s at %d,%d size %d,%d", offered ? "on" : "off", x, y, width, height);
 		}
 	}
-	// it flashes in and out with Exit, the last button of the group
-	const Bool hidden = !s_returnRowShown || buttonExit->winIsHidden();
-	if (buttonReturnMatch->winIsHidden() != hidden)
-		buttonReturnMatch->winHide(hidden);
-	const Bool enabled = BitIsSet(buttonExit->winGetStatus(), WIN_STATUS_ENABLED);
-	if (BitIsSet(buttonReturnMatch->winGetStatus(), WIN_STATUS_ENABLED) != enabled)
-		buttonReturnMatch->winEnable(enabled);
+	followExitButton(buttonReturnMatch, s_returnRowShown);
+}
+
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 28/12/2026 The row under Exit, "Go to Contra" or "Go to Zero Hour", there when both games are
+// installed. After Yes the game closes and opens again as the other one (GameChoice::switchGame), without the choice window.
+//-------------------------------------------------------------------------------------------------
+/// The texts of this row are our own: Russian when the menu is Russian, else English.
+static Bool isMenuRussian()
+{
+	const UnicodeString text = buttonExit != nullptr ? buttonExit->winGetText() : UnicodeString::TheEmptyString;
+	for (const WideChar *p = text.str(); *p != 0; ++p)
+	{
+		if (*p >= 0x0400 && *p <= 0x04FF)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// The menu of the original game is written in capitals, the one of Contra is not.
+static Bool isMenuUpperCase()
+{
+	const UnicodeString text = buttonExit != nullptr ? buttonExit->winGetText() : UnicodeString::TheEmptyString;
+	const WideChar second = text.getLength() > 1 ? text.getCharAt(1) : 0;
+	return (second >= L'A' && second <= L'Z') || (second >= 0x0410 && second <= 0x042F);
+}
+
+static const WideChar *getOtherGameName()
+{
+	return GameChoice::isContra() ? L"Zero Hour" : L"Contra";
+}
+
+static void createSwitchGameButton()
+{
+	const NameKeyType switchID = TheNameKeyGenerator->nameToKey("MainMenu.wnd:ButtonSwitchGameNMTEG");
+	buttonSwitchGame = TheWindowManager->winGetWindowFromId(parentMainMenu, switchID);
+	if (buttonSwitchGame != nullptr)
+		return;	// made already (the main menu keeps its windows when it comes back)
+	if (buttonExit == nullptr || buttonCredits == nullptr || returnRowStep() <= 0 || !GameChoice::canSwitch())
+		return;
+	Int x = 0, y = 0;
+	buttonExit->winGetPosition(&x, &y);
+	buttonSwitchGame = createButtonLike(buttonExit, x, y + returnRowStep());
+	if (buttonSwitchGame == nullptr)
+		return;
+	buttonSwitchGame->winSetWindowId(switchID);
+	UnicodeString text;
+	if (isMenuUpperCase())
+		text.format(isMenuRussian() ? L"\x041F\x0415\x0420\x0415\x0419\x0422\x0418 \x0412 %ls" : L"GO TO %ls", GameChoice::isContra() ? L"ZERO HOUR" : L"CONTRA");
+	else
+		text.format(isMenuRussian() ? L"\x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0432 %ls" : L"Go to %ls", getOtherGameName());
+	GadgetButtonSetText(buttonSwitchGame, text);
+	buttonSwitchGame->winHide(TRUE);
+	growMainFrame(returnRowStep());
+	Int width = 0, height = 0;
+	buttonSwitchGame->winGetScreenPosition(&x, &y);
+	buttonSwitchGame->winGetSize(&width, &height);
+	MatchLog::event("ui: switch button at %d,%d size %d,%d", x, y, width, height);
+}
+
+static void switchGameYes()
+{
+	if (GameChoice::switchGame())
+	{
+		quitCallback();
+		return;
+	}
+	UnicodeString title, body;
+	if (isMenuRussian())
+	{
+		title.format(L"\x041F\x0435\x0440\x0435\x0445\x043E\x0434 \x0432 %ls", getOtherGameName());
+		body.format(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C %ls. \x042D\x0442\x0430 \x0438\x0433\x0440\x0430 \x0440\x0430\x0431\x043E\x0442\x0430\x0435\x0442 \x0434\x0430\x043B\x044C\x0448\x0435, \x043D\x0438\x0447\x0435\x0433\x043E \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x043E\x0441\x044C.", getOtherGameName());
+	}
+	else
+	{
+		title.format(L"Go to %ls", getOtherGameName());
+		body.format(L"%ls could not be opened. This game goes on, nothing has changed.", getOtherGameName());
+	}
+	MessageBoxOk(title, body, nullptr);
+}
+
+static void askSwitchGame()
+{
+	const Bool russian = isMenuRussian();
+	const Bool waitsHere = MatchReturn::isUnfinished(GameChoice::isContra());
+	const Bool waitsThere = MatchReturn::isUnfinished(!GameChoice::isContra());
+	UnicodeString title, body;
+	title.format(russian ? L"\x041F\x0435\x0440\x0435\x0439\x0442\x0438 \x0432 %ls?" : L"Go to %ls?", getOtherGameName());
+	body = russian ? L"\x0418\x0433\x0440\x0430 \x0437\x0430\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0438 \x0441\x0440\x0430\x0437\x0443 \x043E\x0442\x043A\x0440\x043E\x0435\x0442\x0441\x044F \x0441\x043D\x043E\x0432\x0430." : L"The game will close and open again at once.";
+	if (waitsHere)
+		body.concat(russian ? L"\n\n\x0417\x0434\x0435\x0441\x044C \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439. \x0412\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x0432 \x043D\x0435\x0433\x043E \x043C\x043E\x0436\x043D\x043E \x0442\x043E\x043B\x044C\x043A\x043E \x0438\x0437 \x044D\x0442\x043E\x0439 \x0438\x0433\x0440\x044B."
+			: L"\n\nAn unfinished match waits for you here. You can return to it only from this game.");
+	if (waitsThere)
+		body.concat(russian ? L"\n\n\x0422\x0430\x043C \x0432\x0430\x0441 \x0436\x0434\x0451\x0442 \x043D\x0435\x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D\x043D\x044B\x0439 \x0431\x043E\x0439." : L"\n\nAn unfinished match waits for you there.");
+	MessageBoxYesNo(title, body, switchGameYes, nullptr);
 }
 
 static void openRoomsScreen(const AsciiString &returnCode)
@@ -702,6 +808,7 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	for(i = 1; i < DROPDOWN_COUNT; ++i)
 		dropDownWindows[i]->winHide(TRUE);
 	createRoomsButton();
+	createSwitchGameButton();	// before the return row, which stands under it
 	createReturnMatchButton();
 	updateReturnMatchButton();
 
@@ -1031,6 +1138,8 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		return;
 	}
 	updateRoomsButton();
+	if (buttonSwitchGame != nullptr)
+		followExitButton(buttonSwitchGame, TRUE);
 	updateReturnMatchButton();
 	// TheSuperHackers @feature The reason why the lost player flow ended the last match, once.
 	{
@@ -1707,6 +1816,13 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				TheTransitionHandler->reverse("MainMenuMultiPlayerMenuTransitionToNext");
 				MatchLog::event("ui: rooms button pressed");
 				openRoomsScreen(AsciiString::TheEmptyString);
+			}
+			else if( buttonSwitchGame != nullptr && control == buttonSwitchGame )
+			{
+				if(dontAllowTransitions)
+					break;
+				MatchLog::event("ui: main menu switch button pressed");
+				askSwitchGame();
 			}
 			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
 			{

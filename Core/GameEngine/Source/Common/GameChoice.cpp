@@ -21,9 +21,15 @@
 #include "Common/GameChoice.h"
 
 #include "Common/GlobalData.h"
+#include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
 #include "GameClient/ClientInstance.h"
 #include "GameNetwork/MatchReturn.h"
+
+#include <shellapi.h>
+#include <string>
+
+#pragma comment(lib, "shell32")
 
 namespace GameChoice
 {
@@ -56,6 +62,11 @@ namespace
 	HFONT s_fonts[3];						///< heading, name, note
 	HBITMAP s_pictures[GAME_COUNT];
 	Bool s_unfinished[GAME_COUNT];
+
+	// the change of the game in the main menu
+	const DWORD SWITCH_START_MS = 10000;	///< the new process must be there by then; the watchdog fires after 20 s
+	const DWORD SWITCH_END_MS = 60000;		///< the old process must be gone by then
+	DWORD s_switchFrom = 0;
 
 	Int scale(Int value) { return MulDiv(value, s_dpi, 96); }
 
@@ -289,6 +300,84 @@ namespace
 		}
 		return s_picked;
 	}
+
+	/// The new process sets this event when it is ready to take over from the old one.
+	void getSwitchEventName(wchar_t (&name)[64], DWORD oldProcess)
+	{
+		swprintf_s(name, L"Local\\NMTEG-SwitchGame-%lu", oldProcess);
+	}
+
+	/// The new process: only one game may run, and both write the same options and logs.
+	Bool waitForOldGame()
+	{
+		wchar_t name[64];
+		getSwitchEventName(name, s_switchFrom);
+		HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+		if (ready == nullptr)
+			return TRUE;	// nobody waits for this one: a usual start
+		HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, s_switchFrom);
+		if (old != nullptr)
+			SetEvent(ready);
+		CloseHandle(ready);
+		if (old == nullptr)
+			return FALSE;	// the old game sees that this process ends, and goes on
+		const DWORD result = WaitForSingleObject(old, SWITCH_END_MS);
+		CloseHandle(old);
+		if (result == WAIT_OBJECT_0)
+			return TRUE;
+		if (!TheGlobalData->m_headless)
+			MessageBoxW(nullptr, L"\x041F\x0440\x0435\x0436\x043D\x044F\x044F \x0438\x0433\x0440\x0430 \x0432\x0441\x0451 \x0435\x0449\x0451 \x0437\x0430\x043A\x0440\x044B\x0432\x0430\x0435\x0442\x0441\x044F. \x041F\x043E\x0434\x043E\x0436\x0434\x0438\x0442\x0435 \x043D\x0435\x043C\x043D\x043E\x0433\x043E \x0438 \x0437\x0430\x043F\x0443\x0441\x0442\x0438\x0442\x0435 \x0438\x0433\x0440\x0443 \x0441\x043D\x043E\x0432\x0430.\n\nThe other game is still closing. Wait a moment and start the game again.",
+				L"NMTEG GAMES", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+		return FALSE;
+	}
+
+	/// One argument as CommandLineToArgvW and the C runtime read it.
+	void appendArgument(std::wstring &line, const wchar_t *argument)
+	{
+		if (!line.empty())
+			line += L' ';
+		if (*argument != L'\0' && wcspbrk(argument, L" \t\"") == nullptr)
+		{
+			line += argument;
+			return;
+		}
+		line += L'"';
+		size_t backslashes = 0;
+		for (const wchar_t *p = argument; *p != L'\0'; ++p)
+		{
+			if (*p == L'\\')
+			{
+				++backslashes;
+				continue;
+			}
+			// backslashes are doubled only in front of a quote
+			line.append(*p == L'"' ? backslashes * 2 + 1 : backslashes, L'\\');
+			backslashes = 0;
+			line += *p;
+		}
+		line.append(backslashes * 2, L'\\');
+		line += L'"';
+	}
+
+	/// The command line of this process for the other game. Everything the player gave stays, only the game is another one.
+	std::wstring makeSwitchCommandLine(const wchar_t *program)
+	{
+		std::wstring line;
+		appendArgument(line, program);
+		int count = 0;
+		wchar_t **arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+		for (int i = 1; arguments != nullptr && i < count; ++i)
+		{
+			if (_wcsicmp(arguments[i], L"-game") == 0 || _wcsicmp(arguments[i], L"-switchFrom") == 0)
+				++i;
+			else
+				appendArgument(line, arguments[i]);
+		}
+		LocalFree(arguments);
+		wchar_t own[80];
+		swprintf_s(own, L" -game %s -switchFrom %lu", isContra() ? L"original" : L"contra", GetCurrentProcessId());
+		return line + own;
+	}
 }
 
 Bool isContra()
@@ -307,11 +396,65 @@ Bool setFromCommandLine(const char *name)
 	return TRUE;
 }
 
+void setSwitchFrom(const char *processId)
+{
+	s_switchFrom = strtoul(processId, nullptr, 10);
+}
+
+Bool canSwitch()
+{
+	// Another mod given on the command line would go along into the other game.
+	if (TheGlobalData->m_modBIG.isNotEmpty() || TheGlobalData->m_modDir.compareNoCase(isContra() ? s_contraDir : "") != 0)
+		return FALSE;
+	return isAvailable(GAME_CONTRA);
+}
+
+Bool switchGame()
+{
+	const char *const target = isContra() ? "Zero Hour" : "Contra";
+	wchar_t program[1024], name[64];
+	const DWORD length = GetModuleFileNameW(nullptr, program, ARRAY_SIZE(program));
+	if (length == 0 || length >= ARRAY_SIZE(program))
+		return FALSE;
+	getSwitchEventName(name, GetCurrentProcessId());
+	HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, name);
+	if (ready == nullptr)
+		return FALSE;
+	ResetEvent(ready);
+
+	std::wstring line = makeSwitchCommandLine(program);
+	STARTUPINFOW startup = { sizeof(startup) };
+	PROCESS_INFORMATION process = {};
+	if (!CreateProcessW(program, &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
+	{
+		MatchLog::event("switch: %s did not start, error %u", target, GetLastError());
+		CloseHandle(ready);
+		return FALSE;
+	}
+	AllowSetForegroundWindow(process.dwProcessId);
+	const HANDLE handles[] = { ready, process.hProcess };
+	const DWORD result = WaitForMultipleObjects(ARRAY_SIZE(handles), handles, FALSE, SWITCH_START_MS);
+	const Bool isReady = result == WAIT_OBJECT_0;
+	if (isReady)
+		MatchLog::event("switch: %s waits as process %u, this game ends", target, process.dwProcessId);
+	else
+	{
+		DWORD exitCode = 0;
+		GetExitCodeProcess(process.hProcess, &exitCode);
+		TerminateProcess(process.hProcess, 1);	// never a second game later on
+		MatchLog::event("switch: %s %s, exit code %u", target, result == WAIT_TIMEOUT ? "did not answer" : "ended at once", exitCode);
+	}
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	CloseHandle(ready);
+	return isReady;
+}
+
 Bool choose(HINSTANCE__ *instance)
 {
 	findContra();
 	if (s_game != GAME_NONE)
-		return isAvailable(s_game);
+		return isAvailable(s_game) && (s_switchFrom == 0 || waitForOldGame());
 
 	// Not a start by a player: tests, replay runs and mods given on the command line.
 	if (TheGlobalData->m_headless || TheGlobalData->m_modDir.isNotEmpty() || TheGlobalData->m_modBIG.isNotEmpty()

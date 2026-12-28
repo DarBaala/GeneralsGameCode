@@ -39,6 +39,15 @@ namespace GameChoice
 	/// Shows the window when a player starts the game. FALSE: the window was closed, the game does not start.
 	Bool choose(HINSTANCE__ *instance);
 
+	/// -switchFrom <process id>: started by the other game, see switchGame.
+	void setSwitchFrom(const char *processId);
+
+	/// The main menu: the other game is installed too.
+	Bool canSwitch();
+	/// Starts this program again as the other game, without the choice window. TRUE: the new process waits for the end of this one,
+	/// which must quit now. FALSE: it did not start, this game goes on.
+	Bool switchGame();
+
 	/// Points the program to the files and the folder of the chosen game. Call once, before the archives are opened.
 	void apply();
 
