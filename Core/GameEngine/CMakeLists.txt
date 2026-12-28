@@ -154,6 +154,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/Anim2D.h
     Include/GameClient/AnimateWindowManager.h
     Include/GameClient/BattleHud.h
+    Include/GameClient/BattleEnd.h
     Include/GameClient/BattlePanel.h
     Include/GameClient/BattlePoints.h
     Include/GameClient/BattleSigns.h
@@ -784,6 +785,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/Gadget/GadgetVerticalSlider.cpp
     Source/GameClient/GUI/GameFont.cpp
     Source/GameClient/GUI/BattleHud.cpp
+    Source/GameClient/GUI/BattleEnd.cpp
     Source/GameClient/GUI/BattlePanel.cpp
     Source/GameClient/GUI/BattlePoints.cpp
     Source/GameClient/GUI/BattleSigns.cpp

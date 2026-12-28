@@ -46,6 +46,7 @@
 #include "Common/Team.h"
 #include "Common/Upgrade.h"
 
+#include "GameClient/BattleEnd.h"
 #include "GameClient/Anim2D.h"
 #include "GameClient/CampaignManager.h"
 #include "GameClient/CommandXlat.h"
@@ -220,6 +221,7 @@ void ScriptActions::doVictory()
 		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/Victorious.wnd");
 		}
+		BattleEnd::dress(m_messageWindow, TRUE);
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(TRUE);
@@ -244,6 +246,7 @@ void ScriptActions::doDefeat()
 		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/Defeat.wnd");
 		}
+		BattleEnd::dress(m_messageWindow, FALSE);
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(FALSE);
@@ -261,7 +264,10 @@ void ScriptActions::doLocalDefeat()
 	if (!m_suppressNewWindows)
 	{
 		if(!TheVictoryConditions->amIObserver())
+		{
 			m_messageWindow = TheWindowManager->winCreateFromScript("Menus/LocalDefeat.wnd");
+			BattleEnd::dressBaseLost(m_messageWindow);
+		}
 	}
 	if(TheCampaignManager)
 		TheCampaignManager->SetVictorious(FALSE);
