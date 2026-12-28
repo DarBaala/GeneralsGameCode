@@ -23,6 +23,7 @@
 #pragma once
 
 #include "Lib/BaseType.h"
+#include "Common/UnicodeString.h"
 
 namespace MenuText
 {
@@ -326,6 +327,12 @@ namespace MenuText
 		PANEL_MIXED,
 		PANEL_BEACON_CLEAR,
 		PANEL_BEACON_DELETE,
+		MATCH_ENDED,
+		SWITCH_FAILED,
+		YOUR_ADDRESS,
+		NET_HOME,
+		NET_OTHER,
+		NET_THIS,
 		COUNT
 	};
 
@@ -335,4 +342,6 @@ namespace MenuText
 	const WideChar *get(Id id);
 	/// Before the texts of the game are loaded.
 	const WideChar *get(Id id, Bool russian);
+	/// Of a text in both languages ("Russian / English") the part of the current one. Other texts stay as they are.
+	UnicodeString getOwnPart(const UnicodeString &both);
 }

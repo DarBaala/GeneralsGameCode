@@ -730,12 +730,12 @@ static void switchGameYes()
 	if (isMenuRussian())
 	{
 		title.format(L"\x041F\x0435\x0440\x0435\x0445\x043E\x0434 \x0432 %ls", getOtherGameName());
-		body.format(L"\x041D\x0435 \x0443\x0434\x0430\x043B\x043E\x0441\x044C \x043E\x0442\x043A\x0440\x044B\x0442\x044C %ls. \x042D\x0442\x0430 \x0438\x0433\x0440\x0430 \x0440\x0430\x0431\x043E\x0442\x0430\x0435\x0442 \x0434\x0430\x043B\x044C\x0448\x0435, \x043D\x0438\x0447\x0435\x0433\x043E \x043D\x0435 \x0438\x0437\x043C\x0435\x043D\x0438\x043B\x043E\x0441\x044C.", getOtherGameName());
+		body.format(MenuText::get(MenuText::SWITCH_FAILED), getOtherGameName());
 	}
 	else
 	{
 		title.format(L"Go to %ls", getOtherGameName());
-		body.format(L"%ls could not be opened. This game goes on, nothing has changed.", getOtherGameName());
+		body.format(MenuText::get(MenuText::SWITCH_FAILED), getOtherGameName());
 	}
 	MessageBoxOk(title, body, nullptr);
 }
@@ -1557,7 +1557,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	{
 		const UnicodeString matchEndReason = DisconnectManager::takeMatchEndReason();
 		if (!matchEndReason.isEmpty())
-			MessageBoxOk(UnicodeString(L"\x041C\x0430\x0442\x0447 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D / The match has ended"), matchEndReason, nullptr);
+			MessageBoxOk(UnicodeString(MenuText::get(MenuText::MATCH_ENDED)), MenuText::getOwnPart(matchEndReason), nullptr);
 	}
 
 	if(DontShowMainMenu && justEntered)

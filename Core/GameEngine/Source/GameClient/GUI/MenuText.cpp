@@ -629,6 +629,18 @@ namespace
 			L"Clear the text" }, // PANEL_BEACON_CLEAR
 		{ L"\u0423\u0431\u0440\u0430\u0442\u044c \u043c\u0430\u044f\u043a",
 			L"Remove the beacon" }, // PANEL_BEACON_DELETE
+		{ L"\u041c\u0430\u0442\u0447 \u0437\u0430\u043a\u043e\u043d\u0447\u0435\u043d",
+			L"The match has ended" }, // MATCH_ENDED
+		{ L"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c %ls. \u042d\u0442\u0430 \u0438\u0433\u0440\u0430 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u0434\u0430\u043b\u044c\u0448\u0435, \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0438\u0437\u043c\u0435\u043d\u0438\u043b\u043e\u0441\u044c.",
+			L"%ls could not be opened. This game goes on, nothing has changed." }, // SWITCH_FAILED
+		{ L"\u0412\u0430\u0448 \u0430\u0434\u0440\u0435\u0441",
+			L"Your address" }, // YOUR_ADDRESS
+		{ L"\u0434\u043e\u043c\u0430\u0448\u043d\u044f\u044f \u0441\u0435\u0442\u044c",
+			L"home network" }, // NET_HOME
+		{ L"\u0434\u0440\u0443\u0433\u0430\u044f \u0441\u0435\u0442\u044c",
+			L"other network" }, // NET_OTHER
+		{ L"\u044d\u0442\u043e\u0442 \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440",
+			L"this computer" }, // NET_THIS
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }
@@ -653,6 +665,15 @@ Bool MenuText::isRussian()
 const WideChar *MenuText::get(Id id)
 {
 	return get(id, isRussian());
+}
+
+UnicodeString MenuText::getOwnPart(const UnicodeString &both)
+{
+	const WideChar *const text = both.str();
+	const WideChar *const sign = wcsstr(text, L" / ");
+	if (sign == nullptr)
+		return both;
+	return isRussian() ? UnicodeString(std::wstring(text, sign).c_str()) : UnicodeString(sign + 3);
 }
 
 const WideChar *MenuText::get(Id id, Bool russian)
