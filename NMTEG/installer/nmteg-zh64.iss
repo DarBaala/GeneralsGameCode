@@ -30,6 +30,10 @@
   ; big picture of the start screen, made from the splash of the game, so it is not in git
   #define StartScreen "C:\zh64\ui\startart\StartScreen_ZeroHour.jpg"
 #endif
+#ifndef LookDir
+  ; backgrounds of this setup, made by look\look.ps1; they hold a picture of the game, so they are not in git either
+  #define LookDir "C:\zh64\ui\setuplook"
+#endif
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
 #endif
@@ -86,7 +90,7 @@ DefaultDirName={code:GetGameDir}
 AppendDefaultDirName=no
 UsePreviousAppDir=no
 DirExistsWarning=no
-DisableWelcomePage=yes
+DisableWelcomePage=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -103,7 +107,11 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 LZMANumBlockThreads=2
-WizardStyle=modern
+WizardStyle=modern dark hidebevels
+; the look: see nmteg-look.iss
+WizardBackColor=#0a1119
+WizardImageFile=
+WizardSmallImageFile=
 MinVersion=10.0
 ShowLanguageDialog=auto
 LanguageDetectionMethod=uilanguage
@@ -185,6 +193,9 @@ en.RestoreFail=Could not put back the original file %1. Its copy is in %2.
 Name: "wasd"; Description: "{cm:Wasd}"; GroupDescription: "{cm:WasdGroup}"
 
 [Files]
+; backgrounds of the setup itself, first in the archive, so that they are there at once
+Source: "{#LookDir}\h-*.png"; Flags: dontcopy
+Source: "{#LookDir}\p-*.png"; Flags: dontcopy
 ; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
 Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags: ignoreversion
 Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; DestName: "{#IconName}"; Flags: ignoreversion
@@ -267,6 +278,8 @@ Name: "{code:ProgramsDir}\{cm:Shortcut}"; Filename: "{app}\{#GameSub}\{#ExeName}
 
 [Run]
 Filename: "{app}\{#GameSub}\{#ExeName}"; Parameters: "-useCwd"; WorkingDir: "{app}"; Description: "{cm:RunGame}"; Flags: postinstall nowait skipifsilent unchecked; Check: not TestMode
+
+#include "nmteg-look.iss"
 
 [Code]
 const
@@ -474,7 +487,9 @@ begin
   Text.Left := ScaleX(16);
   Text.Top := ScaleY(16);
   Text.Caption := CustomMessage(Message);
+  LookWaitSize(Result);
   Result.Show;
+  LookWait(Result, Text);
   Result.Update;
 end;
 
@@ -880,7 +895,7 @@ begin
     exit;
   end;
   if (FoundDir = '') and not WizardSilent then
-    case MsgBox(CustomMessage('NotFound'), mbConfirmation, MB_YESNOCANCEL) of
+    case LookMsgBox(CustomMessage('NotFound'), mbConfirmation, MB_YESNOCANCEL) of
       IDYES:
         begin
           ShellExec('open', SteamUrl, '', '', SW_SHOWNORMAL, ewNoWait, Code);
@@ -1027,11 +1042,11 @@ begin
     WizardForm.DirEdit.Text := Games[GamePage.SelectedValueIndex];
   if (CurPageID = wpSelectDir) and not IsGameDir(WizardDirValue) then
   begin
-    MsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
+    LookMsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
     Result := False;
   end;
   if (CurPageID = wpReady) and IsGameDir(WizardDirValue) and not FindBase(WizardDirValue) then
-    if MsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    if LookMsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
     begin
       Result := False;
       exit;
@@ -1042,10 +1057,10 @@ begin
     Result := False;
     if TestMode then
     begin
-      MsgBox(CustomMessage('TestAdmin'), mbError, MB_OK);
+      LookMsgBox(CustomMessage('TestAdmin'), mbError, MB_OK);
       exit;
     end;
-    if MsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
+    if LookMsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
       exit;
     if ShellExec('runas', ExpandConstant('{srcexe}'), '/GameDir="' + WizardDirValue + '" /LANG=' + ActiveLanguage, '', SW_SHOWNORMAL, ewNoWait, Code) then
     begin
@@ -1053,7 +1068,7 @@ begin
       WizardForm.Close;
     end
     else
-      MsgBox(FmtMessage(CustomMessage('NoAdmin'), [IntToStr(Code)]), mbError, MB_OK);
+      LookMsgBox(FmtMessage(CustomMessage('NoAdmin'), [IntToStr(Code)]), mbError, MB_OK);
   end;
 end;
 
@@ -1100,7 +1115,7 @@ begin
       if RenameFile(MovedTo[I], Target) then
         Log('Put back ' + MovedNames[I])
       else
-        SuppressibleMsgBox(FmtMessage(CustomMessage('UndoFail'), [Target, MovedTo[I]]), mbError, MB_OK, IDOK);
+        LookSuppressibleMsgBox(FmtMessage(CustomMessage('UndoFail'), [Target, MovedTo[I]]), mbError, MB_OK, IDOK);
     end;
   end;
   for I := 0 to MarksMade.Count - 1 do
@@ -1258,7 +1273,7 @@ begin
   { old patch first, so that its files are gone before Missing() and SaveAll look at the folder }
   if (OldPage <> nil) and OldPage.Values[0] then
     if not RemoveOldPatch then
-      SuppressibleMsgBox(CustomMessage('OldFail'), mbInformation, MB_OK, IDOK);
+      LookSuppressibleMsgBox(CustomMessage('OldFail'), mbInformation, MB_OK, IDOK);
   Failed := SaveAll;
   if Failed <> '' then
     Result := FmtMessage(CustomMessage('BackupFail'), [Failed]);
@@ -1409,7 +1424,7 @@ begin
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
     begin
       if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then
-        SuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
+        LookSuppressibleMsgBox(CustomMessage('SteamOnce'), mbInformation, MB_OK, IDOK);
     end;
     Log('Base game Generals found: ' + IntToStr(Ord(FindBase(ExpandConstant('{app}')))));
   end;
@@ -1418,11 +1433,12 @@ end;
 { Copying failed or was cancelled after SaveAll: Inno has rolled back its own files; now the moved files go back. }
 procedure DeinitializeSetup;
 begin
+  LookEnding := True;
   if (MovedNames <> nil) and (MovedNames.Count > 0) and not CopyDone then
   begin
     Log('Setup did not finish (copy started: ' + IntToStr(Ord(CopyStarted)) + '): putting the moved files back');
     UndoAll;
-    SuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
+    LookSuppressibleMsgBox(CustomMessage('CopyFail'), mbError, MB_OK, IDOK);
   end;
 #ifdef Needed
   { the game knows that it had started this light setup: it offers the full one now }
@@ -1466,7 +1482,7 @@ begin
         else
         begin
           AllBack := False;
-          SuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFail'), [Target, Saved]), mbError, MB_OK, IDOK);
+          LookSuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFail'), [Target, Saved]), mbError, MB_OK, IDOK);
         end;
       end;
       DeleteFile(Saved + '.none');
@@ -1480,3 +1496,5 @@ begin
     RemoveDir(ExpandConstant('{app}\{#DataDir}'));
   end;
 end;
+
+#include "nmteg-look-pages.iss"
