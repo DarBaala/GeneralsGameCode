@@ -1594,6 +1594,20 @@ static void askReturnOnce()
 	}
 }
 
+/// Once per run: without it a player only notices that every start forgets the settings.
+static void tellSettingsNotSaved()
+{
+	const AsciiString file = UserPreferences::takeFailedFile();
+	if (file.isEmpty())
+		return;
+	WideChar path[_MAX_PATH] = L"";	// in the code page of Windows, not UTF-8
+	MultiByteToWideChar(CP_ACP, 0, file.str(), -1, path, ARRAY_SIZE(path));
+	UnicodeString text;
+	text.format(MenuText::get(MenuText::SETTINGS_NOT_SAVED), path);
+	MessageBoxOk(UnicodeString(MenuText::get(MenuText::SETTINGS_NOT_SAVED_TITLE)), text, nullptr);
+	MatchLog::event("settings: %s could not be written", file.str());
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Main menu update method */
 //-------------------------------------------------------------------------------------------------
@@ -1622,6 +1636,8 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		if (!matchEndReason.isEmpty())
 			MessageBoxOk(UnicodeString(MenuText::get(MenuText::MATCH_ENDED)), MenuText::getOwnPart(matchEndReason), nullptr);
 	}
+
+	tellSettingsNotSaved();
 
 	if(DontShowMainMenu && justEntered)
 		justEntered = FALSE;

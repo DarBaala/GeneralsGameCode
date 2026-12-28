@@ -55,6 +55,8 @@ public:
 	// Loads or creates a file with the given name in the user data directory.
 	virtual Bool load(AsciiString fname);
 	virtual Bool write();
+	/// The first file of this run that could not be written, "" if there is none. Every call after the first one gives "".
+	static AsciiString takeFailedFile();
 
 	Bool getBool(AsciiString key, Bool defaultValue) const;
 	Real getReal(AsciiString key, Real defaultValue) const;

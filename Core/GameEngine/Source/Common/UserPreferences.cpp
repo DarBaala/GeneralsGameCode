@@ -152,6 +152,17 @@ Bool UserPreferences::load(AsciiString fname)
 	return false;
 }
 
+static char s_failedFile[_MAX_PATH] = "";	///< no AsciiString: it would be freed after the memory of the game is gone
+static Bool s_failedFileTaken = FALSE;
+
+AsciiString UserPreferences::takeFailedFile()
+{
+	if (s_failedFile[0] == '\0' || s_failedFileTaken)
+		return AsciiString::TheEmptyString;
+	s_failedFileTaken = TRUE;
+	return s_failedFile;
+}
+
 Bool UserPreferences::write()
 {
 	if (m_filename.isEmpty())
@@ -166,9 +177,13 @@ Bool UserPreferences::write()
 			fprintf(fp, "%s = %s\n", it->first.str(), it->second.str());
 			++it;
 		}
-		fclose(fp);
-		return true;
+		// on a full disk only the end of the writing tells
+		const Bool written = !ferror(fp);
+		if (fclose(fp) == 0 && written)
+			return true;
 	}
+	if (s_failedFile[0] == '\0')
+		strlcpy(s_failedFile, m_filename.str(), ARRAY_SIZE(s_failedFile));
 	return false;
 }
 
