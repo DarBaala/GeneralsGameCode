@@ -870,6 +870,13 @@ namespace
 	constexpr const Int kHudAnchorY = -1;
 	constexpr const Int kHudGapPx = 6;
 	inline Bool isAtHudAnchorPos(const Coord2D &p) { return p.x == kHudAnchorX && p.y == kHudAnchorY; }
+
+	/// The first free pixel line below the strip of a repair or of a lost player, 0 without it.
+	Int getStripEnd()
+	{
+		const Int bottom = GetDisconnectWindowBottom();
+		return bottom > 0 ? bottom + 2 * kHudGapPx : 0;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3611,6 +3618,8 @@ void InGameUI::postDraw()
 			m_renderFpsString->getSize( nullptr, &top );
 			top += kHudAnchorY + 2 * kHudGapPx;
 		}
+		// the strip of a repair or of a lost player reaches over them on most screens
+		top = max( top, getStripEnd() );
 		BattleHud::drawEvents( events, count, top, menuCover );
 	}
 
@@ -5916,6 +5925,7 @@ void InGameUI::drawTimeAndSuperweapons(Int seconds)
 {
 	const Int height = TheDisplay->getHeight();
 	const Int usualBottom = height * 6 / 10;
+	const Int top = getStripEnd();
 	Int bottom = usualBottom;
 	Int right = 0;
 
@@ -5923,12 +5933,12 @@ void InGameUI::drawTimeAndSuperweapons(Int seconds)
 	IRegion2D bar;
 	if (TheControlBar->getSpecialPowerShortcutRegion(&bar) && bar.lo.y < usualBottom)
 	{
-		if (BattleHud::getHeight(seconds >= 0) < bar.lo.y)
+		if (BattleHud::getHeight(seconds >= 0, top) < bar.lo.y)
 			bottom = bar.lo.y;
 		else
 			right = TheDisplay->getWidth() - bar.lo.x;
 	}
-	BattleHud::drawTimeAndSuperweapons(seconds, bottom, right);
+	BattleHud::drawTimeAndSuperweapons(seconds, bottom, right, top);
 }
 
 void InGameUI::drawPlayerInfoList()

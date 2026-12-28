@@ -52,9 +52,10 @@ namespace BattleHud
 	void beginSuperweapons();
 	void addSuperweapon(const Superweapon &weapon);
 	/// The height in pixels of what is drawn with this list, down from the upper edge of the screen.
-	Int getHeight(Bool withTime);
+	Int getHeight(Bool withTime, Int top = 0);
 	/// seconds: the match time, negative: not shown. bottom: the list ends above this pixel. right: free space at the right edge in pixels.
-	void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right);
+	/// top: first free pixel line.
+	void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right, Int top = 0);
 
 	/// Finds the sign of a message of the game and gives it a better text where that of the string file is clumsy.
 	Sign prepareEvent(UnicodeString &text);
