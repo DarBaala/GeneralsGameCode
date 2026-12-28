@@ -249,8 +249,8 @@ namespace
 			L"Also limits the super vehicles" }, // LIMIT_SUPERWEAPONS_HINT
 		{ L"\u041d\u043e\u0432\u0430\u044f \u043f\u0430\u043d\u0435\u043b\u044c \u0431\u043e\u044f",
 			L"New battle panel" }, // NEW_PANEL
-		{ L"\u041a\u043e\u043c\u043f\u0430\u043a\u0442\u043d\u0430\u044f \u043f\u0430\u043d\u0435\u043b\u044c, \u0432\u0438\u0434\u043d\u043e \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u043e\u043b\u044f \u0431\u043e\u044f",
-			L"A compact panel, more of the battlefield stays visible" }, // NEW_PANEL_HINT
+		{ L"\u0412\u044b\u043a\u043b\u044e\u0447\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u0432\u0435\u0440\u043d\u0443\u0442\u044c \u043f\u0440\u0435\u0436\u043d\u044e\u044e \u043c\u0435\u0442\u0430\u043b\u043b\u0438\u0447\u0435\u0441\u043a\u0443\u044e \u043f\u0430\u043d\u0435\u043b\u044c",
+			L"Turn it off to bring back the old metal panel" }, // NEW_PANEL_HINT
 		{ L"\u0412\u0440\u0435\u043c\u044f \u0431\u043e\u044f",
 			L"Match time" }, // HUD_TIME
 		{ L"\u0413\u043e\u0442\u043e\u0432\u043e",
@@ -707,6 +707,22 @@ namespace
 			L"The host wants to start the match. Press \u201cReady\u201d." }, // HOST_WANTS_START
 		{ L"\u0441\u0442\u0440\u043e\u0438\u0442\u0441\u044f",
 			L"in production" }, // PANEL_MAKING
+		{ L"\u0412\u0441\u0435 \u043f\u0440\u043e\u0442\u0438\u0432\u043d\u0438\u043a\u0438 \u0443\u043d\u0438\u0447\u0442\u043e\u0436\u0435\u043d\u044b",
+			L"All enemies are destroyed" }, // END_ENEMIES_LOST
+		{ L"\u0412\u0430\u0448\u0438 \u0441\u043e\u044e\u0437\u043d\u0438\u043a\u0438 \u043f\u043e\u0431\u0435\u0434\u0438\u043b\u0438",
+			L"Your allies have won" }, // END_ALLIES_WON
+		{ L"\u0412\u0430\u0448\u0430 \u0431\u0430\u0437\u0430 \u0443\u043d\u0438\u0447\u0442\u043e\u0436\u0435\u043d\u0430",
+			L"Your base is destroyed" }, // END_BASE_LOST
+		{ L"\u0412\u0441\u044f \u0432\u0430\u0448\u0430 \u043a\u043e\u043c\u0430\u043d\u0434\u0430 \u0440\u0430\u0437\u0431\u0438\u0442\u0430",
+			L"Your whole team is defeated" }, // END_TEAM_LOST
+		{ L"\u0421\u043e\u044e\u0437\u043d\u0438\u043a\u0438 \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0430\u044e\u0442 \u0431\u043e\u0439",
+			L"Your allies fight on" }, // END_ALLIES_FIGHT
+		{ L"\u0411\u043e\u0439 \u043e\u043a\u043e\u043d\u0447\u0435\u043d",
+			L"The battle is over" }, // END_OVER
+		{ L"\u0417\u0410\u0414\u0410\u041d\u0418\u0415 \u0412\u042b\u041f\u041e\u041b\u041d\u0415\u041d\u041e",
+			L"MISSION ACCOMPLISHED" }, // END_MISSION_DONE
+		{ L"\u0417\u0410\u0414\u0410\u041d\u0418\u0415 \u041f\u0420\u041e\u0412\u0410\u041b\u0415\u041d\u041e",
+			L"MISSION FAILED" }, // END_MISSION_FAILED
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

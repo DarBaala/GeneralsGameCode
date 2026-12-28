@@ -292,7 +292,7 @@ static void setDefaults()
 	if (checkShowFps)
 		GadgetCheckBoxSetChecked( checkShowFps, FALSE );
 	if (checkNewPanel)
-		GadgetCheckBoxSetChecked( checkNewPanel, FALSE );
+		GadgetCheckBoxSetChecked( checkNewPanel, TRUE );
 
 	//-------------------------------------------------------------------------------------------------
 //	// scroll speed val
