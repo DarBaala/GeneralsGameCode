@@ -681,7 +681,10 @@ void LanLobbyMenuInit( WindowLayout *layout, void *userData )
 		UnicodeString addressLine;
 		addressLine.format(L"%ls: %d.%d.%d.%d (%ls)", MenuText::get(MenuText::YOUR_ADDRESS),
 			PRINTF_IP_AS_4_INTS(IP), AdapterChoice::kindText(AdapterChoice::kindOfAddress(IP)));
-		GadgetListBoxAddEntryText(listboxChatWindow, addressLine, chatSystemColor, -1, 0);
+		// back from Direct Connect or a game the line is still there
+		const Int lines = GadgetListBoxGetNumEntries(listboxChatWindow);
+		if (lines <= 0 || GadgetListBoxGetText(listboxChatWindow, lines - 1, 0).compare(addressLine) != 0)
+			GadgetListBoxAddEntryText(listboxChatWindow, addressLine, chatSystemColor, -1, 0);
 	}
 
 	//Initialize the gadgets on the window
