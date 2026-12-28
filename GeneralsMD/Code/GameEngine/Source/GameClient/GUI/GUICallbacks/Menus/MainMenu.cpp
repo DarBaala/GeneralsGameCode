@@ -1106,7 +1106,13 @@ static Bool handleStyledButton(GameWindow *button)
 		if (button == buttonDiffBack)
 			part = PART_SINGLE;
 	}
+	// the second half of a double click would close the list that the first one opened
+	static UnsignedInt s_openedTime = 0;
+	const UnsignedInt now = timeGetTime();
+	if (s_part == part && part != PART_NONE && now - s_openedTime <= GetDoubleClickTime())
+		return TRUE;
 	showMenuPart(s_part == part ? PART_NONE : part);
+	s_openedTime = now;
 	return TRUE;
 }
 
