@@ -3656,24 +3656,8 @@ void Drawable::drawCaption( const IRegion2D *healthBarRegion )
 
 	// convert drawable center position to screen coords
 	TheTacticalView->worldToScreen( &pos, &screen );
-	screen.x -= (m_captionDisplayString->getWidth() / 2);
 
-	// draw background
-	{
-		Int width, xPos;
-		Int height, yPos;
-		m_captionDisplayString->getSize(&width,&height);
-		xPos = screen.x - 1;
-		yPos = screen.y - 1;
-
-		TheDisplay->drawFillRect(xPos, yPos, width + 2,height + 2, GameMakeColor(0,0,0,125));
-		TheDisplay->drawOpenRect(xPos, yPos, width + 2,height + 2, 1.0, GameMakeColor(20,20,20,255));
-	}
-
-	// draw the text
-	Color color = TheInGameUI->getDrawableCaptionColor();
-	Color dropColor = GameMakeColor( 0, 0, 0, 255 );
-	m_captionDisplayString->draw( screen.x, screen.y, color, dropColor );
+	BattleHud::drawCaption( m_captionDisplayString->getText(), screen.x, screen.y );
 
 }
 

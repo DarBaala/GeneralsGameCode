@@ -26,6 +26,7 @@
 #include "GameClient/BattleSigns.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
+#include "GameClient/GameFont.h"
 #include "GameClient/GameText.h"
 #include "GameClient/Image.h"
 #include "GameClient/MenuStyle.h"
@@ -382,6 +383,81 @@ void drawConstruction(Int centerX, Int centerY, Real percent, Bool words)
 	page.fill(x + 8.0f, y + 25.0f, barWidth * clamp(0.0f, percent / 100.0f, 1.0f), 3.0f, MenuStyle::ACCENT);
 	TheDisplay->endBatch();
 	page.text(text, x, y + 1.0f, width, 23.0f, size, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER);
+}
+
+//-------------------------------------------------------------------------------------------------
+// Texts of a map
+//-------------------------------------------------------------------------------------------------
+void drawCaption(const UnicodeString &text, Int centerX, Int y)
+{
+	if (text.isEmpty() || !MenuStyle::isActive())
+		return;
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	const Real unit = page.height() / (Real)TheDisplay->getHeight();
+	const Real size = 16.0f;
+	Real textWidth = 0.0f;
+	Int lines = 0;
+	UnicodeString line;
+	for (const WideChar *c = text.str(); ; ++c)
+	{
+		if (*c != 0 && *c != L'\n')
+		{
+			line.concat(*c);
+			continue;
+		}
+		textWidth = max(textWidth, page.textWidth(line, size, MenuStyle::SEMIBOLD) + 4.0f);
+		++lines;
+		line.clear();
+		if (*c == 0)
+			break;
+	}
+	const Bool isLong = lines > 1 || textWidth > BLOCK_WIDTH;
+	textWidth = min(textWidth, BLOCK_WIDTH);
+	const Real width = textWidth + 20.0f;
+	const Real height = isLong ? page.paragraphHeight(text, textWidth, size, MenuStyle::SEMIBOLD) + 10.0f : 28.0f;
+	const Real x = (Real)centerX * unit - width * 0.5f;
+	const Real top = (Real)y * unit;
+	page.fill(x, top, width, height, (Color)0xB8060C14);
+	if (isLong)
+		page.paragraph(text, x + 10.0f, top + 4.0f, textWidth, size, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	else
+		page.text(text, x, top, width, height, size, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER);
+}
+
+void drawTimers(const Timer *timers, Int count, Int x, Bool isRightEdge, Int y)
+{
+	if (count <= 0 || !MenuStyle::isActive())
+		return;
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	const Real unit = page.height() / (Real)TheDisplay->getHeight();
+	const Real rowHeight = 38.0f;
+	const Real valueSize = 20.0f;
+	Real width = 200.0f;
+	for (Int i = 0; i < count; ++i)
+		width = max(width, page.textWidth(timers[i].name, TEXT_SIZE, MenuStyle::REGULAR) + page.textWidth(timers[i].value, valueSize, MenuStyle::SEMIBOLD) + 56.0f);
+	width = min(ceilf(width / 20.0f) * 20.0f, page.width() * 0.5f);	// not with each digit another width
+	const Real height = (Real)count * rowHeight;
+	const Real left = clamp(MARGIN, (Real)x * unit - (isRightEdge ? width : 0.0f), page.width() - MARGIN - width);
+	const Real top = max(MARGIN, (Real)y * unit + rowHeight - height);
+
+	TheDisplay->beginBatch();
+	drawBlock(page, left, top, width, height);
+	for (Int i = 1; i < count; ++i)
+		page.line(left + 1.0f, top + (Real)i * rowHeight, width - 2.0f, (Color)0x17FFFFFF);
+	TheDisplay->endBatch();
+	for (Int i = 0; i < count; ++i)
+	{
+		const Real rowY = top + height - (Real)(i + 1) * rowHeight;
+		const Real valueWidth = page.textWidth(timers[i].value, valueSize, MenuStyle::SEMIBOLD) + 2.0f;
+		page.text(timers[i].value, left + width - 16.0f - valueWidth, rowY, valueWidth, rowHeight, valueSize, MenuStyle::SEMIBOLD, timers[i].color, MenuStyle::RIGHT);
+		page.text(timers[i].name, left + 16.0f, rowY, width - 44.0f - valueWidth, rowHeight, TEXT_SIZE, MenuStyle::REGULAR, (Color)0xFFC3CFDA);
+	}
+}
+
+GameFont *getFont(Real size)
+{
+	const Page page(0.0f, MIN_PAGE_WIDTH);
+	return TheFontLibrary->getFont("Segoe UI Semibold", max(7, REAL_TO_INT(page.pixels(size) * 0.75f + 0.5f)), FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------

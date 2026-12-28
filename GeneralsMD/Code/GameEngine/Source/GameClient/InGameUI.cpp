@@ -665,17 +665,8 @@ void InGameUI::addNamedTimer( const AsciiString& timerName, const UnicodeString&
 {
 	NamedTimerInfo *info = newInstance( NamedTimerInfo );
 	info->m_timerName = timerName;
-	info->color = m_namedTimerNormalColor;
 	info->timerText = text;
-	info->displayString = TheDisplayStringManager->newDisplayString();
-	info->displayString->reset();
-	info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerNormalFont,
-		TheGlobalLanguageData->adjustFontSize(m_namedTimerNormalPointSize), m_namedTimerNormalBold ) );
-	info->displayString->setText( UnicodeString::TheEmptyString );
-	info->timestamp = -1;
 	info->isCountdown = isCountdown;
-
-//	GameFont *font = info->displayString->getFont();
 
 	removeNamedTimer(timerName);
 	m_namedTimers[timerName] = info;
@@ -688,7 +679,6 @@ void InGameUI::removeNamedTimer( const AsciiString& timerName )
 	NamedTimerMapIt mapIt = m_namedTimers.find(timerName);
 	if (mapIt != m_namedTimers.end())
 	{
-		TheDisplayStringManager->freeDisplayString( mapIt->second->displayString );
 		deleteInstance(mapIt->second);
 		m_namedTimers.erase(mapIt);
 		return;
@@ -1809,7 +1799,7 @@ void InGameUI::update()
 						m_militarySubtitle->blockPos.x = m_militarySubtitle->position.x;
 						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString] = TheDisplayStringManager->newDisplayString();
 						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->reset();
-						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->setFont(	TheFontLibrary->getFont( m_militaryCaptionFont, TheGlobalLanguageData->adjustFontSize(m_militaryCaptionPointSize), m_militaryCaptionBold ) )	;
+						m_militarySubtitle->displayStrings[m_militarySubtitle->currentDisplayString]->setFont( TheFontLibrary->getFont( "Segoe UI", TheGlobalLanguageData->adjustFontSize(m_militaryCaptionPointSize), FALSE ) );
 
 						m_militarySubtitle->blockDrawn = TRUE;
 						m_militarySubtitle->incrementOnFrame = currLogicFrame + (Int)(((Real)LOGICFRAMES_PER_SECOND * TheGlobalLanguageData->m_militaryCaptionDelayMS)/1000.0f);
@@ -2042,7 +2032,6 @@ void InGameUI::reset()
 	for (NamedTimerMapIt timerIt = m_namedTimers.begin(); timerIt != m_namedTimers.end(); ++timerIt)
 	{
 		NamedTimerInfo *info = timerIt->second;
-		TheDisplayStringManager->freeDisplayString(info->displayString);
 		deleteInstance(info);
 	}
 	m_namedTimers.clear();
@@ -3810,88 +3799,37 @@ void InGameUI::postDraw()
 	// draw named timers
 	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers && menuCover != QUIT_MENU_COVERS_ALL)
 	{
-//		Int namedTimerCount = 0;
-		Bool reverseXDir = (m_namedTimerPosition.x >= 0.5f);
-		Int startX = (Int)(m_namedTimerPosition.x * TheDisplay->getWidth());
-		Int startY = (Int)(m_namedTimerPosition.y * TheDisplay->getHeight());
-		Color bgColor = GameMakeColor( 0, 0, 0, 255 );
+		std::vector<BattleHud::Timer> timers;
 		for (NamedTimerMapIt mapIt = m_namedTimers.begin(); mapIt != m_namedTimers.end(); ++mapIt)
 		{
-			AsciiString timerName = mapIt->first;
-			NamedTimerInfo *info = mapIt->second;
-			DEBUG_ASSERTCRASH(info, ("No namedTimer info!"));
-			if (info)
+			const NamedTimerInfo *info = mapIt->second;
+			const TCounter *counter = TheScriptEngine->getCounter(mapIt->first);
+			const Int value = counter != nullptr ? counter->value : 0;
+			BattleHud::Timer timer;
+			timer.name = info->timerText;
+			timer.color = MenuStyle::WHITE;
+			if (info->isCountdown)
 			{
-				// found one - draw it
-				UnicodeString line;
-				Int framesLeft = TheScriptEngine->getCounter(timerName)->value;
-				UnsignedInt readyFrame = TheGameLogic->getFrame();
-				if (framesLeft > 0)
-					readyFrame += framesLeft;
-				Int readySecs = (Int)(SECONDS_PER_LOGICFRAME_REAL * (readyFrame - TheGameLogic->getFrame()));
-				if ( (info->isCountdown && readySecs != info->timestamp) || (!info->isCountdown && framesLeft != info->timestamp) )
+				const Int seconds = (Int)(SECONDS_PER_LOGICFRAME_REAL * max(value, 0));
+				timer.value.format(L"%d:%2.2d", seconds / 60, seconds % 60);
+				if (seconds == 0)
 				{
-					if (!readySecs && info->isCountdown)
+					if (m_namedTimerFlashDuration != 0.0f && TheGameLogic->getFrame() >= m_namedTimerLastFlashFrame + (Int)(m_namedTimerFlashDuration))
 					{
-						// go bold - we're good to go
-						info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerReadyFont,
-							TheGlobalLanguageData->adjustFontSize(m_namedTimerReadyPointSize), m_namedTimerReadyBold ) );
+						m_namedTimerUsedFlashColor = !m_namedTimerUsedFlashColor;
+						m_namedTimerLastFlashFrame = TheGameLogic->getFrame();
 					}
-					else
-					{
-						// if we were at 0, we've just fired - kill the bold
-						if (info->timestamp == 0 || info->isCountdown)
-						{
-							info->displayString->setFont( TheFontLibrary->getFont( m_namedTimerNormalFont,
-								TheGlobalLanguageData->adjustFontSize(m_namedTimerNormalPointSize), m_namedTimerNormalBold ) );
-						}
-					}
-
-					info->timestamp = readySecs;
-					Int min = readySecs/60;
-					Int sec = readySecs - min*60;
-
-					if (!info->isCountdown)
-						line.format(L"%s %d", info->timerText.str(), framesLeft);
-					else
-					{
-						if (sec >= 10)
-							line.format(L"%s %d:%d", info->timerText.str(), min, sec);
-						else
-							line.format(L"%s %d:0%d", info->timerText.str(), min, sec);
-					}
-					info->displayString->setText(line);
+					if (m_namedTimerUsedFlashColor)
+						timer.color = MenuStyle::ACCENT;
 				}
-
-				// draw the text
-				Int drawX = startX;
-				if (reverseXDir)
-					drawX -= info->displayString->getWidth();
-				if (!readySecs && info->isCountdown)
-				{
-					if ( m_namedTimerFlashDuration != 0.0f )
-					{
-						if ( TheGameLogic->getFrame() >= m_namedTimerLastFlashFrame + (Int)(m_namedTimerFlashDuration) )
-						{
-							m_namedTimerUsedFlashColor = !m_namedTimerUsedFlashColor;
-							m_namedTimerLastFlashFrame = TheGameLogic->getFrame();
-						}
-						info->displayString->draw( drawX, startY, (m_namedTimerUsedFlashColor)?info->color:m_namedTimerFlashColor, bgColor );
-					}
-					else
-					{
-						info->displayString->draw( drawX, startY, info->color, bgColor );
-					}
-				}
-				else
-				{
-					info->displayString->draw( drawX, startY, info->color, bgColor );
-				}
-
-				// increment text spot to next location
-				startY -= info->displayString->getFont()->height;
 			}
+			else
+				timer.value.format(L"%d", value);
+			timers.push_back(timer);
 		}
+		if (!timers.empty())
+			BattleHud::drawTimers(&timers[0], (Int)timers.size(), (Int)(m_namedTimerPosition.x * TheDisplay->getWidth()), m_namedTimerPosition.x >= 0.5f,
+				(Int)(m_namedTimerPosition.y * TheDisplay->getHeight()));
 	}
 
 	// draw RMB scroll anchor
@@ -4242,8 +4180,8 @@ void InGameUI::militarySubtitle( const AsciiString& label, Int duration )
 	m_militarySubtitle->currentDisplayString = 0;
 	m_militarySubtitle->displayStrings[0] = TheDisplayStringManager->newDisplayString();
 	m_militarySubtitle->displayStrings[0]->reset();
-	m_militarySubtitle->displayStrings[0]->setFont(	TheFontLibrary->getFont( m_militaryCaptionTitleFont,
-		TheGlobalLanguageData->adjustFontSize(m_militaryCaptionTitlePointSize), m_militaryCaptionTitleBold ) );
+	m_militarySubtitle->displayStrings[0]->setFont( TheFontLibrary->getFont( "Segoe UI Semibold",
+		TheGlobalLanguageData->adjustFontSize(m_militaryCaptionTitlePointSize), FALSE ) );
 	m_militarySubtitle->color = GameMakeColor(m_militaryCaptionColor.red, m_militaryCaptionColor.green, m_militaryCaptionColor.blue, m_militaryCaptionColor.alpha);
 }
 
@@ -5124,6 +5062,8 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 		newFTD->m_pos3D.z = pos->z;
 		newFTD->m_pos3D.y = pos->y;
 		newFTD->m_text = text;
+		if (MenuStyle::isActive())
+			newFTD->m_dString->setFont( BattleHud::getFont( 18.0f ) );
 		newFTD->m_dString->setText(text);
 
 

@@ -2623,21 +2623,11 @@ void ScriptActions::doDisplayCinematicText(const AsciiString& displayText, const
 
 	// Gets the font info from parsing through fontType
 
-	// get the font name
-	AsciiString fontName = AsciiString::TheEmptyString;
-
-	// TheSuperHackers @fix xezon 16/03/2025 Fixes potential buffer overrun via prior c!='\0' test.
 	const char* c = fontType.str();
-	for (; *c != '\0'; c++)
-	{
-		if( *c != ' ' && *c++ != '-' )
-			fontName.concat(c);
-		else
-			break;
-	}
-	while( *c != ':' )
+	while( *c != '\0' && *c != ':' )
 		c++;
-	c++;  // eat through " - Size:"
+	if( *c != '\0' )
+		c++;  // eat through " - Size:"
 
 	// get font size
 	AsciiString fontSize = AsciiString::TheEmptyString;
@@ -2660,8 +2650,9 @@ void ScriptActions::doDisplayCinematicText(const AsciiString& displayText, const
 		bold = TRUE;
 
 	// phew, now set as new font
-	GameFont *font = TheFontLibrary->getFont( fontName,
-		TheGlobalLanguageData->adjustFontSize(size), bold );
+	// TheSuperHackers @feature DarBaala 28/12/2026 In the letters of all other texts, only the size is that of the script.
+	GameFont *font = TheFontLibrary->getFont( bold ? "Segoe UI Semibold" : "Segoe UI",
+		TheGlobalLanguageData->adjustFontSize(size), FALSE );
 	TheDisplay->setCinematicFont( font );
 
 	// set time

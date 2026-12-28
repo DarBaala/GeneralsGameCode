@@ -2251,13 +2251,11 @@ AGAIN:
 					Color color = GameMakeColor( 255, 255, 255, 255 );  // white
 					Color backColor = GameMakeColor( 0, 0, 0, 0 );      // black
 					m_cinematicDisplayString->setFont( m_cinematicFont );
-					Int height = TheDisplay->getHeight() * .9;
-
-					Int width;
-					if( m_cinematicDisplayString->getWidth() > TheDisplay->getWidth() )
-						width = 20;
-					else
-						width = ( TheDisplay->getWidth() - m_cinematicDisplayString->getWidth() ) / 2;
+					// TheSuperHackers @bugfix DarBaala 28/12/2026 Several lines stand in the middle, and the last one stays on the screen.
+					Int width, height;
+					m_cinematicDisplayString->getSize( &width, &height );
+					height = min( (Int)(TheDisplay->getHeight() * .9), (Int)TheDisplay->getHeight() - height - 10 );
+					width = max( 10, ((Int)TheDisplay->getWidth() - width) / 2 );
 					m_cinematicDisplayString->draw( width, height, color, backColor );
 
 					// TheSuperHackers @bugfix The text stays for the same game time at any frame rate. The frames are logic frames.

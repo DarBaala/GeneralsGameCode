@@ -28,6 +28,7 @@
 
 class Image;
 class SpecialPowerTemplate;
+class GameFont;
 
 namespace BattleHud
 {
@@ -70,6 +71,21 @@ namespace BattleHud
 
 	/// How far a building is, in the middle over its site. words: the whole sentence, else only the number, because sites stand close.
 	void drawConstruction(Int centerX, Int centerY, Real percent, Bool words);
+
+	/// The name of a beacon, or one that a script gives to a unit. Its upper edge is at y.
+	void drawCaption(const UnicodeString &text, Int centerX, Int y);
+
+	struct Timer
+	{
+		UnicodeString name;
+		UnicodeString value;
+		Color color;			///< of the value
+	};
+	/// The timers and counters of a mission or a special map, the first one at the bottom. x: their right edge in pixels, or the left one. y: where the first line begins.
+	void drawTimers(const Timer *timers, Int count, Int x, Bool isRightEdge, Int y);
+
+	/// For texts that are written straight into the battle. size: in units of the page of these lists.
+	GameFont *getFont(Real size);
 
 	struct Watched
 	{

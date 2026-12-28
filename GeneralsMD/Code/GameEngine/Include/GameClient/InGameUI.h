@@ -234,9 +234,6 @@ class NamedTimerInfo : public MemoryPoolObject
 public:
 	AsciiString			m_timerName;							///< Timer name, needed on Load to reconstruct Map.
 	UnicodeString		timerText;								///< timer text
-	DisplayString*	displayString;						///< display string used to render the message
-	UnsignedInt			timestamp;									///< seconds shown in display string
-	Color						color;
 	Bool						isCountdown;
 };
 EMPTY_DTOR(NamedTimerInfo)
