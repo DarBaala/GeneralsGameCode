@@ -1332,6 +1332,10 @@ FontCharsClass::Get_Char_Font (WCHAR ch) const
 	//
 	if ( ch >= 256 && AlternateUnicodeFont && this != AlternateUnicodeFont ) {
 		if ( UsesOwnUnicode ) {
+			//	A letter that is loaded needs no question to Windows, which would cost more than drawing it.
+			if ( UnicodeCharArray != nullptr && ch >= FirstUnicodeChar && ch <= LastUnicodeChar && UnicodeCharArray[ch - FirstUnicodeChar] != nullptr ) {
+				return this;
+			}
 			WORD glyph = 0xFFFF;
 			if ( ::GetGlyphIndicesW( MemDC, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS ) == 1 && glyph != 0xFFFF ) {
 				return this;
