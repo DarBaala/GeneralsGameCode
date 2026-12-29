@@ -45,6 +45,9 @@ namespace CrashRecord
 	typedef void (*DisplayRestoreFunction)();
 	void setDisplayRestoreFunction(DisplayRestoreFunction function);
 
+	/// The graphics cards of the computer in one line, when none of them could be used. Written with the next update.
+	void setCards(const char *text);
+
 	/// A fatal error: writes state=fatal with the reason at once. Safe to call from any thread and from an exception filter.
 	void fatal(const char *reason, const char *where);
 	/// A fatal exception: the reason comes from the exception record, the place from its address.

@@ -75,7 +75,8 @@ The game does not need to read anything from it.
   - `reporter=` with `started` | `not there` | `failed (handle)` | `failed (error N)`;
   - `later=` (a second fatal after the first, one line);
   - `memory=` (free RAM, free commit, game private bytes; on fatal only);
-  - `device=` (DX12 device removed reason, frame, video memory use/budget; on fatal only, when the device exists).
+  - `device=` (DX12 device removed reason, frame, video memory use/budget; on fatal only, when the device exists);
+  - `cards=` (when Direct3D 12 did not start: the graphics cards that DXGI lists with the answer of D3D12CreateDevice, then those that Windows knows with their state).
 - `mode=` also takes `start` (before the engine runs), `online` and `game` (other match kinds). There is no `challenge`; generals challenge shows as `campaign`.
 - `frame=` is up to 1 s old at the end; the record is updated at most once per second, also during a headless replay.
 - What leaves `state=running` (no marker, no fatal): fail-fast ends that no handler can see (heap corruption 0xC0000374, __fastfail / stack cookie 0xC0000409 from the OS), ExitProcess/TerminateProcess from anywhere, a kill from outside, power loss. Classify them by the exit code (`GetExitCodeProcess`): 0xC0000374, 0xC0000409, 0xC0000005 etc. Windows Error Reporting may also log them. A run with `state=running` and exit code 0 also counts as a crash per section 3.

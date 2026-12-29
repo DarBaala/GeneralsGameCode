@@ -30,6 +30,7 @@
 #pragma once
 
 #include "WWLib/always.h"
+#include <vector>
 
 struct ID3D12Device;
 struct ID3D12GraphicsCommandList;
@@ -317,9 +318,17 @@ public:
 	static FailureKind Get_Failure_Kind();
 	// Test: the next Init fails like this.
 	static void Test_Fail_Init(FailureKind kind);
+	// Test: the next Init sees the first card twice, and Direct3D 12 refuses the one with this index.
+	static void Test_Refuse_Adapter(int index);
+	// Every graphics card that DXGI listed in the last Init, for the log. Result: what D3D12CreateDevice said, S_FALSE when
+	// it was not asked (software).
+	struct ListedAdapter { char Name[128]; unsigned Vendor, Device, Megabytes, Flags; long Result; };
+	static const std::vector<ListedAdapter> & Get_Listed_Adapters();
 	static void Shutdown();
 
 	static const char * Get_Adapter_Name();
+	// PCI ids of the card of Get_Adapter_Name, 0 when there is none.
+	static void Get_Adapter_Id(unsigned & vendor, unsigned & device);
 	static unsigned Get_Vendor_Id();
 	static unsigned Get_Device_Id();
 	static unsigned long long Get_Dedicated_Video_Memory();

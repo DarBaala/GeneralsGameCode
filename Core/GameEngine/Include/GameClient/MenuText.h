@@ -444,6 +444,7 @@ namespace MenuText
 		CARD_TOO_OLD,
 		CARD_NOT_STARTED,
 		CARD_NOT_FOUND,
+		CARD_OTHER,
 		COUNT
 	};
 

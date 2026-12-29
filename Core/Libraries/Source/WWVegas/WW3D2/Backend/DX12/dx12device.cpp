@@ -603,6 +603,8 @@ void Read_Compiler_Identity(HMODULE compiler)
 char FailureReason[256] = "";
 DX12Device::FailureKind LastFailureKind = DX12Device::FAILURE_LATER;
 int TestFailInit = -1;	// DX12Device::Test_Fail_Init
+int TestRefuseAdapter = -1;	// DX12Device::Test_Refuse_Adapter
+std::vector<DX12Device::ListedAdapter> ListedAdapters;	// DX12Device::Get_Listed_Adapters
 
 void Set_Failure_Reason(const char * format, ...)
 {
@@ -2429,19 +2431,34 @@ bool Select_Adapter()
 	SIZE_T refused_memory = 0;
 	HRESULT refused = S_OK;
 	AdapterName[0] = '\0';
+	ListedAdapters.clear();
 	ComPtr<IDXGIAdapter1> candidate;
-	for (UINT i = 0; Factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i)
+	// The test sees the first card twice and refuses one of the two.
+	for (UINT i = 0; TestRefuseAdapter >= 0 ? i < 2 && Factory->EnumAdapters1(0, &candidate) == S_OK
+			: Factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i)
 	{
 		DXGI_ADAPTER_DESC1 desc;
 		if (FAILED(candidate->GetDesc1(&desc)))
 		{
 			continue;
 		}
+		DX12Device::ListedAdapter listed = {};
+		WideCharToMultiByte(CP_ACP, 0, desc.Description, -1, listed.Name, sizeof(listed.Name) - 1, nullptr, nullptr);
+		listed.Vendor = desc.VendorId;
+		listed.Device = desc.DeviceId;
+		listed.Megabytes = (unsigned)(desc.DedicatedVideoMemory >> 20);
+		listed.Flags = desc.Flags;
 		if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
 		{
+			listed.Result = S_FALSE;	// not tried
+			ListedAdapters.push_back(listed);
 			continue;
 		}
 		HRESULT hr = D3D12CreateDeviceFunc(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr);
+		if (TestRefuseAdapter == (int)i)
+		{
+			hr = DXGI_ERROR_UNSUPPORTED;
+		}
 		if (TestFailInit == DX12Device::FAILURE_CARD_TOO_OLD)
 		{
 			hr = DXGI_ERROR_UNSUPPORTED;
@@ -2450,6 +2467,8 @@ bool Select_Adapter()
 		{
 			hr = DXGI_ERROR_DEVICE_REMOVED;
 		}
+		listed.Result = hr;
+		ListedAdapters.push_back(listed);
 		if (FAILED(hr))
 		{
 			// The message names the biggest of the refused cards.
@@ -2457,6 +2476,10 @@ bool Select_Adapter()
 			{
 				refused = hr;
 				refused_memory = desc.DedicatedVideoMemory;
+				if (!found)
+				{
+					AdapterDesc = desc;	// for Get_Adapter_Id
+				}
 				too_old = hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOINTERFACE || hr == E_INVALIDARG;
 				WideCharToMultiByte(CP_ACP, 0, desc.Description, -1, AdapterName, sizeof(AdapterName), nullptr, nullptr);
 				AdapterName[sizeof(AdapterName) - 1] = '\0';
@@ -4570,6 +4593,16 @@ void DX12Device::Test_Fail_Init(FailureKind kind)
 	TestFailInit = kind;
 }
 
+void DX12Device::Test_Refuse_Adapter(int index)
+{
+	TestRefuseAdapter = index;
+}
+
+const std::vector<DX12Device::ListedAdapter> & DX12Device::Get_Listed_Adapters()
+{
+	return ListedAdapters;
+}
+
 bool DX12Device::Is_Removed()
 {
 	return D3D && D3D->GetDeviceRemovedReason() != S_OK;
@@ -4582,6 +4615,12 @@ void DX12Device::Test_Remove_Device()
 	{
 		device5->RemoveDevice();
 	}
+}
+
+void DX12Device::Get_Adapter_Id(unsigned & vendor, unsigned & device)
+{
+	vendor = AdapterName[0] != '\0' ? AdapterDesc.VendorId : 0;
+	device = AdapterName[0] != '\0' ? AdapterDesc.DeviceId : 0;
 }
 
 const char * DX12Device::Get_Adapter_Name()

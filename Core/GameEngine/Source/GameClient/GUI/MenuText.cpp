@@ -863,6 +863,8 @@ namespace
 			L"The game could not start DirectX 12 on your graphics card.\n\nUpdate the driver of the graphics card from the site of NVIDIA, AMD or Intel and restart the computer. If you are connected to it from afar, start the game on the computer itself.\n\nYour graphics card: %ls.\nDetails: %ls." }, // CARD_NOT_STARTED
 		{ L"\u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u0430",
 			L"not found" }, // CARD_NOT_FOUND
+		{ L"Windows \u0437\u043d\u0430\u0435\u0442 \u0438 \u0434\u0440\u0443\u0433\u0443\u044e \u0432\u0438\u0434\u0435\u043e\u043a\u0430\u0440\u0442\u0443: %ls. \u0415\u0441\u043b\u0438 \u043e\u043d\u0430 \u0441\u0442\u043e\u0438\u0442 \u0432 \u044d\u0442\u043e\u043c \u043a\u043e\u043c\u043f\u044c\u044e\u0442\u0435\u0440\u0435, \u043e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 \u0414\u0438\u0441\u043f\u0435\u0442\u0447\u0435\u0440 \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432 \u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435, \u0447\u0442\u043e \u043e\u043d\u0430 \u0432\u043a\u043b\u044e\u0447\u0435\u043d\u0430. \u041f\u043e\u0434\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u043a\u0430\u0431\u0435\u043b\u044c \u043c\u043e\u043d\u0438\u0442\u043e\u0440\u0430 \u043a \u043d\u0435\u0439 \u0438 \u043e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 \u0435\u0451 \u0434\u0440\u0430\u0439\u0432\u0435\u0440.",
+			L"Windows knows another graphics card too: %ls. If it is in this computer, open the Device Manager and check that the card is switched on. Put the monitor cable into this card and update its driver." }, // CARD_OTHER
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

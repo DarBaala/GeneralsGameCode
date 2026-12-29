@@ -22,6 +22,7 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#include "../../../Core/GameEngine/Include/Common/DisplayCards.h"
 
 #pragma comment(lib, "user32")
 #pragma comment(lib, "gdi32")
@@ -215,7 +216,18 @@ static ws cpuText() {
     SYSTEM_INFO si; GetNativeSystemInfo(&si);
     return fmt(L"%s, %u logical processors", regStr(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString").c_str(), si.dwNumberOfProcessors);
 }
+// The registry keeps the drivers of cards that are switched off or gone, so each one gets its state from the Device Manager.
+static ws cardState(const std::vector<DisplayCards::Card> &cards, const ws &key) {
+    for (const DisplayCards::Card &c : cards) if (_wcsicmp(c.driverKey.c_str(), key.c_str()) == 0) switch (c.state) {
+        case DisplayCards::WORKING: return T(L"работает", L"works");
+        case DisplayCards::SWITCHED_OFF: return T(L"выключена в Диспетчере устройств", L"switched off in the Device Manager");
+        case DisplayCards::NOT_PRESENT: return T(L"сейчас не подключена", L"not present now");
+        default: return fmt(T(L"неисправна, код %lu", L"has a fault, code %lu"), c.problem);
+    }
+    return T(L"не на шине PCI или удалена", L"not on the PCI bus or removed");
+}
 static ws gpuText() {
+    const std::vector<DisplayCards::Card> cards = DisplayCards::read();
     ws out; const ws cls = L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\";
     for (int i = 0; i < 16; i++) {
         ws k = cls + fmt(L"%04d", i);
@@ -223,8 +235,11 @@ static ws gpuText() {
         ws ver = regStr(HKEY_LOCAL_MACHINE, k.c_str(), L"DriverVersion"), date = regStr(HKEY_LOCAL_MACHINE, k.c_str(), L"DriverDate");
         ULONGLONG mem = 0; DWORD n = sizeof(mem);
         RegGetValueW(HKEY_LOCAL_MACHINE, k.c_str(), L"HardwareInformation.qwMemorySize", RRF_RT_QWORD, nullptr, &mem, &n);
-        out += fmt(L"  %s, driver %s (%s)%s\r\n", desc.c_str(), ver.c_str(), date.c_str(), mem ? fmt(L", %llu MB", mem / 1048576).c_str() : L"");
+        out += fmt(L"  %s, driver %s (%s)%s: %s\r\n", desc.c_str(), ver.c_str(), date.c_str(), mem ? fmt(L", %llu MB", mem / 1048576).c_str() : L"",
+            cardState(cards, fmt(L"{4d36e968-e325-11ce-bfc1-08002be10318}\\%04d", i)).c_str());
     }
+    for (const DisplayCards::Card &c : cards) if (c.driverKey.empty())  // no driver, so it is not in the list above
+        out += fmt(L"  %s: %s\r\n", c.name.c_str(), c.state == DisplayCards::NOT_PRESENT ? T(L"без драйвера, сейчас не подключена", L"no driver, not present now") : fmt(T(L"без драйвера, код %lu", L"no driver, code %lu"), c.problem).c_str());
     return out.empty() ? L"  ?\r\n" : out;
 }
 static ws timeText(const FILETIME &utc) {

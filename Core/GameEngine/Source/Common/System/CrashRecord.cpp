@@ -52,6 +52,7 @@ namespace
 	char s_later[600] = "";
 	char s_memory[200] = "";
 	char s_device[300] = "";
+	char s_cards[1200] = "";
 	char s_exitCode[32] = "";
 	char s_smallDump[MAX_PATH] = "";
 	char s_fullDump[MAX_PATH] = "";
@@ -139,6 +140,7 @@ namespace
 			fillMemory();
 		addField(used, "memory", s_memory);
 		addField(used, "device", s_device);
+		addField(used, "cards", s_cards);
 		addField(used, "dump_small", s_smallDump);
 		addField(used, "dump_full", s_fullDump);
 
@@ -644,6 +646,15 @@ void setDeviceStatusFunction(DeviceStatusFunction function)
 void setDisplayRestoreFunction(DisplayRestoreFunction function)
 {
 	s_displayRestore = function;
+}
+
+void setCards(const char *text)
+{
+	if (!s_open)
+		return;
+	lockRecord();
+	copyLine(s_cards, sizeof(s_cards), text);
+	unlockRecord();
 }
 
 void fatal(const char *reason, const char *where)

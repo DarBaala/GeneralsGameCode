@@ -78,7 +78,7 @@ public:
 	/// -crashTest <kind>:<frame>: ends the game on purpose at that logic frame, to see what each kind of fatal error leaves behind.
 	/// Kinds: av, stack, purecall, invparam, terminate, abort, heap, fastfail, thread, throw, exit.
 	static void setCrashTest(const char *kindAndFrame);
-	static void setStartTest(const char *kind) { s_startTest = kind; } ///< -startTest oldcard|nodriver|later: Direct3D 12 does not start.
+	static void setStartTest(const char *kind) { s_startTest = kind; } ///< -startTest oldcard|nodriver|othercard|later: Direct3D 12 does not start; refuse0|refuse1: one of two cards is refused.
 	static const char *getStartTest() { return s_startTest; } ///< nullptr without -startTest.
 	static Bool isUnattended() { return s_enabled || s_lanTestSlot >= 0; } ///< Nobody may be there to close a dialog.
 	static void setRemoveDeviceFunction(void (*function)()); ///< for -crashTest gpu:<frame>
