@@ -45,6 +45,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <string>
+
 #include "GameClient/GameText.h"
 #include "Common/Language.h"
 #include "Common/Registry.h"
@@ -256,6 +258,45 @@ namespace
 		{ "CREDITS:CustomIntroPretext", nullptr, L"\x0418\x0433\x0440\x0443 \x0443\x043B\x0443\x0447\x0448\x0438\x043B\x0438" },
 		{ "Tooltip:LoadProgress", nullptr, L"\x0425\x043E\x0434 \x0437\x0430\x0433\x0440\x0443\x0437\x043A\x0438" },
 	};
+
+	// TheSuperHackers @fix The Russian texts call the GLA the "International" Liberation Army and shorten it accordingly.
+	// It is the Global Liberation Army, and the short name is the usual one, as in Contra. All words keep their endings.
+	const WideChar s_russianGlaShortWrong[] = L"\x041C\x0410\x041E";
+	const WideChar s_russianGlaShortRight[] = L"\x0413\x041B\x0410";
+	const WideChar s_russianGlaLongWrong[] = L"\x0435\x0436\x0434\x0443\x043D\x0430\x0440\x043E\x0434\x043D";	// without the first letter
+	const WideChar s_russianGlaLongRight[] = L"\x043B\x043E\x0431\x0430\x043B\x044C\x043D";
+	const WideChar s_russianArmy[] = L" \x0430\x0440\x043C\x0438";
+
+	Bool isRussianLetter(WideChar c)
+	{
+		return (c >= 0x0410 && c <= 0x044F) || c == 0x0401 || c == 0x0451;
+	}
+
+	// returns false when the text does not name the GLA
+	Bool correctRussianGlaName(std::wstring &text)
+	{
+		Bool changed = FALSE;
+		const size_t shortLen = ARRAY_SIZE(s_russianGlaShortWrong) - 1;
+		for (size_t at = text.find(s_russianGlaShortWrong); at != std::wstring::npos; at = text.find(s_russianGlaShortWrong, at + shortLen))
+		{
+			if ((at > 0 && isRussianLetter(text[at - 1])) || (at + shortLen < text.length() && isRussianLetter(text[at + shortLen])))
+				continue;
+			text.replace(at, shortLen, s_russianGlaShortRight);
+			changed = TRUE;
+		}
+		const size_t longLen = ARRAY_SIZE(s_russianGlaLongWrong) - 1;
+		for (size_t at = text.find(s_russianGlaLongWrong, 1); at != std::wstring::npos; at = text.find(s_russianGlaLongWrong, at + 1))
+		{
+			const WideChar first = text[at - 1];
+			const size_t ending = 2;
+			if ((first != 0x041C && first != 0x043C) || text.compare(at + longLen + ending < text.length() ? at + longLen + ending : text.length(), ARRAY_SIZE(s_russianArmy) - 1, s_russianArmy) != 0)
+				continue;
+			text[at - 1] = first == 0x041C ? 0x0413 : 0x0433;
+			text.replace(at, longLen, s_russianGlaLongRight);
+			changed = TRUE;
+		}
+		return changed;
+	}
 }
 
 
@@ -468,6 +509,13 @@ void GameTextManager::applyRussianTextFixes()
 		StringLookUp *found = (StringLookUp *)bsearch(&key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT);
 		if (found != nullptr && found->info->text.compare(fix.wrong) == 0)
 			found->info->text = fix.right;
+	}
+
+	for (Int t = 0; t < m_textCount; ++t)
+	{
+		std::wstring text = m_stringInfo[t].text.str();
+		if (correctRussianGlaName(text))
+			m_stringInfo[t].text = text.c_str();
 	}
 }
 
