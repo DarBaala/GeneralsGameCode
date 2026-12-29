@@ -57,7 +57,7 @@ static double o_epicAt = 0, o_epicFor = 0; // test only, in such a room: Epic's 
 static int o_max = 8;
 static bool o_testMark = false; // test only: open rooms of a test stand apart, a player never sees them; every other test switch turns it on too
 static int o_testList = -1;     // test only: "list" answers with this many made up rooms, without Epic
-static bool o_openDirect = false; // open rooms without Epic's relay: the players then see each other's address
+static bool o_openRelay = false; // test only: open rooms only over Epic's relay, for all members
 
 // log file: only with --log; never addresses, user ids, room codes or secrets
 static FILE* g_log = nullptr;
@@ -705,7 +705,7 @@ static void pushUpdate()
 		addAttr(M, "pm", presentHex(), false);
 		for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; addAttr(M, k, g_tab[n].empty() ? "-" : g_tab[n], false); }
 		if (g_open) {
-			addAttr(M, "op", o_openDirect ? "d" : "r", false);
+			addAttr(M, "op", o_openRelay ? "r" : "d", false);
 			if (g_infoSet) for (int k = 0; k < INFO_COUNT; k++) addAttr(M, INFO_KEYS[k], g_info[k].empty() ? "-" : g_info[k], false);
 			string b; for (const string& m : g_banned) b += m + ","; addAttr(M, "bn", b.empty() ? "-" : b, false);
 			g_infoDirty = false;
@@ -772,7 +772,7 @@ static void refresh()
 	bool lobbyLock = attrStr(D, "lock") == "1";
 	string lobbyOpen = attrStr(D, "op"); bool banned = attrStr(D, "bn").find(markOf(g_meStr)) != string::npos;
 	EOS_LobbyDetails_Release(D);
-	if (!iOwn && !lobbyOpen.empty()) { g_open = true; setRelay(lobbyOpen != "d"); }
+	if (!iOwn && !lobbyOpen.empty()) { g_open = true; setRelay(lobbyOpen == "r"); } // "d": direct where possible, as in a closed room
 	if (!mem.count(g_meStr)) return; // not (yet) in the member list
 	if (g_st == St::WaitNumber && !g_joinChecked && !g_lost) { // checks a search did before joining
 		if (lobbyVer.empty()) return; // the owner has not written it yet
@@ -909,7 +909,7 @@ static bool g_wantOpen = false;
 static void startCreate()
 {
 	g_st = St::Creating; g_createTries++; g_open = g_wantOpen;
-	if (g_open) setRelay(!o_openDirect);
+	if (g_open) setRelay(o_openRelay);
 	g_code = newCode();
 	LOG("creating a room, try %d", g_createTries);
 	createLobby(g_code);
@@ -1591,7 +1591,7 @@ int main(int argc, char** argv)
 		else if (a == "--test-search") o_testSearch = true;
 		else if (a == "--test-mark") o_testMark = true;
 		else if (a == "--test-list" && more) o_testList = max(0, min(200, atoi(args[++i].c_str())));
-		else if (a == "--open-direct") o_openDirect = true;
+		else if (a == "--open-relay") o_openRelay = true;
 		else if (a == "--max" && more) o_max = max(2, min(8, atoi(args[++i].c_str())));
 	}
 	if (testIdentity() || o_testTransport || o_testSearch) o_testMark = true; // rooms of a test never stand in the list of the players

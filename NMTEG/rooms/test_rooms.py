@@ -26,6 +26,12 @@ def remove_idents(out):
             os.remove(os.path.join(out, f))
 
 
+def protected(exe):
+    """A helper without this mark would replace the player's own sign-in in the Windows store: never start one, not even once."""
+    with open(exe, "rb") as f:
+        return IDENTITY_MARK in f.read()
+
+
 def check(name, ok, detail=""):
     RESULTS.append((name, bool(ok)))
     print(("PASS " if ok else "FAIL ") + name + (": " + detail if detail else ""), flush=True)
@@ -36,6 +42,8 @@ class Helper:
     """One game: a loopback UDP socket and the helper process with its two pipes."""
 
     def __init__(self, name, args, out, env=None):
+        if not protected(ARGS.exe):  # here, so that no script that uses this class can start such a helper
+            sys.exit("refused: this helper would replace the player's own sign-in in the Windows store; build a newer one")
         self.name = name
         self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp.bind(("127.0.0.1", 0))
@@ -378,24 +386,45 @@ def until(h, code, want, wait):
     return None
 
 
-def test_links(out, repeats):
-    """Every member that is told "joined" is told "connected" too, however early the first keepalive comes."""
-    tt = ["--test-transport"]
-    A, B = (Helper(n, tt + ident(out, n), out) for n in ("lA", "lB"))
+def test_links(out, repeats, p2p=False):
+    """After "joined" the game must hear "connected". Counted apart: the first join after the start of the helper, and joining again
+    soon after leaving, with one helper that keeps running. p2p: real links, as players have them."""
+    tt = [] if p2p else ["--test-transport"]
+    A = Helper("lA", tt + ident(out, "lA"), out); hs = [A]
+
+    def join(B, code):
+        n = len(A.all)
+        B.send("join " + code)
+        t = time.time()
+        if not B.expect(r"room %s 2 1$" % code, 40):
+            return "no room"
+        guest = B.expect(r"peer 1 connected (\w+)", 20)
+        waited = time.time() - t
+        time.sleep(1.5)
+        owner = any(l.startswith("peer 2 connected") for _, l in A.all[n:])
+        kinds.append((guest.group(1) if guest else "none", round(waited, 1)))
+        return "ok" if guest and owner else "guest not told" if owner else "owner not told" if guest else "neither told"
     try:
-        A.hello(); B.hello()
-        A.send("create"); m = A.expect(r"room (\w{6}) 1 1$"); code = m.group(1) if m else ""; CODES.append(code)
-        bad = 0
-        for i in range(repeats):
-            B.send("join " + code)
-            if not B.expect(r"room %s 2 1$" % code):
-                bad += 1; break
-            if not B.expect(r"peer 1 connected", 6):
-                bad += 1
-            B.send("leave"); B.expect(r"closed left$", 10); time.sleep(2.5)  # soon enough to leave while an update of the room is on its way
-        check("links: the game is told of the link after each of %d joins" % repeats, code and not bad, "%d missing" % bad)
+        A.hello(); A.send("create"); m = A.expect(r"room (\w{6}) 1 1$", 40); code = m.group(1) if m else ""; CODES.append(code)
+        for case in ("first join after the start", "again soon after leaving"):
+            kinds, got, B = [], {}, None
+            for i in range(repeats + (1 if case.startswith("again") else 0)):
+                if B is None or case.startswith("first"):
+                    B = Helper("lB%s%d" % (case[0], i), tt + ident(out, "lB%s%d" % (case[0], i)), out); hs.append(B); B.hello()
+                w = join(B, code)
+                if case.startswith("first") or i:  # the first join of the second case only opens it
+                    got[w] = got.get(w, 0) + 1
+                if w == "no room":
+                    print("  ", [l for _, l in B.all][-4:]); break
+                B.send("leave"); B.expect(r"closed left$", 10); time.sleep(2.5)  # soon enough to leave while an update of the room is on its way
+                if case.startswith("first"):
+                    B.stop(); hs.remove(B)
+            check("links %s: %s" % ("real" if p2p else "test transport", case), got == {"ok": repeats}, "%s of %d; %s" % (got, repeats, kinds))
+            if B in hs:
+                B.stop(); hs.remove(B)
     finally:
-        A.stop(); B.stop()
+        for h in hs:
+            h.stop()
 
 
 def test_open(out):
@@ -424,6 +453,8 @@ def test_open(out):
         check("open: the closed room is not in the list", closed and closed not in r)
         r = rooms_of(D) or {}
         check("open: another version is marked", r.get(code, [""])[0] == "2", str(r.get(code)))
+        D.send("join " + code); m = D.expect(r"error (.*)$", 30)
+        check("open: another version does not get in with the code either", m and m.group(1) == "version 2.7.0", m.group(1) if m else "nothing")
         E.send("list 2"); E.expect("list\tend", 20)
         lines = [l for _, l in E.all if l.startswith("list\troom\t" + code)]
         check("open: the other game of the same release is marked", lines and lines[-1].split("\t")[3] == "1", str(lines[-1:]))
@@ -745,15 +776,15 @@ def wait_connected(a, b, a_num, b_num, timeout=60, since=0):
     return False
 
 
-def test_p2p(out, relay):
+def test_p2p(out, relay, open_room=False):
     """Real EOS P2P between two helpers on this PC: connect time, delay, loss, bursts, a killed helper."""
-    tag = "relay" if relay else "direct"
-    extra = ["--relay"] if relay else []
+    tag = ("open " if open_room else "") + ("relay" if relay else "direct")
+    extra = ["--open-relay" if open_room else "--relay"] if relay else []
     A = Helper("p2p-%s-A" % tag, ident(out, "p2p-A") + extra, out)
     hs = [A]
     try:
         A.hello()
-        A.send("create")
+        A.send("create open" if open_room else "create")
         m = A.expect(r"room ([A-Z0-9]{6}) 1 1$", 40)
         if not check(tag + ": create", m):
             return
@@ -772,6 +803,9 @@ def test_p2p(out, relay):
         check(tag + ": connected", con, "join %.1f s, connected %.1f s after the join command (%s)" % (tj, time.time() - t, kind[:1]))
         if not con:
             return
+        if relay:
+            check(tag + ": only over the relay", A.seen("peer 2 connected relay$") and B.seen("peer 1 connected relay$")
+                  and not A.seen("peer 2 connected direct") and not B.seen("peer 1 connected direct"))
         time.sleep(2); A.drain(); B.drain()
         sent, r = stream(A, B, 1, 2, 30, 250, 30)
         check(tag + ": 30/s x 250 B for 30 s", len(r) >= sent * 0.99, "sent %d, back %d, loss %.2f %%, there and back %s" % (sent, len(r), 100.0 * (sent - len(r)) / max(1, sent), stats(r)))
@@ -802,6 +836,53 @@ def test_p2p(out, relay):
         check(tag + ": after return 30/s x 250 B", len(r) >= sent * 0.99, "sent %d, back %d, there and back %s" % (sent, len(r), stats(r)))
     finally:
         for h in hs:
+            h.stop()
+
+
+def test_back(out, repeats):
+    """Relay: the helper of a player is killed and comes back; the loss in each 10 s after that."""
+    A = Helper("bkA", ident(out, "bkA") + ["--relay"], out); hs = [A]
+    try:
+        A.hello(); A.send("create"); m = A.expect(r"room (\w{6}) 1 1$", 40); code = m.group(1) if m else ""; CODES.append(code)
+        B = Helper("bkB0", ident(out, "bkB") + ["--relay"], out); hs.append(B)
+        B.hello(); B.send("join " + code); check("back: joined", B.expect(r"room %s 2 1$" % code, 40) and wait_connected(A, B, 1, 2)); time.sleep(2)
+        sent, r = stream(A, B, 1, 2, 30, 250, 10); print("  before: sent %d, back %d, %s" % (sent, len(r), stats(r)), flush=True)
+        for i in range(1, repeats + 1):
+            B.kill(); B.ended(5); B.stop(); hs.remove(B); t = time.time()
+            B = Helper("bkB%d" % i, ident(out, "bkB") + ["--relay"], out); hs.append(B)
+            B.hello(); B.send("join " + code)
+            con = B.expect(r"room %s 2 1$" % code, 40) and B.expect(r"peer 1 connected", 60)
+            row = []; dt = time.time() - t
+            for k in range(6):
+                A.drain(); B.drain(); sent, r = stream(A, B, 1, 2, 30, 250, 10); row.append("%d/%d" % (len(r), sent))
+            check("back %d: linked again" % i, con, "%.1f s after the kill; back/sent for each 10 s: %s; last %s" % (dt, " ".join(row), stats(r)))
+    finally:
+        for h in hs:
+            h.stop()
+
+
+def test_mixed(out):
+    """An open room with one guest who gets a direct link and one who gets only the relay."""
+    A, B, C = Helper("mixA", ident(out, "mixA"), out), Helper("mixB", ident(out, "mixB"), out), Helper("mixC", ident(out, "mixC") + ["--relay"], out)
+    try:
+        for h in (A, B, C):
+            h.hello()
+        A.send("create open"); m = A.expect(r"room (\w{6}) 1 1$", 40); code = m.group(1) if m else ""; CODES.append(code)
+        B.send("join " + code); check("mixed: second player", B.expect(r"room %s 2 1$" % code, 40))
+        C.send("join " + code); check("mixed: third player", C.expect(r"room %s 3 1$" % code, 40))
+        end = time.time() + 40
+        want = [(A, "peer 2 connected direct"), (A, "peer 3 connected relay"), (B, "peer 1 connected direct"), (B, "peer 3 connected relay"),
+                (C, "peer 1 connected relay"), (C, "peer 2 connected relay")]
+        while time.time() < end and not all(h.seen(p + "$") for h, p in want):
+            time.sleep(0.5)
+        check("mixed: one direct, one over the relay", all(h.seen(p + "$") for h, p in want), "; ".join(h.name + " " + l for h in (A, B, C) for _, l in h.all if "connected" in l))
+        time.sleep(3)
+        check("mixed: everybody is linked", all([l for _, l in h.all if l.startswith("mesh")][-1:] == ["mesh ok"] for h in (A, B, C)))
+        for a, b, x, y in ((A, B, 1, 2), (A, C, 1, 3), (B, C, 2, 3)):
+            a.drain(); b.drain(); sent, r = stream(a, b, x, y, 30, 250, 10)
+            check("mixed: %d with %d" % (x, y), len(r) >= sent * 0.98, "sent %d, back %d, there and back %s" % (sent, len(r), stats(r)))
+    finally:
+        for h in (A, B, C):
             h.stop()
 
 
@@ -972,12 +1053,12 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", default="")  # not needed for epicout
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, open (list of open rooms), links (--repeats), owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, open (list of open rooms), links (--repeats), owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P: direct, relay, open rooms, both mixed), linksp2p (--repeats), back (--repeats), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ap.add_argument("--repeats", type=int, default=10)
     ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry; epicout: only match, nolink or nomatch")
     ARGS = ap.parse_args()
-    if IDENTITY_MARK not in open(ARGS.exe, "rb").read():
+    if not protected(ARGS.exe):
         sys.exit("refused: this helper would replace the player's own sign-in in the Windows store; build a newer one")
     os.makedirs(ARGS.out, exist_ok=True)
     remove_idents(ARGS.out)
@@ -987,6 +1068,10 @@ if __name__ == "__main__":
         test_offline(ARGS.out)
     if ARGS.only == "links":
         test_links(ARGS.out, ARGS.repeats)
+    if ARGS.only == "linksp2p":
+        test_links(ARGS.out, ARGS.repeats, True)
+    if ARGS.only == "back":
+        test_back(ARGS.out, ARGS.repeats)
     if ARGS.only == "open":
         test_open(ARGS.out)
     if ARGS.only == "owner":
@@ -1002,6 +1087,9 @@ if __name__ == "__main__":
     if ARGS.only == "p2p":
         test_p2p(ARGS.out, False)
         test_p2p(ARGS.out, True)
+        test_p2p(ARGS.out, False, True)
+        test_p2p(ARGS.out, True, True)
+        test_mixed(ARGS.out)
     if ARGS.only == "long":
         test_long(ARGS.out, ARGS.minutes)
     remove_idents(ARGS.out)

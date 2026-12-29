@@ -27,7 +27,7 @@ Build: `build.cmd <EOS SDK folder> [output folder]` (or the SDK folder in `EOS_S
 | `--test-lost-limit N` | test only: N s instead of 300 s without the room before `closed lost`. |
 | `--test-mark` | test only: open rooms go into the bucket `nmo-test`, so players never see them. Every test identity, the test transport and `--test-search` turn it on by themselves. |
 | `--test-list <n>` | test only: `list` answers with n made up rooms, some with texts nobody should send, without Epic. |
-| `--open-direct` | open rooms with direct links where possible (default: only over Epic's relay). |
+| `--open-relay` | test only: the open rooms of this owner link only over Epic's relay, for all members. |
 | `--test-search` | test only: command `testsearch <code>` answers `testsearch bucket <count> <result>` and `testsearch id <count> <result>`. |
 
 With `--allow-env-args` on the command line, extra switches also come from the environment variable
@@ -119,14 +119,15 @@ at once when the link is older than 5 s, else if it stays silent for 4 s: the ol
 
 Everybody finds them with `list`: a search for the bucket and `lock` = 0, at most 100 rooms, at least 2.5 s apart (Epic allows
 30 searches per minute and user). A room is listed only after the game of its owner sent `info`; while a match runs it is not.
-More attributes, written by the owner: `op` (`r` relay, `d` direct), `pl` `sl` (players, places), `gm`, `mc`, `mp` (map), `hn`
+More attributes, written by the owner: `op` (`d` direct where possible, `r` only the relay), `pl` `sl` (players, places), `gm`, `mc`, `mp` (map), `hn`
 (typed player name of the owner), `tt` (title), `bn` (marks of the removed players: 8 hex digits of a hash, not their id).
 
 - Strangers meet here. The only texts are the typed player name, the title and the name of the map. They are cut (12, 28, 40
   letters) and cleaned both when sent and when received: no control characters, no marks that turn the direction of the text
   or pile up over a letter.
-- Links only over the relay, for all members: a direct link shows the other PC the IP address of this one. A guest reads `op` before its
-  first link. Closed rooms link directly where possible, as before.
+- Links as in a closed room: direct where possible, over Epic's relay only when no direct link comes up. So the PCs of the
+  players learn each other's IP address, as with every direct link; the game shows it nowhere. `op` = `r` makes all members use
+  only the relay (a guest reads it before its first link); only tests set it.
 - `kick` removes a player from the lobby and closes the link; while the room exists this player does not see it in the list and
   gets `error removed` with the code. Someone who makes a new identity on the PC is a new player to Epic, so this is no lock
   against determined people.
