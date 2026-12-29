@@ -25,6 +25,7 @@
 #include "Common/Debug.h"
 #include "Common/FileSystem.h"
 #include "Common/GameChoice.h"
+#include "Common/GlobalData.h"
 #include "Common/LocalFileSystem.h"
 #include "GameClient/GameText.h"
 #include "GameClient/MenuText.h"
@@ -95,6 +96,35 @@ namespace
 		const char *const leaf = getLeaf(path);
 		const char *const dot = strrchr(leaf, '.');
 		return (dot != nullptr && stricmp(dot, ".ctr") == 0) || stricmp(leaf, "!ZH_HD_Textures.big") == 0 || stricmp(leaf, "00RussianZH.big") == 0;
+	}
+
+	/// The length of the folder of the player in the documents at this place, 0 when the text does not go on with it.
+	size_t matchUserDir(const char *text)
+	{
+		const char *const dirs[] = { TheGlobalData != nullptr ? TheGlobalData->getPath_UserData().str() : "", GameChoice::getCommonUserDataDir() };
+		for (size_t i = 0; i < ARRAY_SIZE(dirs); ++i)
+		{
+			const size_t length = strlen(dirs[i]);
+			if (length != 0 && strnicmp(text, dirs[i], length) == 0)
+				return length;
+		}
+		return 0;
+	}
+
+	/// The path to the documents holds the name of the player: not for the logs.
+	std::string hideUserDir(const char *text)
+	{
+		std::string result;
+		while (*text != '\0')
+		{
+			const size_t length = matchUserDir(text);
+			if (length != 0)
+				result += "<documents>\\";
+			else
+				result += *text;
+			text += length != 0 ? length : 1;
+		}
+		return result;
 	}
 
 	Bool isLoose(const char *file)
@@ -214,6 +244,12 @@ namespace
 			return FALSE;
 
 		const std::string file = s_file;
+		if (matchUserDir(s_file) != 0)	// the player owns this folder, no installation brings or repairs a file there
+		{
+			reason = (s_isMissing ? "unreadable file in the documents: " : "damaged file in the documents: ") + hideUserDir(s_file);
+			message = say(MenuText::START_USER_FILE, file);
+			return TRUE;
+		}
 		for (size_t i = 0; i < (file.empty() ? ARRAY_SIZE(needed) : 1); ++i)
 		{
 			const char *const name = needed[i];
@@ -306,7 +342,7 @@ void crash(const char *reason)
 		return;
 	}
 	cause += " (";
-	cause += reason;
+	cause += hideUserDir(reason);
 	while (cause.back() == '\n')
 		cause.pop_back();
 	cause += ")";

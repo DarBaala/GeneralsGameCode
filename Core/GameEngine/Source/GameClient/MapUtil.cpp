@@ -40,11 +40,13 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/DataChunk.h"
 #include "Common/MapReaderWriterInfo.h"
+#include "Common/MatchLog.h"
 #include "Common/MessageStream.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/INI.h"
 #include "Common/QuotedPrintable.h"
 #include "Common/SkirmishBattleHonors.h"
+#include "Common/StartProblem.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/MapObject.h"
@@ -60,6 +62,8 @@
 #include "GameLogic/FPUControl.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
+
+#include <io.h>
 
 
 //-------------------------------------------------------------------------------
@@ -337,9 +341,13 @@ void MapCache::writeCacheINI( const AsciiString &mapDir )
 	TheFileSystem->createDirectory(mapDir);
 
 	filepath.concat(m_mapCacheName);
-	FILE *fp = fopen(filepath.str(), "w");
-	DEBUG_ASSERTCRASH(fp != nullptr, ("Failed to create %s", filepath.str()));
+	// TheSuperHackers @bugfix DarBaala 30/12/2026 Written beside the old file and put in its place when it is complete and on the
+	// disk. Before, a crash or a power cut at this moment left half a file, and the game did not start any more.
+	AsciiString temppath = filepath;
+	temppath.concat(".new");
+	FILE *fp = fopen(temppath.str(), "w");
 	if (fp == nullptr) {
+		MatchLog::event("maps: the list of the maps could not be written, error %u", GetLastError());
 		return;
 	}
 
@@ -401,7 +409,14 @@ void MapCache::writeCacheINI( const AsciiString &mapDir )
 		}
 	}
 
-	fclose(fp);
+	Bool isWritten = ferror(fp) == 0 && fflush(fp) == 0 && _commit(_fileno(fp)) == 0;
+	if (fclose(fp) != 0)
+		isWritten = FALSE;
+	if (!isWritten || !MoveFileExA(temppath.str(), filepath.str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		MatchLog::event("maps: the list of the maps could not be written, error %u", GetLastError());
+		DeleteFileA(temppath.str());
+	}
 }
 
 void MapCache::updateCache()
@@ -435,14 +450,15 @@ void MapCache::updateCache()
 	}
 
 	// Load user map cache first.
+	Bool isUserMapCacheDamaged = FALSE;
 	if (m_doLoadUserMapCacheINI)
 	{
-		loadMapsFromMapCacheINI(userMapDir);
+		isUserMapCacheDamaged = !loadUserMapCacheINI(userMapDir);
 		m_doLoadUserMapCacheINI = FALSE;
 	}
 
 	// Load user maps from disk and update any discrepancies from the map cache.
-	if (loadMapsFromDisk(userMapDir, FALSE))
+	if (loadMapsFromDisk(userMapDir, FALSE) || isUserMapCacheDamaged)
 	{
 		writeCacheINI(userMapDir);
 		m_doLoadStandardMapCacheINI = TRUE;
@@ -506,6 +522,33 @@ void MapCache::loadMapsFromMapCacheINI( const AsciiString &mapDir )
 	{
 		ini.load( fname, INI_LOAD_OVERWRITE, nullptr );
 	}
+}
+
+// TheSuperHackers @bugfix DarBaala 30/12/2026 The cache of the maps of the player only saves the time to read them all. When it
+// is damaged the game starts all the same: nothing of it is used, every map is read again, and the cache is written anew.
+Bool MapCache::loadUserMapCacheINI( const AsciiString &userMapDir )
+{
+	typedef std::map<AsciiString, MapMetaData> Maps;
+	const Maps before = *this;
+	try
+	{
+		loadMapsFromMapCacheINI(userMapDir);
+		Bool isUsable = TRUE;
+		for (const_iterator it = begin(); it != end(); ++it)
+		{
+			if (it->first.startsWithNoCase(userMapDir.str()) && (it->second.m_numPlayers < 1 || it->second.m_numPlayers > MAX_SLOTS))
+				isUsable = FALSE;
+		}
+		if (isUsable)
+			return TRUE;
+	}
+	catch (...)
+	{
+	}
+	StartProblem::forget();
+	static_cast<Maps &>(*this) = before;
+	MatchLog::event("maps: the list of the maps in the documents folder is damaged, all of them are read again");
+	return FALSE;
 }
 
 Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Bool filterByAllowedMaps )

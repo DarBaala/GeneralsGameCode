@@ -117,7 +117,7 @@ void INI::parseMapCacheDefinition( INI* ini )
 {
 	const char *c;
 	AsciiString name;
-	MapMetaDataReader mdr;
+	MapMetaDataReader mdr = {};	// a line that is missing in a damaged file must not leave chance values
 	MapMetaData md;
 
 	// read the name
@@ -171,7 +171,7 @@ void INI::parseMapCacheDefinition( INI* ini )
 #endif
 
 	AsciiString startingCamName;
-	for (Int i=0; i<md.m_numPlayers; ++i)
+	for (Int i=0; i<min(md.m_numPlayers, (Int)MAX_SLOTS); ++i)
 	{
 		startingCamName.format("Player_%d_Start", i+1); // start pos waypoints are 1-based
 		md.m_waypoints[startingCamName] = mdr.m_waypoints[i];

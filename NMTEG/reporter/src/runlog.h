@@ -46,6 +46,8 @@ static const wchar_t *const LOG_LINES[] = {
     L"focus: the game is in front again after {n} ms[, by itself]",
     L"focus: the game comes to the front",
     L"focus: lost to {program} without the player, {n} ms after the game came to the front, {n} ms after the display mode[ (never set)][, caused by its change]",
+    L"maps: the list of the maps in the documents folder is damaged, all of them are read again",
+    L"maps: the list of the maps could not be written, error {n}",
     L"cursor: the game is in front without the keyboard focus, the cursor is shown all the same",
     L"cursor: {n} files could not be loaded, the arrow of Windows is shown instead, first {cursor}, error {n}",
     L"settings: {settings} could not be written",
