@@ -129,10 +129,9 @@ static GameWindow *		sliderCameraZoomOut	= nullptr;	///< only in the new look
 static const Int			CAMERA_ZOOM_OUT_STEP	= 5;				///< percent between two positions of the slider
 static Int						s_cameraZoomOutShown	= 0;				///< position when the page was opened or saved
 
-/// The position for m_cameraZoomOutPercent, 0 gives the default of the game.
-static Int getCameraZoomOutPosition(Int percent)
+static Int getCameraZoomOutPosition(Real percent)
 {
-	return REAL_TO_INT(((percent > 0 ? (Real)percent : View::getDefaultUserZoomOutPercent()) / CAMERA_ZOOM_OUT_STEP) + 0.5f);
+	return REAL_TO_INT(min(percent, (Real)View::UserZoomOutPercentMax) / CAMERA_ZOOM_OUT_STEP + 0.5f);
 }
 
 static UnicodeString getCameraZoomOutText(Int position)
@@ -307,7 +306,7 @@ static void setDefaults()
 	if (checkCameraDrag)
 		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
 	if (sliderCameraZoomOut)
-		GadgetSliderSetPosition( sliderCameraZoomOut, getCameraZoomOutPosition( 0 ) );
+		GadgetSliderSetPosition( sliderCameraZoomOut, getCameraZoomOutPosition( View::getDefaultUserZoomOutPercent() ) );
 	if (checkShowFps)
 		GadgetCheckBoxSetChecked( checkShowFps, FALSE );
 	if (checkNewPanel)
@@ -667,7 +666,14 @@ static void saveOptions()
 		const Int position = GadgetSliderGetPosition( sliderCameraZoomOut );
 		if (position != s_cameraZoomOutShown)
 		{
-			const Bool isDefault = position == getCameraZoomOutPosition( 0 );
+			// A MaxCameraHeight written by hand would go on as the start height and leave nothing to choose.
+			if (pref->erase( "MaxCameraHeight" ) != 0 && TheGlobalData->m_maxCameraHeight != TheGlobalData->m_iniMaxCameraHeight)
+			{
+				if (TheGameLogic->isInGame())
+					TheTacticalView->scaleMaxHeightAboveGround( TheGlobalData->m_iniMaxCameraHeight / TheGlobalData->m_maxCameraHeight );
+				TheWritableGlobalData->m_maxCameraHeight = TheGlobalData->m_iniMaxCameraHeight;
+			}
+			const Bool isDefault = position == getCameraZoomOutPosition( View::getDefaultUserZoomOutPercent() );
 			TheWritableGlobalData->m_cameraZoomOutPercent = isDefault ? 0 : position * CAMERA_ZOOM_OUT_STEP;
 			if (isDefault)
 				pref->erase( "CameraZoomOut" );
@@ -1469,16 +1475,15 @@ static void styleOptions(GameWindow *parent)
 	if (checkNewPanel != nullptr)
 		GadgetCheckBoxSetChecked(checkNewPanel, TheGlobalData->m_newBattlePanel);
 	// Values below the height at the start of a match would do nothing.
-	const Real startPercent = 100.0f * TheGlobalData->m_maxCameraHeight / View::OriginalMaxHeight;
+	const Real startPercent = 100.0f * TheGlobalData->m_iniMaxCameraHeight / View::OriginalMaxHeight;
 	const Int startPosition = REAL_TO_INT_CEIL(startPercent / CAMERA_ZOOM_OUT_STEP - 0.001f);
 	const Int lowestPosition = View::UserZoomOutPercentMin / CAMERA_ZOOM_OUT_STEP;
 	const Int highestPosition = View::UserZoomOutPercentMax / CAMERA_ZOOM_OUT_STEP;
-	// A MaxCameraHeight written by hand into Options.ini can start above the whole range.
 	sliderCameraZoomOut = MenuStyle::createSlider(parent, "OptionsMenu.wnd:SliderCameraZoomOutNMTEG",
-		startPosition > lowestPosition && startPosition < highestPosition ? startPosition : lowestPosition, highestPosition);
+		clamp(lowestPosition, startPosition, highestPosition - 1), highestPosition);
 	if (sliderCameraZoomOut != nullptr)
 	{
-		GadgetSliderSetPosition(sliderCameraZoomOut, getCameraZoomOutPosition(TheGlobalData->m_cameraZoomOutPercent));
+		GadgetSliderSetPosition(sliderCameraZoomOut, getCameraZoomOutPosition(View::getUserZoomOutPercent()));
 		s_cameraZoomOutShown = GadgetSliderGetPosition(sliderCameraZoomOut);
 	}
 	textEntryFirewallPort = getOptionsWindow("OptionsMenu.wnd:TextEntryFirewallPortOverride");

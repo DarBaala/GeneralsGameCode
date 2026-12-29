@@ -203,23 +203,43 @@ void View::setPitchToDefault()
 
 Real View::getDefaultUserZoomOutPercent()
 {
-	return 100.0f * TheGlobalData->m_maxCameraHeight * (GameChoice::isContra() ? UserMaxHeightScaleContra : UserMaxHeightScale) / OriginalMaxHeight;
+	return 100.0f * getDefaultUserMaxHeight(TheGlobalData->m_iniMaxCameraHeight) / OriginalMaxHeight;
+}
+
+Real View::getUserZoomOutPercent()
+{
+	return 100.0f * getUserMaxHeight(TheGlobalData->m_maxCameraHeight) / OriginalMaxHeight;
 }
 
 Real View::getUserMaxHeightAboveGround() const
 {
-	if (TheGlobalData->m_cameraZoomOutPercent <= 0)
-		return getDefaultUserMaxHeightAboveGround();
-	// Never below the height at the start of the match.
-	return max(m_maxHeightAboveGround, OriginalMaxHeight * TheGlobalData->m_cameraZoomOutPercent / 100);
+	return getUserMaxHeight(m_maxHeightAboveGround);
 }
 
 Real View::getDefaultUserMaxHeightAboveGround() const
 {
+	return getDefaultUserMaxHeight(m_maxHeightAboveGround);
+}
+
+Real View::getUserMaxHeight(Real startHeight)
+{
+	if (TheGlobalData->m_cameraZoomOutPercent <= 0)
+		return getDefaultUserMaxHeight(startHeight);
+	// Never below the height at the start of the match.
+	return max(startHeight, OriginalMaxHeight * TheGlobalData->m_cameraZoomOutPercent / 100);
+}
+
+Real View::getDefaultUserMaxHeight(Real startHeight)
+{
 	const Real scale = GameChoice::isContra() ? UserMaxHeightScaleContra : UserMaxHeightScale;
 	// Beyond this height the terrain draw size does not reach to the edges of the view.
 	const Real maxTerrainHeight = TheGlobalData->m_drawEntireTerrain ? 1000.0f : NormalTerrainMaxHeight * 2;
-	return max(m_maxHeightAboveGround, min(m_maxHeightAboveGround * scale, maxTerrainHeight));
+	return max(startHeight, min(startHeight * scale, maxTerrainHeight));
+}
+
+void View::scaleMaxHeightAboveGround(Real factor)
+{
+	m_maxHeightAboveGround = max(m_minHeightAboveGround, m_maxHeightAboveGround * factor);
 }
 
 void View::setHeightAboveGround(Real z)
