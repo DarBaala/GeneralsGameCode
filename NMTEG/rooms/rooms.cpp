@@ -677,6 +677,8 @@ static void pushUpdate()
 	bool lockNow = attrStr(D, "lock") == "1";
 	string pmNow = attrStr(D, "pm");
 	bool verMissing = attrStr(D, "ver").empty();
+	const string placesNow = g_open ? attrStr(D, INFO_KEYS[1]) : string();
+	const bool foreignInfo = g_open && !g_infoSet && !placesNow.empty() && placesNow != "-"; // this player got the room from another one: its old game is not offered in the list
 	string myTp = o_testTransport ? memberAttrStr(D, g_me, "tp") : string();
 	string mySes = memberAttrStr(D, g_me, "s");
 	string myM = memberAttrStr(D, g_me, "m");
@@ -689,7 +691,7 @@ static void pushUpdate()
 		if (lockNow != g_lockAttr) change = true;
 		if (verMissing || g_needVer) change = true;
 		if (pmNow != presentHex()) change = true;
-		if (g_infoDirty) change = true;
+		if (g_infoDirty || foreignInfo) change = true;
 	}
 	bool tpChange = o_testTransport && myTp != to_string(g_testPort);
 	bool sesChange = mySes != g_session;
@@ -707,6 +709,7 @@ static void pushUpdate()
 		if (g_open) {
 			addAttr(M, "op", o_openRelay ? "r" : "d", false);
 			if (g_infoSet) for (int k = 0; k < INFO_COUNT; k++) addAttr(M, INFO_KEYS[k], g_info[k].empty() ? "-" : g_info[k], false);
+			else addAttr(M, INFO_KEYS[1], "-", false); // without places the room is not listed; the info of this player's game brings it back
 			string b; for (const string& m : g_banned) b += m + ","; addAttr(M, "bn", b.empty() ? "-" : b, false);
 			g_infoDirty = false;
 		}
