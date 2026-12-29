@@ -151,6 +151,7 @@ public:
 
 	Bool queueForPath(ObjectID id);	 ///< The object wants to request a pathfind, so put it on the list to process.
 	void processPathfindQueue(); ///< Process some or all of the queued pathfinds.
+	void xferPathfindQueue( Xfer *xfer );	///< Saves or loads the order of the queued pathfinds.
 	void forceMapRecalculation();	///< Force pathfind map recomputation. If region is given, only that area is recomputed
 
 	/** Returns an aircraft path to the goal.  */
@@ -429,10 +430,13 @@ private:
 #endif
 
 
+	void refillPathfindQueue();	///< Moves the oldest overflow request into the slot of the queue that became free.
+
 	// Pathfind queue
 	ObjectID			m_queuedPathfindRequests[PATHFIND_QUEUE_LEN];
 	Int						m_queuePRHead;
 	Int						m_queuePRTail;
+	std::vector<ObjectID>	m_overflowPathfindRequests;	///< Requests that found the queue full, oldest first. Empty unless the queue is full.
 	Int						m_cumulativeCellsAllocated;
 
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC

@@ -217,6 +217,7 @@ void Pathfinder::reset()
 	}
 	m_queuePRHead = 0;
 	m_queuePRTail = 0;
+	m_overflowPathfindRequests.clear();
 
 	m_numWallPieces = 0;
 	for (i=0; i<MAX_WALL_PIECES; ++i)
@@ -2023,18 +2024,54 @@ Bool Pathfinder::queueForPath(ObjectID id)
 		}
 	}
 
+	if (std::find(m_overflowPathfindRequests.begin(), m_overflowPathfindRequests.end(), id) != m_overflowPathfindRequests.end()) {
+		return true;
+	}
+
 	// Tail is the first available slot.
 	Int nextSlot = m_queuePRTail+1;
 	if (nextSlot >= PATHFIND_QUEUE_LEN) {
 		nextSlot = 0;
 	}
 	if (nextSlot==m_queuePRHead) {
+#if RETAIL_COMPATIBLE_PATHFINDING
 		DEBUG_CRASH(("Ran out of pathfind queue slots."));
 		return false;
+#else
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 The request was lost here when more than 511 units wanted a path at once, and
+		// the unit stood still until it got another order. It now waits behind the queue. The queue itself stays as it was, so
+		// that nothing changes, not even the checksum, as long as it does not run full.
+		m_overflowPathfindRequests.push_back(id);
+		return true;
+#endif
 	}
 	m_queuedPathfindRequests[m_queuePRTail] = id;
 	m_queuePRTail = nextSlot;
 	return true;
+}
+
+/**
+ * Moves the oldest overflow request into the slot of the queue that became free.
+ * Requests of units that died, or that need no path any more, are dropped here.
+ */
+void Pathfinder::refillPathfindQueue()
+{
+	std::vector<ObjectID>::iterator it = m_overflowPathfindRequests.begin();
+	while (it != m_overflowPathfindRequests.end()) {
+		const ObjectID id = *it;
+		++it;
+		Object *obj = TheGameLogic->findObjectByID(id);
+		const AIUpdateInterface *ai = obj ? obj->getAIUpdateInterface() : nullptr;
+		if (ai && ai->isWaitingForPath()) {
+			m_queuedPathfindRequests[m_queuePRTail] = id;
+			m_queuePRTail = m_queuePRTail+1;
+			if (m_queuePRTail >= PATHFIND_QUEUE_LEN) {
+				m_queuePRTail = 0;
+			}
+			break;
+		}
+	}
+	m_overflowPathfindRequests.erase(m_overflowPathfindRequests.begin(), it);
 }
 
 #if defined(RTS_DEBUG)
@@ -2275,6 +2312,7 @@ void Pathfinder::processPathfindQueue()
 		if (m_queuePRHead >= PATHFIND_QUEUE_LEN) {
 			m_queuePRHead = 0;
 		}
+		refillPathfindQueue();
 	}
 	if (pathsFound > 0) {
 		PROFILER_PLOT("PathfindCells", (double)m_cumulativeCellsAllocated);
@@ -7803,8 +7841,10 @@ void Pathfinder::crc( Xfer *xfer )
 	xfer->xferBool( &m_isTunneling );
 	CRCDEBUG_LOG(("m_isTunneling: %8.8X", ((XferCRC *)xfer)->getCRC()));
 
-	Int obsolete1 = 0;
-	xfer->xferInt( &obsolete1 );
+	// TheSuperHackers @info DarBaala 29/12/2026 An obsolete value that was always 0 stood here. The spot repair loads with this
+	// function too, so it has to tell how many overflow requests follow. Without any the checksum is the same as before.
+	Int overflowCount = (Int)m_overflowPathfindRequests.size();
+	xfer->xferInt( &overflowCount );
 
 	xfer->xferUser(&m_ignoreObstacleID, sizeof(ObjectID));
 	CRCDEBUG_LOG(("m_ignoreObstacleID: %8.8X", ((XferCRC *)xfer)->getCRC()));
@@ -7815,6 +7855,18 @@ void Pathfinder::crc( Xfer *xfer )
 	CRCDEBUG_LOG(("m_queuePRHead: %8.8X", ((XferCRC *)xfer)->getCRC()));
 	xfer->xferInt(&m_queuePRTail);
 	CRCDEBUG_LOG(("m_queuePRTail: %8.8X", ((XferCRC *)xfer)->getCRC()));
+
+	if (xfer->getXferMode() == XFER_LOAD) {
+		m_overflowPathfindRequests.clear();
+		for (Int i = 0; i < overflowCount; ++i) {
+			ObjectID id = INVALID_ID;
+			xfer->xferObjectID(&id);
+			m_overflowPathfindRequests.push_back(id);
+		}
+	}	else if (overflowCount > 0) {
+		xfer->xferUser(&m_overflowPathfindRequests[0], sizeof(ObjectID)*overflowCount);
+	}
+	CRCDEBUG_LOG(("m_overflowPathfindRequests: %8.8X", ((XferCRC *)xfer)->getCRC()));
 
 	xfer->xferInt(&m_numWallPieces);
 	CRCDEBUG_LOG(("m_numWallPieces: %8.8X", ((XferCRC *)xfer)->getCRC()));
@@ -7850,6 +7902,40 @@ void Pathfinder::xfer( Xfer *xfer )
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
+}
+
+//-----------------------------------------------------------------------------
+/** The pathfinder has no block of its own in a save game, GameLogic::xfer calls this.
+	* AIUpdateInterface::loadPostProcess adds the requests that are not listed, those of older save games.
+	* Version Info:
+	* 1: Initial version */
+//-----------------------------------------------------------------------------
+void Pathfinder::xferPathfindQueue( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	std::vector<ObjectID> requests;
+	if (xfer->getXferMode() != XFER_LOAD) {
+		for (Int slot = m_queuePRHead; slot != m_queuePRTail; slot = (slot+1) % PATHFIND_QUEUE_LEN) {
+			requests.push_back(m_queuedPathfindRequests[slot]);
+		}
+		requests.insert(requests.end(), m_overflowPathfindRequests.begin(), m_overflowPathfindRequests.end());
+	}
+
+	Int count = (Int)requests.size();
+	xfer->xferInt( &count );
+	for (Int i = 0; i < count; ++i) {
+		ObjectID id = INVALID_ID;
+		if (xfer->getXferMode() != XFER_LOAD) {
+			id = requests[i];
+		}
+		xfer->xferObjectID( &id );
+		if (xfer->getXferMode() == XFER_LOAD) {
+			queueForPath( id );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
