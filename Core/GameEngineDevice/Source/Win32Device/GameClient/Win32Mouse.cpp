@@ -32,6 +32,7 @@
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
 #include "Common/LocalFileSystem.h"
+#include "Common/MatchLog.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/GameClient.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
@@ -257,6 +258,7 @@ Win32Mouse::Win32Mouse()
 			cursorResources[i][j]=nullptr;
 	m_directionFrame=0; //points up.
 	m_lostFocus = FALSE;
+	m_activeWithoutFocusSince = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -352,6 +354,12 @@ void Win32Mouse::loseFocus()
 {
 	Mouse::loseFocus();
 	m_lostFocus = true;
+	m_activeWithoutFocusSince = 0;
+
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 A window that stays on the screen behind another program keeps its last cursor.
+	// That is none when the front is lost while the game loads, so the pointer was gone over the whole window.
+	if (GetCursor() == nullptr)
+		SetCursor(LoadCursor(nullptr, IDC_ARROW));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -361,10 +369,40 @@ void Win32Mouse::regainFocus()
 	m_lostFocus = false;
 }
 
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @bugfix DarBaala 29/12/2026 Another program can take only the keyboard, or Windows makes our window the active
+// one without giving it the keyboard. The game went on in front then, but the message that the focus is back never came, and
+// a cursor that was hidden at that moment stayed hidden in the menu and in the match.
+//-------------------------------------------------------------------------------------------------
+Bool Win32Mouse::isActiveWithoutFocus()
+{
+	if (GetActiveWindow() != ApplicationHWnd)
+	{
+		m_activeWithoutFocusSince = 0;
+		return FALSE;
+	}
+
+	const DWORD now = GetTickCount() | 1;
+	if (m_activeWithoutFocusSince == 0)
+		m_activeWithoutFocusSince = now;
+
+	static Bool s_logged = FALSE;	// a return passes through this state for some milliseconds
+	if (!s_logged && now - m_activeWithoutFocusSince >= 1000)
+	{
+		s_logged = TRUE;
+		MatchLog::event("cursor: the game is in front without the keyboard focus, the cursor is shown all the same");
+	}
+	return TRUE;
+}
+
 /**Preload all the cursors we may need during the game.  This must be done before the D3D device
 is created to avoid cursor corruption on buggy ATI Radeon cards. */
 void Win32Mouse::initCursorResources()
 {
+	Int missing = 0;
+	DWORD error = 0;
+	AsciiString firstMissing;
+
 	for (Int cursor=FIRST_CURSOR; cursor<NUM_MOUSE_CURSORS; cursor++)
 	{
 		for (Int direction=0; direction<m_cursorInfo[cursor].numDirections; direction++)
@@ -393,17 +431,28 @@ void Win32Mouse::initCursorResources()
 					if (TheLocalFileSystem->doesFileExist(fname.str()))
 					{
 						cursorResources[cursor][direction]=LoadCursorFromFile(fname.str());
-						loaded = TRUE;
+						loaded = cursorResources[cursor][direction] != nullptr;
 					}
 				}
 
 				if (!loaded)
 					cursorResources[cursor][direction]=LoadCursorFromFile(resourcePath);
-				DEBUG_ASSERTCRASH(cursorResources[cursor][direction], ("MissingCursor %s",resourcePath));
+				if (cursorResources[cursor][direction] == nullptr && ++missing == 1)
+				{
+					error = GetLastError();
+					firstMissing = resourcePath;
+				}
 			}
+			// TheSuperHackers @bugfix DarBaala 29/12/2026 Without its file a cursor was invisible, in the whole game when the folder
+			// Data\Cursors is missing. Now the arrow of Windows takes its place.
+			if (cursorResources[cursor][direction] == nullptr)
+				cursorResources[cursor][direction] = LoadCursor(nullptr, IDC_ARROW);
 		}
 //		SetCursor(cursorResources[cursor][m_directionFrame]);
 	}
+	if (missing > 0)
+		MatchLog::event("cursor: %d files could not be loaded, the arrow of Windows is shown instead, first %s, error %u", missing,
+			firstMissing.str(), (UnsignedInt)error);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -414,7 +463,7 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 	// extend
 	Mouse::setCursor( cursor );
 
-	if (m_lostFocus)
+	if (m_lostFocus && !isActiveWithoutFocus())
 		return;	//stop messing with mouse cursor if we don't have focus.
 
 	if (cursor == NONE || !m_visible)
