@@ -7,7 +7,8 @@
 //   -noui: write the report, no window.  -lang ru|en.
 //   Test build only (NMTEG_TEST): the window only on an own hidden desktop (exit 40 on "Default"), no Explorer,
 //   no clipboard; -show <report dir>, -dpi N, -handtest <file>, -sendtest, -url http://127.0.0.1:..., -simdiskfull 1|2.
-//   -cleanlog <file> <out> [cut] cleans a run log and ends. Its fallback folders are "local" and "temp" next to its exe, never the ones of the player, where real reports lie.
+//   -cleanlog <file> <out> [cut] cleans a run log and ends, -work WxH plays a screen with that much room,
+//   -clip <file> writes the size after every layout and the controls that do not fit. Its fallback folders are "local" and "temp" next to its exe, never the ones of the player, where real reports lie.
 //   Release: one report window at a time on the PC; another crash while it is open or within 2 minutes -> report written quietly.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -610,11 +611,26 @@ static ws commentText(const Report &r) {
     std::vector<BYTE> c; if (r.noFiles || !readFile(r.dir + L"comment.txt", c)) return ws();
     bs cs((const char *)c.data(), c.size()); if (cs.compare(0, 3, "\xEF\xBB\xBF") == 0) cs.erase(0, 3); return widen(cs);
 }
+// How the author can answer, typed by the player. It lives only in the window and in the text that is sent: never in a file,
+// also not in the report folder or the zip, and it is not taken from anywhere.
+static ws g_contact;
+static const size_t CONTACT_MAX = 100;
+static ws oneLine(const ws &typed) {
+    ws o;
+    for (wchar_t c : typed) {
+        if ((c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF) continue;    // invisible, turns the direction
+        if (c < 0x20 || (c >= 0x7F && c <= 0xA0) || c == 0x2028 || c == 0x2029) c = L' ';
+        if (c != L' ' || (!o.empty() && o.back() != L' ')) o += c;
+    }
+    if (o.size() > CONTACT_MAX) { o.resize(CONTACT_MAX); if (IS_HIGH_SURROGATE(o.back())) o.pop_back(); }
+    return trim(o);
+}
 // The text of the letter, the same for sending, by hand and in the view "What will be sent". The server cuts it at 20000
 // characters, so the end of the run log takes only the room that is left.
 static ws letterText(const Report &r) {
     static const size_t LETTER_MAX = 19500;
     ws t = r.text; const ws c = commentText(r);
+    if (!g_contact.empty()) t.insert(t.find(L'\n') + 1, L"contact: " + g_contact + L"\r\n");    // on top, where the server never cuts
     if (!c.empty()) t += ws(T(L"\r\nКомментарий игрока:\r\n", L"\r\nPlayer comment:\r\n")) + c + L"\r\n";
     const ws title = r.zip.empty() ? T(L"\r\nКонец журнала игры:\r\n", L"\r\nEnd of the game log:\r\n") : T(L"\r\nКонец журнала игры (больше в файле runlog.txt):\r\n", L"\r\nEnd of the game log (more in the file runlog.txt):\r\n");
     ws log = r.runLogEnd; const size_t room = t.size() + title.size() < LETTER_MAX ? LETTER_MAX - t.size() - title.size() : 0;
@@ -653,11 +669,13 @@ static ws sendByHand(HWND w, Report &r) {
 }
 
 // ----------------------------------------------------------------------------------------------------------------- UI
-enum { ID_COMMENT = 101, ID_REPLAY, ID_PREVIEW, ID_SEND, ID_CLOSE, ID_STATUS, ID_TITLE, ID_INFO, ID_LABEL, ID_NOTE, ID_CODE };
+enum { ID_COMMENT = 101, ID_REPLAY, ID_PREVIEW, ID_SEND, ID_CLOSE, ID_STATUS, ID_TITLE, ID_INFO, ID_LABEL, ID_NOTE, ID_CODE, ID_CONTACTLABEL, ID_CONTACT, ID_CONTACTNOTE };
 static Report *g_r; static HFONT g_font, g_bold, g_small; static bool g_sentOk = false, g_handMode = false, g_busy = false;
 static UINT g_dpi = 96, g_forceDpi = 0;
 static HWND g_main;
-static int S(int v) { return MulDiv(v, g_dpi, 96); }
+static int g_scale = 100;       // less than 100 only when the window would not fit on the screen
+static SIZE g_testWork = {};    // test build: the room of this screen
+static int S(int v) { return MulDiv(v, g_dpi * g_scale, 9600); }
 static void makeFonts() {
     if (g_font) DeleteObject(g_font); if (g_bold) DeleteObject(g_bold); if (g_small) DeleteObject(g_small);
     g_font = CreateFontW(-S(15), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
@@ -670,37 +688,79 @@ static SIZE measure(HWND c, HFONT f, int width, bool single) {   // text size of
     DrawTextW(dc, t.c_str(), -1, &r, DT_CALCRECT | DT_NOPREFIX | (single ? DT_SINGLELINE : DT_WORDBREAK | DT_EDITCONTROL));
     SelectObject(dc, o); ReleaseDC(c, dc); SIZE s = {r.right, r.bottom}; return s;
 }
-static const int CLIENT_W = 600, PAD = 20;
-// places every control by its measured text and sizes the window to fit (no clipped text at any scaling)
-static void layout(HWND w, bool resizeWindow) {
-    int W = S(CLIENT_W - 2 * PAD), x = S(PAD), y = S(14), gap = S(6);
-    auto put = [&](int id, HFONT f, int h) { HWND c = GetDlgItem(w, id); SendMessageW(c, WM_SETFONT, (WPARAM)f, FALSE); SetWindowPos(c, nullptr, x, y, W, h, SWP_NOZORDER | SWP_NOACTIVATE); y += h + gap; };
-    auto text = [&](int id, HFONT f) { HWND c = GetDlgItem(w, id); SendMessageW(c, WM_SETFONT, (WPARAM)f, FALSE); put(id, f, measure(c, f, W, false).cy); };
+static const int PAD = 20;
+static RECT workArea(HWND w) {
+    MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(w ? MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
+    if (g_testWork.cx) { mi.rcWork.right = mi.rcWork.left + g_testWork.cx; mi.rcWork.bottom = mi.rcWork.top + g_testWork.cy; }
+    return mi.rcWork;
+}
+// places every control by its measured text (no clipped text at any scaling) and returns the height; "move" false: only the height
+static int place(HWND w, int width, int commentLines, bool move) {
+    int W = S(width - 2 * PAD), x = S(PAD), y = S(14), gap = S(6);
+    auto at = [&](int id, HFONT f, int cx, int cy, int cw, int ch) { if (!move) return; HWND c = GetDlgItem(w, id); SendMessageW(c, WM_SETFONT, (WPARAM)f, FALSE); SetWindowPos(c, nullptr, cx, cy, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE); };
+    auto put = [&](int id, HFONT f, int h) { at(id, f, x, y, W, h); y += h + gap; };
+    auto text = [&](int id, HFONT f) { put(id, f, measure(GetDlgItem(w, id), f, W, false).cy); };
     text(ID_TITLE, g_bold); y += S(2);
     text(ID_INFO, g_font); y -= gap - S(2);
     text(ID_CODE, g_small); y += S(6);
     text(ID_LABEL, g_font); y -= gap - S(2);
-    { HWND c = GetDlgItem(w, ID_COMMENT); SendMessageW(c, WM_SETFONT, (WPARAM)g_font, FALSE); SIZE one = measure(c, g_font, W, true); put(ID_COMMENT, g_font, one.cy * 4 + S(10)); }
+    const int line = measure(GetDlgItem(w, ID_TITLE), g_font, W, true).cy;
+    put(ID_COMMENT, g_font, line * commentLines + S(10));
+    {   // the contact: label and field in one row, the small text under the field
+        const SIZE label = measure(GetDlgItem(w, ID_CONTACTLABEL), g_font, W, true); const int h = line + S(8), fx = x + label.cx + S(10), fw = W - label.cx - S(10);
+        at(ID_CONTACTLABEL, g_font, x, y + (h - label.cy) / 2, label.cx, label.cy); at(ID_CONTACT, g_font, fx, y, fw, h); y += h + S(2);
+        const int hn = measure(GetDlgItem(w, ID_CONTACTNOTE), g_small, fw, false).cy; at(ID_CONTACTNOTE, g_small, fx, y, fw, hn); y += hn + gap;
+    }
     HWND cb = GetDlgItem(w, ID_REPLAY);
-    if (IsWindowVisible(cb) || !g_r->replayClean.empty()) { SendMessageW(cb, WM_SETFONT, (WPARAM)g_font, FALSE); int hcb = measure(cb, g_font, W - S(24), false).cy + S(4); put(ID_REPLAY, g_font, hcb); }
+    if (IsWindowVisible(cb) || !g_r->replayClean.empty()) put(ID_REPLAY, g_font, measure(cb, g_font, W - S(24), false).cy + S(4));
     text(ID_NOTE, g_font);
-    { HWND c = GetDlgItem(w, ID_STATUS); SendMessageW(c, WM_SETFONT, (WPARAM)g_font, FALSE); SIZE one = measure(c, g_font, W, true); int h = std::max(measure(c, g_font, W, false).cy, one.cy * 2); put(ID_STATUS, g_font, h); }
+    put(ID_STATUS, g_font, std::max((int)measure(GetDlgItem(w, ID_STATUS), g_font, W, false).cy, commentLines > 2 ? line * 2 : line));
     y += S(4);
     int bh = S(34), bx = x + W; int ids[3] = {ID_CLOSE, ID_SEND, ID_PREVIEW};
     for (int i = 0; i < 3; i++) {
-        HWND c = GetDlgItem(w, ids[i]); SendMessageW(c, WM_SETFONT, (WPARAM)g_font, FALSE);
-        int bw = std::max(S(110), (int)measure(c, g_font, 0, true).cx + S(28));
-        if (i == 2) SetWindowPos(c, nullptr, x, y, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE);
-        else { bx -= bw; SetWindowPos(c, nullptr, bx, y, bw, bh, SWP_NOZORDER | SWP_NOACTIVATE); bx -= S(10); }
+        int bw = std::max(S(110), (int)measure(GetDlgItem(w, ids[i]), g_font, 0, true).cx + S(28));
+        if (i == 2) at(ids[i], g_font, x, y, bw, bh);
+        else { bx -= bw; at(ids[i], g_font, bx, y, bw, bh); bx -= S(10); }
     }
-    y += bh + S(16);
-    if (resizeWindow) {
-        DWORD st = (DWORD)GetWindowLongW(w, GWL_STYLE), ex = (DWORD)GetWindowLongW(w, GWL_EXSTYLE);
-        RECT rc = {0, 0, S(CLIENT_W), y}; AdjustWindowRectExForDpi(&rc, st, FALSE, ex, g_dpi);
-        RECT cur; GetWindowRect(w, &cur);
-        SetWindowPos(w, nullptr, cur.left, cur.top, rc.right - rc.left, rc.bottom - rc.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    return y + bh + S(16);
+}
+#ifdef NMTEG_TEST
+// the controls whose text does not fit, or that lie outside the window or over each other
+static ws g_testClip;
+static ws clipped(HWND w) {
+    ws bad; RECT client; GetClientRect(w, &client); std::vector<std::pair<int, RECT>> all;
+    for (HWND c = GetWindow(w, GW_CHILD); c; c = GetWindow(c, GW_HWNDNEXT)) {
+        if (!IsWindowVisible(c)) continue;
+        RECT r; GetWindowRect(c, &r); MapWindowPoints(nullptr, w, (POINT *)&r, 2); const int id = GetDlgCtrlID(c); wchar_t cls[32] = L""; GetClassNameW(c, cls, 32);
+        ws t = ctrlText(c); HDC dc = GetDC(c); HGDIOBJ o = SelectObject(dc, (HFONT)SendMessageW(c, WM_GETFONT, 0, 0)); RECT n = {0, 0, r.right - r.left - (id == 102 ? 20 : 0), 0};
+        const bool button = !_wcsicmp(cls, L"Button") && id != 102, edit = !_wcsicmp(cls, L"Edit"); if (edit || t.empty()) t = L"Щy";
+        DrawTextW(dc, t.c_str(), -1, &n, DT_CALCRECT | DT_NOPREFIX | (button || edit || id == 111 ? DT_SINGLELINE : DT_WORDBREAK)); SelectObject(dc, o); ReleaseDC(c, dc);
+        const bool tight = n.bottom > r.bottom - r.top || (id != 111 && n.right > r.right - r.left);   // the path in 111 is shortened by itself
+        const bool outside = r.left < 0 || r.top < 0 || r.right > client.right || r.bottom > client.bottom; bool over = false;
+        for (auto &x : all) { RECT i; if (IntersectRect(&i, &x.second, &r)) over = true; }
+        all.push_back({id, r});
+        if (tight || outside || over) bad += std::to_wstring(id) + (tight ? L" small" : L"") + (outside ? L" outside" : L"") + (over ? L" over" : L"") + L"; ";
     }
+    return bad;
+}
+#endif
+// Sizes the window to its texts. Where the screen has no room for it (1366x768 at 150 %), the comment gets fewer lines, then the
+// window gets wider, and only then everything gets smaller.
+static void layout(HWND w) {
+    static const struct { int width, lines, scale; } TRIES[] = {{600, 4, 100}, {600, 3, 100}, {600, 2, 100}, {720, 2, 100}, {840, 2, 100}, {840, 2, 90}, {840, 2, 80}, {840, 2, 70}, {840, 2, 60}, {840, 2, 50}};
+    const RECT work = workArea(w); const int roomX = work.right - work.left, roomY = work.bottom - work.top; RECT rc = {};
+    for (auto &t : TRIES) {
+        if (t.scale != g_scale) { g_scale = t.scale; makeFonts(); }
+        rc = {0, 0, S(t.width), place(w, t.width, t.lines, false)};
+        AdjustWindowRectExForDpi(&rc, (DWORD)GetWindowLongW(w, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(w, GWL_EXSTYLE), GetDpiForWindow(w));    // g_dpi, but for -dpi of the test build
+        if ((rc.right - rc.left <= roomX && rc.bottom - rc.top <= roomY) || &t == &TRIES[_countof(TRIES) - 1]) { place(w, t.width, t.lines, true); break; }
+    }
+    RECT cur; GetWindowRect(w, &cur); const int cx = rc.right - rc.left, cy = rc.bottom - rc.top;   // a longer text can make it grow over the edge
+    SetWindowPos(w, nullptr, std::max((int)work.left, std::min((int)cur.left, (int)work.right - cx)), std::max((int)work.top, std::min((int)cur.top, (int)work.bottom - cy)), cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(w, nullptr, TRUE);
+#ifdef NMTEG_TEST
+    if (!g_testClip.empty() && IsWindowVisible(w)) { static ws all; all += fmt(L"%dx%d %s\r\n", cx, cy, clipped(w).c_str()); writeText(g_testClip, all); }
+#endif
 }
 static ws previewText() {
     Report &r = *g_r; ws t = T(L"Будет отправлено (только по кнопке «Отправить»):\r\n\r\n", L"This is sent (only when you press \"Send\"):\r\n\r\n");
@@ -730,8 +790,10 @@ static LRESULT CALLBACK PreviewProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, m, wp, lp);
 }
 static void showPreview(HWND owner) {
-    RECT o; GetWindowRect(owner, &o);
-    HWND p = CreateWindowExW(0, L"NMTEGPreview", T(L"Что будет отправлено", L"What will be sent"), WS_OVERLAPPEDWINDOW, o.left + S(20), o.top + S(20), S(760), S(620), owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+    RECT o; GetWindowRect(owner, &o); const RECT work = workArea(owner);
+    const int cx = std::min(S(760), (int)(work.right - work.left)), cy = std::min(S(620), (int)(work.bottom - work.top));
+    HWND p = CreateWindowExW(0, L"NMTEGPreview", T(L"Что будет отправлено", L"What will be sent"), WS_OVERLAPPEDWINDOW,
+                             std::max((int)work.left, std::min((int)o.left + S(20), (int)work.right - cx)), std::max((int)work.top, std::min((int)o.top + S(20), (int)work.bottom - cy)), cx, cy, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     HWND e = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL, 0, 0, 10, 10, p, (HMENU)1, nullptr, nullptr);
     SendMessageW(e, WM_SETFONT, (WPARAM)g_font, TRUE);
     SetWindowTextW(e, previewText().c_str());
@@ -742,9 +804,14 @@ static void showPreview(HWND owner) {
 struct SendJob { HWND w; bool ok; ws err; };
 static DWORD WINAPI SendThread(LPVOID p) { SendJob *j = (SendJob *)p; j->ok = sendReport(*g_r, j->err); PostMessageW(j->w, WM_SENT, 0, (LPARAM)j); return 0; }
 static ws commentOf(HWND w) { return trim(ctrlText(GetDlgItem(w, ID_COMMENT))); }
-static void setStatus(HWND w, const ws &t) { SetDlgItemTextW(w, ID_STATUS, t.c_str()); layout(w, true); }
+// what the player typed and ticked goes into the zip and into the letter
+static bool takeInput(HWND w) {
+    g_contact = oneLine(ctrlText(GetDlgItem(w, ID_CONTACT)));
+    return rebuildZip(*g_r, IsDlgButtonChecked(w, ID_REPLAY) == BST_CHECKED, commentOf(w));
+}
+static void setStatus(HWND w, const ws &t) { SetDlgItemTextW(w, ID_STATUS, t.c_str()); layout(w); }
 static void doByHand(HWND w) {
-    rebuildZip(*g_r, IsDlgButtonChecked(w, ID_REPLAY) == BST_CHECKED, commentOf(w));
+    takeInput(w);
     ws msg = sendByHand(w, *g_r); SetDlgItemTextW(w, ID_CLOSE, T(L"Закрыть", L"Close")); setStatus(w, msg);
 }
 // Closing while a send runs: the player already pressed Send, so the window hides and the send finishes in the
@@ -769,6 +836,11 @@ static LRESULT CALLBACK MainProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         mk(L"STATIC", T(L"Что происходило перед вылетом?", L"What happened before the crash?"), SS_NOPREFIX, ID_LABEL);
         mk(L"EDIT", L"", ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP | ES_WANTRETURN, ID_COMMENT, WS_EX_CLIENTEDGE);
         SendDlgItemMessageW(w, ID_COMMENT, EM_SETLIMITTEXT, 4000, 0);
+        mk(L"STATIC", T(L"Как с вами связаться (по желанию)", L"How can we reach you (optional)"), SS_NOPREFIX, ID_CONTACTLABEL);
+        mk(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, ID_CONTACT, WS_EX_CLIENTEDGE);
+        SendDlgItemMessageW(w, ID_CONTACT, EM_SETLIMITTEXT, CONTACT_MAX, 0);
+        SendDlgItemMessageW(w, ID_CONTACT, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Telegram или почта", L"Telegram or e-mail"));
+        mk(L"STATIC", T(L"Только чтобы ответить вам по этому вылету.", L"Only to answer you about this crash."), SS_NOPREFIX, ID_CONTACTNOTE);
         HWND cb = mk(L"BUTTON", T(L"Приложить повтор матча (имена игроков и IP-адреса в копии убраны)", L"Attach the match replay (player names and IP addresses removed in the copy)"),
                      BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP, ID_REPLAY);
         if (g_r->replayClean.empty()) ShowWindow(cb, SW_HIDE);
@@ -782,22 +854,22 @@ static LRESULT CALLBACK MainProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         mk(L"BUTTON", T(L"Отправить", L"Send"), WS_TABSTOP | BS_DEFPUSHBUTTON, ID_SEND);
         mk(L"BUTTON", T(L"Не отправлять", L"Don't send"), WS_TABSTOP, ID_CLOSE);
         if (g_r->noFiles && !g_url.empty()) EnableWindow(GetDlgItem(w, ID_SEND), FALSE);
-        layout(w, true); return 0; }
+        layout(w); return 0; }
     case WM_DPICHANGED: {
         if (g_forceDpi) return 0;
         g_dpi = HIWORD(wp); makeFonts(); RECT *rc = (RECT *)lp;
-        SetWindowPos(w, nullptr, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, SWP_NOZORDER | SWP_NOACTIVATE); layout(w, true); return 0; }
+        SetWindowPos(w, nullptr, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, SWP_NOZORDER | SWP_NOACTIVATE); layout(w); return 0; }
     case WM_CTLCOLORSTATIC: { HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT); int id = GetDlgCtrlID((HWND)lp);
-        if (id == ID_STATUS) SetTextColor(dc, RGB(0, 70, 160)); else if (id == ID_CODE) SetTextColor(dc, RGB(110, 110, 110));
+        if (id == ID_STATUS) SetTextColor(dc, RGB(0, 70, 160)); else if (id == ID_CODE || id == ID_CONTACTNOTE) SetTextColor(dc, RGB(110, 110, 110));
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW); }
     case WM_COMMAND:
         switch (LOWORD(wp)) {
-        case ID_PREVIEW: rebuildZip(*g_r, IsDlgButtonChecked(w, ID_REPLAY) == BST_CHECKED, commentOf(w)); showPreview(w); return 0;
+        case ID_PREVIEW: takeInput(w); showPreview(w); return 0;
         case IDCANCEL: case ID_CLOSE: closeMain(w); return 0;
         case ID_SEND:
             if (g_busy || g_sentOk) return 0;
             if (g_url.empty() || g_handMode) { doByHand(w); return 0; }
-            if (!rebuildZip(*g_r, IsDlgButtonChecked(w, ID_REPLAY) == BST_CHECKED, commentOf(w))) { setStatus(w, T(L"Не удалось собрать архив.", L"Could not build the zip.")); return 0; }
+            if (!takeInput(w)) { setStatus(w, T(L"Не удалось собрать архив.", L"Could not build the zip.")); return 0; }
             g_busy = true; EnableWindow(GetDlgItem(w, ID_SEND), FALSE);
             setStatus(w, T(L"Отправка...", L"Sending..."));
             { SendJob *j = new SendJob{w, false, ws()}; HANDLE t = CreateThread(nullptr, 0, SendThread, j, 0, nullptr); if (t) CloseHandle(t); }
@@ -847,9 +919,12 @@ static int runUI(Report &r) {
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     g_main = CreateWindowExW(0, L"NMTEGReport", T(L"Отчёт о вылете игры", L"Game crash report"), style, 0, 0, 100, 100, nullptr, nullptr, wc.hInstance, nullptr);
     if (!g_main) { CloseHandle(wm); return 2; }
-    RECT wr; GetWindowRect(g_main, &wr); MONITORINFO mi = {sizeof(mi)}; GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
-    SetWindowPos(g_main, nullptr, (mi.rcWork.left + mi.rcWork.right - (wr.right - wr.left)) / 2, (mi.rcWork.top + mi.rcWork.bottom - (wr.bottom - wr.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    RECT wr; GetWindowRect(g_main, &wr); const RECT work = workArea(nullptr);
+    SetWindowPos(g_main, nullptr, (work.left + work.right - (wr.right - wr.left)) / 2, (work.top + work.bottom - (wr.bottom - wr.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
     ShowWindow(g_main, SW_SHOWNORMAL); SetForegroundWindow(g_main);
+#ifdef NMTEG_TEST
+    if (!g_testClip.empty()) layout(g_main);
+#endif
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { if (!IsDialogMessageW(g_main, &m)) { TranslateMessage(&m); DispatchMessageW(&m); } }
     touchWindowState(); CloseHandle(wm);
     return 0;
@@ -925,6 +1000,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"-handtest") g_handTest = next();
         else if (a == L"-norule") g_noRule = true;
         else if (a == L"-dpi") g_forceDpi = (UINT)_wtoi(next().c_str());
+        else if (a == L"-clip") g_testClip = next();
+        else if (a == L"-work") swscanf_s(next().c_str(), L"%ldx%ld", &g_testWork.cx, &g_testWork.cy);
         else if (a == L"-sendtest") g_sendTest = true;
         else if (a == L"-url") { ws u = next(); g_url = urlAllowed(u) ? u : L""; }
         else if (a == L"-cleanlog") {

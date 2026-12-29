@@ -64,6 +64,8 @@ The reporter deletes `lastrun_<PID>.txt` after a clean end. After a crash it mov
 - `src\runlog.h` lists every kind of line the game writes. Only a line that fits its pattern is taken; of any other line only the time, the frame and the first word stay. Free texts (programs, graphics cards, maps, modules) are taken only when they are on a list of known names.
 - **A new `MatchLog::event` in the game needs a pattern in `runlog.h` and an example in `src\log_tests.py`.** `run_tests.py logrules` reads the sources of the game and names the lines that have none. Without a pattern the line is left out, nothing leaks.
 
+What the player types into "How can we reach you" stands only in the text that is sent (line `contact: ...` at its top) or copied by hand. It is never written to the disk, also not into `report.txt` or the zip.
+
 The game does not need to read anything from it.
 
 ## 5. Nothing else

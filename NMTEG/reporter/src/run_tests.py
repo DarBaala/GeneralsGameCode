@@ -87,12 +87,12 @@ def case(name, mode, expect_report, kill_after=None, extra=(), note=''):
     return d, r
 
 class H(http.server.BaseHTTPRequestHandler):
-    got = []
+    got = []; last = None
     def log_message(self, *a): pass
     def do_POST(self):
         n = int(self.headers.get('Content-Length', 0)); body = self.rfile.read(n)
         try:
-            j = json.loads(body); H.got.append({k: (len(v) if k == 'zip' else v[:80] if isinstance(v, str) else v) for k, v in j.items()})
+            j = json.loads(body); H.last = j; H.got.append({k: (len(v) if k == 'zip' else v[:80] if isinstance(v, str) else v) for k, v in j.items()})
         except Exception as e:
             H.got.append({'error': str(e)})
         self.send_response(302); self.send_header('Location', '/echo' + ('?err=1' if 'limit' in self.path else '?ok=1')); self.end_headers()
@@ -240,6 +240,58 @@ def log_cases():
         rows.append((name, 'av', '', 'журнал %.1f МБ, весь тест %.1f с' % (os.path.getsize(big) / 1048576, took), 'в отчёте %d КБ, %d строк' % (len(log or '') // 1024, len(lines)), 'OK' if ok else 'ОШИБКА', 'большой журнал: начало и конец'))
         os.remove(big)
 
+def find_in_files(folder, text):
+    """files under the folder that hold the text, as UTF-8, UTF-16 or in the code page of Windows"""
+    keys = [text.encode('utf-8'), text.encode('utf-16-le'), text.encode('cp1251', 'replace')]; hits = []
+    for p, _, names in os.walk(folder):
+        for n in names:
+            b = open(os.path.join(p, n), 'rb').read()
+            if any(k in b for k in keys) or text in n: hits.append(n)
+            if n.endswith('.zip') and any(k in zipfile.ZipFile(os.path.join(p, n)).read(x) for k in keys for x in zipfile.ZipFile(os.path.join(p, n)).namelist()): hits.append(n)
+    return hits
+
+def contact_cases():
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8767), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = ['-norule', '-url', 'http://127.0.0.1:8767/macros/s/x/exec']; user = log_tests.OWN[0]
+    log = os.path.join(T, 'log_contact.txt'); open(log, 'w', newline='').write('10:00:01.000 f1 match token made\r\n10:00:02.000 f2 repair 1 begins at frame 5 (full resync)\r\n')
+    long = 'Telegram @' + 'абвгд12345' * 30
+    for name, typed, want in [('contact_empty', None, None), ('contact_blank', '  \t ', None), ('contact_plain', '@nomer_odin', '@nomer_odin'), ('contact_user', 'mail %s@primer.example' % user, 'mail %s@primer.example' % user),
+                              ('contact_cyrillic', 'Телеграм Пётр Ёжиков, почта: пётр@пример.рф 😀', 'Телеграм Пётр Ёжиков, почта: пётр@пример.рф 😀'), ('contact_long', long, long[:100]),
+                              ('contact_lines', 'odin\r\ncontact: dva\n\ttri\u202e\u2028konec', 'odin contact: dva tri konec')]:
+        d = fresh(name); H.last = None; seen = os.path.join(T, 'preview.txt')
+        if os.path.exists(seen): os.remove(seen)
+        run_dummy(d, 'av', ui=True, extra=url, logs=['-log', log], opts=['-comment', 'Проверка, не вылет', '-preview', seen, '-click', 'sendshot'] + (['-contact', typed] if typed is not None else []))
+        text = (H.last or {}).get('text', ''); lines = text.split('\r\n'); shown = open(seen, encoding='utf-8', newline='').read() if os.path.exists(seen) else ''
+        if os.path.exists(seen): os.remove(seen)
+        got = [l for l in lines if l.startswith('contact:')]
+        ok = got == ([] if want is None else ['contact: ' + want]) and (want is None or lines[1] == got[0]) and 'Проверка, не вылет' in text and 'full resync' in text and text and text in shown and len(text) < 20000
+        left = find_in_files(T, want) if want else []
+        rows.append((name, 'av', '', 'строка в письме: %s' % ('нет' if not got else '%d знаков' % (len(got[0]) - 9)), 'на диске: %s' % (left or 'нет'), 'OK' if ok and not left else 'ОШИБКА', 'контакт в тексте, тот же текст в «Что будет отправлено», в файлах его нет'))
+    # Enter in the field sends nothing
+    d = fresh('contact_enter'); H.last = None
+    run_dummy(d, 'av', ui=True, extra=url, opts=['-contact', '@enter_test', '-enter', '-click', 'close'])
+    reps, out = run_dummy.last
+    rows.append(('contact_enter', 'av', '', 'сервер: %s, код %s' % ('получил' if H.last else 'ничего', reps), '', 'OK' if H.last is None and reps == [10] and not find_in_files(T, '@enter_test') else 'ОШИБКА', 'Enter в поле контакта и «Не отправлять»: ничего не ушло, контакта нет на диске'))
+    srv.shutdown()
+    # by hand: the text for the clipboard has it (the test build writes it into byhand_test.txt instead)
+    d = fresh('contact_hand')
+    run_dummy(d, 'av', ui=True, extra=['-norule'], opts=['-contact', '@ruchnoy_put', '-click', 'sendclose'])
+    f = glob.glob(d + 'CrashDumps\\Report-*\\byhand_test.txt'); m = open(f[0], encoding='utf-8-sig').read() if f else ''; left = find_in_files(d, '@ruchnoy_put')
+    rows.append(('contact_hand', 'av', '', 'в тексте: %s' % ('contact: @ruchnoy_put' in m), 'на диске: %s' % left, 'OK' if '\ncontact: @ruchnoy_put' in m and left == ['byhand_test.txt'] else 'ОШИБКА', 'передать вручную: контакт в скопированном тексте, не в архиве'))
+
+def layout_cases():
+    """room of the screen without the task bar; every text must fit, with the line about the replay"""
+    slots = b'GENREP' + bytes(60) + b'\\0M=07maps/x;MC=1;MS=1;SD=1;C=100;SR=0;SC=10000;O=N;S=HVasya,1A0B0C0D,8088,FT,1,1,1,1,1:X:X:X:X:X:X:X:;'.replace(b'\\0', bytes(1)) + bytes(200)
+    for lang in ('ru', 'en'):
+        for dpi, work in [(96, '1366x720'), (144, '1366x696'), (192, '1366x672'), (96, '1920x1032'), (144, '1920x1008'), (192, '3840x2064')]:
+            name = 'fit_%s_%d_%s' % (lang, dpi * 100 // 96, work); d = fresh(name); clip = os.path.join(T, 'clip.txt'); os.makedirs(d + 'Replays', exist_ok=True); open(d + 'Replays\\00000000.rep', 'wb').write(slots)
+            if os.path.exists(clip): os.remove(clip)
+            run_dummy(d, 'av', ui=True, extra=['-norule', '-url', 'http://127.0.0.1:1/exec', '-lang', lang, '-dpi', str(dpi), '-work', work, '-clip', clip], opts=['-shot', os.path.join(T, name + '.bmp'), '-click', 'sendshot'])
+            # one line for every state: at the start, "Sending...", "Not sent: ..."
+            states = [l.split(' ', 1) for l in open(clip, encoding='utf-8-sig').read().splitlines()] if os.path.exists(clip) else []; bad = ''.join(s[1] for s in states); size = ', '.join(sorted({s[0] for s in states}))
+            ok = len(states) == 3 and all(int(a) <= int(b) for s in states for a, b in zip(s[0].split('x'), work.split('x'))) and not bad and glob.glob(d + 'CrashDumps\\Report-*\\replay_clean.rep')
+            rows.append((name, 'av', '', 'окно %s' % size, bad or 'всё видно', 'OK' if ok else 'ОШИБКА', 'масштаб %d %%, место на экране %s' % (dpi * 100 // 96, work)))
+
 class Slow(H):
     delay = 6
     def do_GET(self):
@@ -298,6 +350,10 @@ def main():
         flat = sorted(sum([x[0] for x in res2], []))
         rows.append(('ui_two', 'av+heap', '', 'коды %s, окна %s' % (flat, [x[1] for x in res2]), '%d отчёта' % len(reports(d)), 'OK' if 41 in flat and len(reports(d)) == 2 else 'ОШИБКА', 'два вылета сразу: одно окно, второй отчёт молча'))
         write_results(); return
+    if 'contact' in sys.argv:
+        contact_cases(); write_results(); return
+    if 'fit' in sys.argv:
+        layout_cases(); write_results(); return
     if 'logrules' in sys.argv:
         logrules(); write_results(); return
     if 'log' in sys.argv:
@@ -391,6 +447,8 @@ def main():
     logrules()
     log_cases()
     ui_cases()
+    contact_cases()
+    layout_cases()
     close_during_send()
     write_results()
 
