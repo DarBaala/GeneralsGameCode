@@ -762,11 +762,13 @@ protected:
 	const Coord3D *computePointOnUnitSphere();	///< compute a random point on a unit sphere
 
 protected:
+	friend class ParticleSystemManager;	///< sets m_managerIt
 	Particle *				m_systemParticlesHead;
 	Particle *				m_systemParticlesTail;
 
 	UnsignedInt				m_particleCount;								///< current count of particles for this system
 	ParticleSystemID	m_systemID;											///< unique id given to this system from the particle system manager
+	std::list<ParticleSystem*>::iterator m_managerIt;	///< place of this system in the list of the particle system manager, set while it is in there
 
 	DrawableID				m_attachedToDrawableID;					///< if non-zero, system is parented to this Drawable
 	ObjectID					m_attachedToObjectID;						///< if non-zero, system is parented to this Object
