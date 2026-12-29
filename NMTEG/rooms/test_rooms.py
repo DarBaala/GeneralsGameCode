@@ -411,7 +411,8 @@ def test_links(out, repeats, p2p=False):
             kinds, got, B = [], {}, None
             for i in range(repeats + (1 if case.startswith("again") else 0)):
                 if B is None or case.startswith("first"):
-                    B = Helper("lB%s%d" % (case[0], i), tt + ident(out, "lB%s%d" % (case[0], i)), out); hs.append(B); B.hello()
+                    # One identity for all of them: Epic locks a computer out that makes many new ones in a short time.
+                    B = Helper("lB%s%d" % (case[0], i), tt + ident(out, "lB"), out); hs.append(B); B.hello()
                 w = join(B, code)
                 if case.startswith("first") or i:  # the first join of the second case only opens it
                     got[w] = got.get(w, 0) + 1
