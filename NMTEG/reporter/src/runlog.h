@@ -38,6 +38,7 @@ static const wchar_t *const LOG_LINES[] = {
     L"resolution: the player keeps {n}x{n}",
     L"resolution: {n}x{n} is not kept, {n}x{n} returns",
     L"resolution: no answer for {n} s",
+    L"resolution: refused by Windows at the return to the game",
     L"display: {n}x{n} to {n}x{n} {=done|FAILED}, display mode: {=a window|that of the desktop}",
     L"display: {n}x{n} to {n}x{n} {=done|FAILED}, display mode: {n}x{n} at {n} Hz, result {n}",
     L"focus: {program} is in front, the game takes the front back, try {n}[, refused by Windows]",

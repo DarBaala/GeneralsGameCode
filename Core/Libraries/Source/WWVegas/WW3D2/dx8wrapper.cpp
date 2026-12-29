@@ -758,6 +758,7 @@ static int _DisplayModeAppActive = -1;	// -1 before the first activation message
 static unsigned long long _DisplayModeChangeTime = 0;	// GetTickCount64 of the last change that the game wanted: its begin, then its end
 static DEVMODE _DisplayModeAsked = { 0 };	// the last change, for the log
 static long _DisplayModeResult = 0;
+static bool _DisplayModeRefused = false;	// by Windows, the last time that the game asked for one
 
 static void Restore_Desktop_Display_Mode()
 {
@@ -809,6 +810,7 @@ static bool Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 	}
 	_WantedDisplayWidth = 0;
 	_WantedDisplayHeight = 0;
+	_DisplayModeRefused = false;
 
 	MONITORINFOEX mi;
 	mi.cbSize = sizeof(mi);
@@ -853,6 +855,7 @@ static bool Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 		}
 	} else {
 		WWDEBUG_SAY(("Display mode %dx%d is not supported, keeping the desktop mode", width, height));
+		_DisplayModeRefused = true;
 		return false;
 	}
 	return true;
@@ -947,6 +950,11 @@ void DX8Wrapper_Set_Display_Mode_Active(bool active)
 	DX8Wrapper::Set_Display_Mode_Active(active);
 }
 
+bool DX8Wrapper_Is_Display_Mode_Refused()
+{
+	return _DisplayModeRefused;
+}
+
 unsigned long long DX8Wrapper_Get_Display_Mode_Change_Time()
 {
 	return _DisplayModeChangeTime;
@@ -969,6 +977,7 @@ bool DX8Wrapper::Resize_And_Position_Window()
 		Restore_Desktop_Display_Mode();
 		_WantedDisplayWidth = 0;
 		_WantedDisplayHeight = 0;
+		_DisplayModeRefused = false;
 	} else {
 		success = Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight);
 	}

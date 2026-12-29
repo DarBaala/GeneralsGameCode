@@ -1533,6 +1533,8 @@ void DoResolutionDialog()
 	* again after the return: the resolution must not change behind another program. Not from an update of a screen of the shell,
 	* the return builds them all again. */
 //-------------------------------------------------------------------------------------------------
+extern bool DX8Wrapper_Is_Display_Mode_Refused();
+
 void UpdateResolutionDialog()
 {
 	if (!dispChanged)
@@ -1550,9 +1552,14 @@ void UpdateResolutionDialog()
 	if (!TheGameEngine->isActive() || s_resAskFront != TheGameEngine->getActiveChanges())
 		startResolutionCountdown();
 	const Int left = TIME_OUT - (Int)((timeGetTime() - s_resAskStarted) / 1000);
-	if (left <= 0)
+	// Windows can refuse the size when the player comes back to the game, although it took it before.
+	const Bool isRefused = DX8Wrapper_Is_Display_Mode_Refused();
+	if (left <= 0 || isRefused)
 	{
-		MatchLog::event("resolution: no answer for %d s", TIME_OUT);
+		if (isRefused)
+			MatchLog::event("resolution: refused by Windows at the return to the game");
+		else
+			MatchLog::event("resolution: no answer for %d s", TIME_OUT);
 		TheWindowManager->winDestroy(box);
 		DeclineResolution();
 	}
