@@ -781,18 +781,12 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
     if( draw && draw->getReceivesDynamicLights() )
     {
 		  // dynamic lights
-		  RefRenderObjListIterator dynaLightIt(&m_dynamicLightList);
-		  for (dynaLightIt.First(); !dynaLightIt.Is_Done(); dynaLightIt.Next())
+		  for (const BurningLight &burning : m_burningLights)
 		  {
-			  W3DDynamicLight* pDyna = (W3DDynamicLight*)dynaLightIt.Peek_Obj();
-			  if (!pDyna->isEnabled()) {
+			  if (burning.isPoint && !Spheres_Intersect(sph, burning.sphere)) {
 				  continue;
 			  }
-			  SphereClass lSph = pDyna->Get_Bounding_Sphere();
-			  if (pDyna->Get_Type() == LightClass::POINT && !Spheres_Intersect(sph, lSph)) {
-				  continue;
-			  }
-			  lightEnv.Add_Light(*(LightClass*)dynaLightIt.Peek_Obj());
+			  lightEnv.Add_Light(*burning.light);
 		  }
     }
 
@@ -1142,6 +1136,8 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 			it.Peek_Obj()->On_Frame_Update();
 		}
 	}
+
+	collectBurningDynamicLights();
 
 	//terrain needs to be rendered first
 	if (terrainObject)	// Don't check visibility - terrain is always visible. jba.
@@ -1734,6 +1730,32 @@ W3DDynamicLight * RTS3DScene::getADynamicLight()
 void RTS3DScene::removeDynamicLight(W3DDynamicLight * obj)
 {
 	m_dynamicLightList.Remove(obj);
+	m_burningLights.clear();
+}
+
+//=============================================================================
+// RTS3DScene::collectBurningDynamicLights
+//=============================================================================
+/** Collects the enabled dynamic lights once per picture. Burnt out lights stay in the list for reuse, and in a large
+	* battle walking over all of them for every single object took more than half of the time. */
+//=============================================================================
+void RTS3DScene::collectBurningDynamicLights()
+{
+	m_burningLights.clear();
+
+	RefRenderObjListIterator it(&m_dynamicLightList);
+	for (it.First(); !it.Is_Done(); it.Next())
+	{
+		W3DDynamicLight *light = (W3DDynamicLight*)it.Peek_Obj();
+		if (light->isEnabled())
+		{
+			BurningLight burning;
+			burning.light = light;
+			burning.sphere = light->Get_Bounding_Sphere();
+			burning.isPoint = light->Get_Type() == LightClass::POINT;
+			m_burningLights.push_back(burning);
+		}
+	}
 }
 
 //=============================================================================

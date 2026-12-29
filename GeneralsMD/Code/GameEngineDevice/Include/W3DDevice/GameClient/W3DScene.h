@@ -34,6 +34,7 @@
 #pragma once
 
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
+#include <vector>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "WW3D2/scene.h"
@@ -106,9 +107,19 @@ protected:
 	void flagOccludedObjects(CameraClass * camera);
 	void flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo);
 	void updatePlayerColorPasses();
+	void collectBurningDynamicLights();
 
 protected:
+	/// A dynamic light that is enabled in the current picture
+	struct BurningLight
+	{
+		LightClass *light;
+		SphereClass sphere;
+		Bool isPoint;
+	};
+
 	RefRenderObjListClass	m_dynamicLightList;
+	std::vector<BurningLight> m_burningLights;	///< The enabled lights of m_dynamicLightList in the same order. Only valid while the scene is drawn.
 	Bool									m_drawTerrainOnly;
 	LightClass						*m_globalLight[LightEnvironmentClass::MAX_LIGHTS];				///< The global directional light (sun, moon) Applies to objects.
 	LightClass						*m_scratchLight; ///< a workspace for copying global lights and modifying // MLorenzen
