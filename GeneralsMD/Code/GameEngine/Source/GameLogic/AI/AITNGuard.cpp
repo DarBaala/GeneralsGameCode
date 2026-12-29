@@ -425,7 +425,9 @@ StateReturnType AITNGuardInnerState::update()
 		}
 	} else {
 		if (nemesis != teamVictim && teamVictim != nullptr) {
-			tunnels->updateNemesis(nemesis);
+			if (tunnels) {
+				tunnels->updateNemesis(nemesis);
+			}
 			getGuardMachine()->setNemesisID(teamVictim->getID());
 		}
 	}
