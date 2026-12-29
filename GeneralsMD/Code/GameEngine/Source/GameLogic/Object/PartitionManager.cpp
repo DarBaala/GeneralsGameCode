@@ -521,8 +521,23 @@ static Bool xy_collideTest_Circle_Circle(const CollideInfo *a, const CollideInfo
 /**
 	2d utility routine for rect collisions testing.
 */
+// Square of the distance between the center and the corner of a rectangle, as testRotatedPointsAgainstRect sees it.
+static Real rectCornerDistSqr(const CollideInfo *a)
+{
+	const Real major = a->geom.getMajorRadius();
+	const Real minor = (a->geom.getGeomType() == GEOMETRY_SPHERE) ? max(major, a->geom.getMinorRadius()) : a->geom.getMinorRadius();
+	return sqr(major) + sqr(minor);
+}
+
+//-----------------------------------------------------------------------------
 static Bool xy_collideTest_Rect_Rect(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)
 {
+	// Rectangles whose circles are clearly apart cannot touch. Most pairs of a crowd end here, without the sines and cosines
+	// below. The margin is far above the rounding of the exact test, so it can never answer differently.
+	const Real distSqr = sqr(a->position.x - b->position.x) + sqr(a->position.y - b->position.y);
+	if (distSqr > 2.02f * (rectCornerDistSqr(a) + rectCornerDistSqr(b)) + 1.0f)
+		return false;
+
 	Coord2D pts[4];
 	Coord2D avg; avg.x = avg.y = 0.0f;
 	Int avgTot = 0;
