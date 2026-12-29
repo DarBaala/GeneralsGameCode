@@ -36,6 +36,7 @@
 
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include <assert.h>
+#include <xmmintrin.h>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "WWLib/always.h"
@@ -130,14 +131,23 @@ static Real beZ;
 
 // The shadow volumes of all meshes of a frame, in world space, so that they are copied once and drawn with
 // a few calls instead of two copies and two calls for every mesh.
+struct ShadowVolumePiece
+{
+	const SHADOW_STATIC_VOLUME_VERTEX *vertices;
+	const UnsignedShort *indices;
+	const Matrix3D *transform;
+	Int numVertices;
+	Int numIndices;
+};
 struct ShadowVolumeBatch
 {
-	ShadowVolumeBatch() : vertexBuffer(nullptr), indexBuffer(nullptr) {}
+	ShadowVolumeBatch() : vertexBuffer(nullptr), indexBuffer(nullptr), numVertices(0), numIndices(0) {}
 
 	DX8VertexBufferClass *vertexBuffer;
 	DX8IndexBufferClass *indexBuffer;
-	std::vector<SHADOW_DYNAMIC_VOLUME_VERTEX> vertices;
-	std::vector<UnsignedShort> indices;
+	std::vector<ShadowVolumePiece> pieces;	///<what is written to the buffers when the batch is drawn
+	size_t numVertices;
+	size_t numIndices;
 };
 static const size_t SHADOW_BATCH_VERTICES = 32768;
 static const size_t SHADOW_BATCH_INDICES = 65535;	//the buffer class counts with 16 bits
@@ -1348,43 +1358,79 @@ void W3DVolumetricShadow::RenderVolume(Int meshIndex, Int lightIndex)
 	}
 }
 
-/** Moves a shadow volume to world space and adds it to the batches of this frame. */
+/** Adds a shadow volume to the batches of this frame. The data and the transform must stay as they are until the batches are drawn. */
 static void appendShadowVolume(const SHADOW_STATIC_VOLUME_VERTEX *source, size_t numVerts, const UnsignedShort *sourceIndex, size_t numIndex, const Matrix3D &m)
 {
 	if (numVerts > SHADOW_BATCH_VERTICES || numIndex > SHADOW_BATCH_INDICES)
 		return;
 
 	if (numShadowVolumeBatches == 0
-		|| shadowVolumeBatches[numShadowVolumeBatches-1].vertices.size() + numVerts > SHADOW_BATCH_VERTICES
-		|| shadowVolumeBatches[numShadowVolumeBatches-1].indices.size() + numIndex > SHADOW_BATCH_INDICES)
+		|| shadowVolumeBatches[numShadowVolumeBatches-1].numVertices + numVerts > SHADOW_BATCH_VERTICES
+		|| shadowVolumeBatches[numShadowVolumeBatches-1].numIndices + numIndex > SHADOW_BATCH_INDICES)
 	{
 		if (numShadowVolumeBatches == shadowVolumeBatches.size())
 			shadowVolumeBatches.push_back(ShadowVolumeBatch());
-		shadowVolumeBatches[numShadowVolumeBatches].vertices.clear();
-		shadowVolumeBatches[numShadowVolumeBatches].indices.clear();
+		shadowVolumeBatches[numShadowVolumeBatches].pieces.clear();
+		shadowVolumeBatches[numShadowVolumeBatches].numVertices = 0;
+		shadowVolumeBatches[numShadowVolumeBatches].numIndices = 0;
 		numShadowVolumeBatches++;
 	}
 	ShadowVolumeBatch &batch = shadowVolumeBatches[numShadowVolumeBatches-1];
 
-	const size_t firstVertex = batch.vertices.size();
-	batch.vertices.resize(firstVertex + numVerts);
-	SHADOW_DYNAMIC_VOLUME_VERTEX *vertex = &batch.vertices[firstVertex];
-	for (size_t i=0; i<numVerts; i++)
-	{
-		const SHADOW_STATIC_VOLUME_VERTEX &v = source[i];
-		vertex[i].x = m[0][0]*v.x + m[0][1]*v.y + m[0][2]*v.z + m[0][3];
-		vertex[i].y = m[1][0]*v.x + m[1][1]*v.y + m[1][2]*v.z + m[1][3];
-		vertex[i].z = m[2][0]*v.x + m[2][1]*v.y + m[2][2]*v.z + m[2][3];
-#ifdef SV_DEBUG
-		vertex[i].diffuse=(rand()%255) | ((rand()%255)<<8) | ((rand()%255)<<16);
-#endif
-	}
+	const ShadowVolumePiece piece = { source, sourceIndex, &m, (Int)numVerts, (Int)numIndex };
+	batch.pieces.push_back(piece);
+	batch.numVertices += numVerts;
+	batch.numIndices += numIndex;
+}
 
-	const size_t firstIndex = batch.indices.size();
-	batch.indices.resize(firstIndex + numIndex);
-	UnsignedShort *index = &batch.indices[firstIndex];
-	for (size_t i=0; i<numIndex; i++)
-		index[i] = (UnsignedShort)(sourceIndex[i] + firstVertex);
+/** Writes the vertices of a batch in world space. */
+static void writeShadowVolumeVertices(const ShadowVolumeBatch &batch, SHADOW_DYNAMIC_VOLUME_VERTEX *vertex)
+{
+	for (size_t p=0; p<batch.pieces.size(); p++)
+	{
+		const ShadowVolumePiece &piece = batch.pieces[p];
+		const SHADOW_STATIC_VOLUME_VERTEX *source = piece.vertices;
+		const Matrix3D &m = *piece.transform;
+		Int i = 0;
+#ifndef SV_DEBUG
+		// All three coordinates at once. This writes four floats, so the last vertex is left to the loop below.
+		const __m128 column0 = _mm_setr_ps(m[0][0], m[1][0], m[2][0], 0.0f);
+		const __m128 column1 = _mm_setr_ps(m[0][1], m[1][1], m[2][1], 0.0f);
+		const __m128 column2 = _mm_setr_ps(m[0][2], m[1][2], m[2][2], 0.0f);
+		const __m128 column3 = _mm_setr_ps(m[0][3], m[1][3], m[2][3], 0.0f);
+		for (; i<piece.numVertices-1; i++)
+		{
+			__m128 sum = _mm_mul_ps(column0, _mm_set1_ps(source[i].x));
+			sum = _mm_add_ps(sum, _mm_mul_ps(column1, _mm_set1_ps(source[i].y)));
+			sum = _mm_add_ps(sum, _mm_mul_ps(column2, _mm_set1_ps(source[i].z)));
+			_mm_storeu_ps(&vertex[i].x, _mm_add_ps(sum, column3));
+		}
+#endif
+		for (; i<piece.numVertices; i++)
+		{
+			const SHADOW_STATIC_VOLUME_VERTEX &v = source[i];
+			vertex[i].x = m[0][0]*v.x + m[0][1]*v.y + m[0][2]*v.z + m[0][3];
+			vertex[i].y = m[1][0]*v.x + m[1][1]*v.y + m[1][2]*v.z + m[1][3];
+			vertex[i].z = m[2][0]*v.x + m[2][1]*v.y + m[2][2]*v.z + m[2][3];
+#ifdef SV_DEBUG
+			vertex[i].diffuse=(rand()%255) | ((rand()%255)<<8) | ((rand()%255)<<16);
+#endif
+		}
+		vertex += piece.numVertices;
+	}
+}
+
+static void writeShadowVolumeIndices(const ShadowVolumeBatch &batch, UnsignedShort *index)
+{
+	UnsignedInt firstVertex = 0;
+	for (size_t p=0; p<batch.pieces.size(); p++)
+	{
+		const ShadowVolumePiece &piece = batch.pieces[p];
+		for (Int i=0; i<piece.numIndices; i++)
+			index[i] = (UnsignedShort)(piece.indices[i] + firstVertex);
+		index += piece.numIndices;
+		firstVertex += piece.numVertices;
+	}
 }
 
 void W3DVolumetricShadow::RenderMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform)
@@ -1468,13 +1514,13 @@ static void drawShadowVolumeBatches(Bool copy)
 			DX12BufferClass *indexBuffer=batch.indexBuffer->Get_DX12_Buffer();
 			if (vertexBuffer == nullptr || indexBuffer == nullptr)
 				continue;
-			const unsigned vertexBytes = (unsigned)(batch.vertices.size()*sizeof(batch.vertices[0]));
-			const unsigned indexBytes = (unsigned)(batch.indices.size()*sizeof(batch.indices[0]));
+			const unsigned vertexBytes = (unsigned)(batch.numVertices*sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
+			const unsigned indexBytes = (unsigned)(batch.numIndices*sizeof(UnsignedShort));
 			if (void *data = vertexBuffer->Lock(0,vertexBytes,true))
-				memcpy(data,&batch.vertices[0],vertexBytes);
+				writeShadowVolumeVertices(batch,(SHADOW_DYNAMIC_VOLUME_VERTEX *)data);
 			vertexBuffer->Unlock();
 			if (void *data = indexBuffer->Lock(0,indexBytes,true))
-				memcpy(data,&batch.indices[0],indexBytes);
+				writeShadowVolumeIndices(batch,(UnsignedShort *)data);
 			indexBuffer->Unlock();
 		}
 		if (batch.vertexBuffer == nullptr || batch.indexBuffer == nullptr)
@@ -1485,8 +1531,8 @@ static void drawShadowVolumeBatches(Bool copy)
 		DX8Wrapper::Set_Stream_Source_Raw(0,batch.vertexBuffer,sizeof(SHADOW_DYNAMIC_VOLUME_VERTEX));
 		if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 		{
-			const Int numPolys = (Int)(batch.indices.size()/3);
-			const Int numVerts = (Int)batch.vertices.size();
+			const Int numPolys = (Int)(batch.numIndices/3);
+			const Int numVerts = (Int)batch.numVertices;
 			Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
 			DX8Wrapper::Draw_Indexed_Primitive_Raw(D3DPT_TRIANGLELIST,0,numVerts,0,numPolys);
 		}
