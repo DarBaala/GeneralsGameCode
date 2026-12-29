@@ -121,7 +121,7 @@ class W3DVolumetricShadow	: public Shadow
 		// called once per frame, updates shadow volume when necessary
 		void Update();
 		void updateVolumes(Real zoffset);	///<update shadow volumes of all meshes in this model
-		void updateMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform, const AABoxClass &meshBox, float floorZ);///<update shadow volume of this mesh.
+		void updateMeshVolume(Int meshIndex, Int lightIndex, const RenderObjClass *mesh, float floorZ);///<update shadow volume of this mesh.
 
 		// rendering interface
 		void RenderVolume(Int meshIndex, Int lightIndex);	///<renders a specific volume from the model hierarchy

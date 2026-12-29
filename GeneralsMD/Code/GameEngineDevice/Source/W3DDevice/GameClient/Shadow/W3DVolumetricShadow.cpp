@@ -1761,6 +1761,7 @@ void W3DVolumetricShadow::updateVolumes(Real zoffset)
 	DEBUG_ASSERTCRASH(hlod != nullptr,("updateVolumes : hlod is null!"));
 
 	Bool parentVis=m_robj->Is_Really_Visible();
+	const Real floorZ=m_robj->Get_Position().Z - zoffset;
 
 	for( i = 0; i < MAX_SHADOW_LIGHTS; i++ )
 	{
@@ -1781,7 +1782,7 @@ void W3DVolumetricShadow::updateVolumes(Real zoffset)
 				/**@todo: Getting the transform of the mesh may be forcing a full hierarchy evaluation.
 					Expensive for off-screen models... do we really need this?	*/
 				//Extend floor of model by 'zoffset' to compensate for flying units.
-				updateMeshVolume(j, i, &mesh->Get_Transform(), mesh->Get_Bounding_Box(),m_robj->Get_Position().Z - zoffset);
+				updateMeshVolume(j, i, mesh, floorZ);
 				//update visibility if not set yet
 				if (m_shadowVolume[i][j])
 				{
@@ -1844,8 +1845,9 @@ static Vector3 getRowXYZ(const Matrix4x4& matrix, Int row)
 
 /*floorZ is the assumed ground height below the model.  The code will try to extrude shadows just long enough to hit this point in order
 to reduce fill rate usage.*/
-void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const Matrix3D *meshXform, const AABoxClass &meshBox, float floorZ )
+void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const RenderObjClass *mesh, float floorZ )
 {
+	const Matrix3D *meshXform = &mesh->Get_Transform();
 	Vector3 lightPosObject;
 	Matrix4x4 worldToObject;
 	Vector3 objectCenter;
@@ -1859,7 +1861,6 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 	Bool isMeshRotating = false;	//flag if mesh has rotated since last update. Translation doesn't matter for infinite light source.
 	Bool isLightMoving = false;	//flag if light has moved since last update.
 
-	Matrix4x4 objectToWorld(*meshXform);
 	Matrix4x4 *prevXForm=&m_objectXformHistory[ lightIndex ][meshIndex];
 
 	//
@@ -1916,7 +1917,8 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 	for (Int rowIndex = 0; rowIndex < 3; ++rowIndex)
 	{
 		const Vector3 prevRow = getRowXYZ(*prevXForm, rowIndex);
-		const Vector3 currRow = getRowXYZ(objectToWorld, rowIndex);
+		const Vector4& currRow4 = (*meshXform)[rowIndex];
+		const Vector3 currRow(currRow4.X, currRow4.Y, currRow4.Z);
 		if (fabs(Vector3::Dot_Product(prevRow, currRow)) < cosAngleToCare)
 		{
 			isMeshRotating = true;
@@ -1977,6 +1979,7 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 		// system change, not the translations
 		//
 		Real det;
+		Matrix4x4 objectToWorld(*meshXform);
 		Matrix4x4::Inverse(&worldToObject, &det, &objectToWorld);
 
 		// find out light position in object space
@@ -1985,7 +1988,7 @@ void W3DVolumetricShadow::updateMeshVolume(Int meshIndex, Int lightIndex, const 
 		//Updating shadow volumes is expensive, so verify that this volume is even visible.
 
 		//Generate bounding box around shadow volume by extruding AABB corners
-		AABoxClass box(meshBox);	//copy current mesh bounding box (will be smaller than shadow box).
+		AABoxClass box(mesh->Get_Bounding_Box());	//copy current mesh bounding box (will be smaller than shadow box).
 		SphereClass sphere;			//rough bounding sphere of shadow volume - based on box.
 		Vector3 Corners[8];
 		Vector3 lightRay;
