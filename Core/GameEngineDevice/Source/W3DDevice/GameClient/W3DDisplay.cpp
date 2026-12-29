@@ -829,7 +829,8 @@ static void logListedCards(AsciiString *text)
 }
 
 // Writes a line for each graphics card that Windows knows into the log, adds it to the text, and gives the name of the
-// best card that is not the one the message names. Empty when there is no other.
+// best card that is not the one the message names. Empty when there is no other in the computer: Windows remembers each card
+// that was ever there, and a player with a new one should not look for the old one.
 static std::wstring logKnownCards(AsciiString &text)
 {
 	std::vector<DisplayCards::Card> cards = DisplayCards::read();
@@ -853,7 +854,7 @@ static std::wstring logKnownCards(AsciiString &text)
 		MatchLog::event("Windows knows the graphics card %s", line.str());
 		text.concat("; Windows knows ");
 		text.concat(line);
-		if (other.empty() && (card.vendor != vendor || card.device != device))
+		if (other.empty() && card.state != DisplayCards::NOT_PRESENT && (card.vendor != vendor || card.device != device))
 			other = card.name;
 	}
 	return other;
