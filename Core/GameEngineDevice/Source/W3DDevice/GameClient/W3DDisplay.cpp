@@ -1055,6 +1055,15 @@ void W3DDisplay::init()
 			case 0:
 			{
 				// set our default width and height and bit depth
+				Int xres = TheGlobalData->m_xResolution;
+				Int yres = TheGlobalData->m_yResolution;
+				if (!getWindowed() && DX8Wrapper::Limit_To_Screen(xres, yres))
+				{
+					MatchLog::event("The screen cannot show %dx%d, the game uses %dx%d", TheGlobalData->m_xResolution,
+						TheGlobalData->m_yResolution, xres, yres);
+					TheWritableGlobalData->m_xResolution = xres;
+					TheWritableGlobalData->m_yResolution = yres;
+				}
 				setWidth( TheGlobalData->m_xResolution );
 				setHeight( TheGlobalData->m_yResolution );
 				setBitDepth( DEFAULT_DISPLAY_BIT_DEPTH );

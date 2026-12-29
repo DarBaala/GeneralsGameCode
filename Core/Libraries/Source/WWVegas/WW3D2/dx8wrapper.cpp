@@ -859,6 +859,34 @@ void DX8Wrapper::Set_Display_Mode_Active(bool active)
 	}
 }
 
+// TheSuperHackers @bugfix DarBaala 30/12/2026 A size that is larger than the screen and no mode of it leaves most of the menu
+// outside of the screen, also the settings where the player could correct it. That happens when the monitor was another one
+// when the size was stored. Gives the size of the screen then and returns true. Nothing is changed on the screen here.
+bool DX8Wrapper::Limit_To_Screen(int &width, int &height)
+{
+	MONITORINFOEX mi;
+	mi.cbSize = sizeof(mi);
+	if (!::GetMonitorInfo(::MonitorFromWindow(_Hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+		return false;
+	}
+	const int screen_width = mi.rcMonitor.right - mi.rcMonitor.left;
+	const int screen_height = mi.rcMonitor.bottom - mi.rcMonitor.top;
+	if (width <= screen_width && height <= screen_height) {
+		return false;
+	}
+	DEVMODE dm = { 0 };
+	dm.dmSize = sizeof(dm);
+	dm.dmPelsWidth = width;
+	dm.dmPelsHeight = height;
+	dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+	if (::ChangeDisplaySettingsEx(mi.szDevice, &dm, nullptr, CDS_FULLSCREEN | CDS_TEST, nullptr) == DISP_CHANGE_SUCCESSFUL) {
+		return false;
+	}
+	width = screen_width;
+	height = screen_height;
+	return true;
+}
+
 void DX8Wrapper::Restore_Display_Mode_After_Crash()
 {
 	Restore_Desktop_Display_Mode();
