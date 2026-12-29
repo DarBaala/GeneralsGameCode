@@ -17,6 +17,7 @@ static const wchar_t *const LOG_LINES[] = {
         L"longest wait of a line for the disk {n} ms[; frame limit {n} (set {n})[, waiting for players][; [this computer slot {n}, router {n}"
         L"[*, slot {n}[ (quitting)]: {=no packet yet|last packet}[ {n} s ago, latency {n}]]]]]",
     L"side file not {=deleted|written}: error {n}",
+    L"the start ends here: {=the game runs already|no window for the game}",
     // sound
     L"sound: muted, reason {=MuteAudioReason_WindowFocus}",
     L"sound: on again, music {n}, effects {n}, 3D {n}, voices {n}",

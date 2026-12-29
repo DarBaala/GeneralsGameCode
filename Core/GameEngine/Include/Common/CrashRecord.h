@@ -58,7 +58,8 @@ namespace CrashRecord
 	bool isFatal();
 
 	/// The very last thing of a normal end. Exit code 0 writes state=clean_exit, others state=fatal unless that was written already.
-	void finish(int exitCode);
+	/// An end before the game began gives its reason (end=...): the end of a second start is no error and no crash report.
+	void finish(int exitCode, const char *endReason = nullptr);
 
 	/// Gives the calling thread room to handle its own stack overflow.
 	void guardThreadStack();

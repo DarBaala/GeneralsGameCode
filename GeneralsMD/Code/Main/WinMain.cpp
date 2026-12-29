@@ -926,6 +926,18 @@ static void installRuntimeErrorHandlers()
 	_set_abort_behavior( 0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT );
 }
 
+// TheSuperHackers @bugfix An end between the start of the crash reporter and the game was no normal end for the reporter: it
+// showed the crash window when the game was started twice at the same moment. Nothing went wrong, so the exit code is 0.
+static Int endBeforeGame(const char *reason)
+{
+#ifdef RTS_ENABLE_CRASHDUMP
+	MiniDumper::shutdownMiniDumper();
+#endif
+	CrashRecord::finish(0, reason);
+	MatchLog::shutdown();
+	return 0;
+}
+
 // WinMain ====================================================================
 /** Application entry point */
 //=============================================================================
@@ -1001,7 +1013,8 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// register windows class and create application window
 		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, TheGlobalData->m_windowed) == false)
 		{
-			return exitcode;
+			MatchLog::event("the start ends here: no window for the game");
+			return endBeforeGame("no window for the game");
 		}
 
 		// save our application instance for future use
@@ -1036,10 +1049,11 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 			}
 
 			DEBUG_LOG(("Generals is already running...Bail!"));
+			MatchLog::event("the start ends here: the game runs already");
 			delete TheVersion;
 			TheVersion = nullptr;
 			shutdownMemoryManager();
-			return exitcode;
+			return endBeforeGame("the game runs already");
 		}
 		DEBUG_LOG(("Create Generals Mutex okay."));
 
