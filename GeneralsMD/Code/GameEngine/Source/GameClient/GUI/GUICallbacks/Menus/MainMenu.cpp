@@ -927,7 +927,7 @@ static void showMenuPart(MenuPart part)
 		{ buttonSingleBack, PART_SINGLE, MenuText::BACK, MenuText::COUNT },
 		{ buttonRooms, PART_MULTIPLAYER, MenuText::FRIENDS, MenuText::FRIENDS_HINT },
 		{ buttonNetwork, PART_MULTIPLAYER, MenuText::LAN, MenuText::LAN_HINT },
-		{ buttonOnline, PART_MULTIPLAYER, MenuText::ONLINE, MenuText::ONLINE_HINT },
+		// ButtonOnline has no row and so stays hidden: its servers (EA, GameSpy) are gone for both games
 		{ buttonMultiBack, PART_MULTIPLAYER, MenuText::BACK, MenuText::COUNT },
 		{ buttonLoad, PART_LOADREPLAY, MenuText::LOAD_GAME, MenuText::LOAD_GAME_HINT },
 		{ buttonReplay, PART_LOADREPLAY, MenuText::LOAD_REPLAY, MenuText::LOAD_REPLAY_HINT },

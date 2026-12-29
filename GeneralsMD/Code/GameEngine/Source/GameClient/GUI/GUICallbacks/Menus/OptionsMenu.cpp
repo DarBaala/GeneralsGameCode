@@ -1188,7 +1188,6 @@ static const OptionsRow s_optionsRows[] =
 	{ SECTION_CONTROLS, &checkRetaliation, MenuStyle::SWITCH, MenuText::RETALIATION, MenuText::RETALIATION_HINT, 0.0f },
 	{ SECTION_CONTROLS, &checkNewPanel, MenuStyle::SWITCH, MenuText::NEW_PANEL, MenuText::NEW_PANEL_HINT, 0.0f },
 	{ SECTION_NETWORK, &comboBoxLANIP, MenuStyle::COMBO, MenuText::LAN_ADDRESS, MenuText::LAN_ADDRESS_HINT, 380.0f },
-	{ SECTION_NETWORK, &comboBoxOnlineIP, MenuStyle::COMBO, MenuText::ONLINE_ADDRESS, MenuText::ONLINE_ADDRESS_HINT, 380.0f },
 	{ SECTION_NETWORK, &textEntryFirewallPort, MenuStyle::ENTRY, MenuText::FIREWALL_PORT, MenuText::FIREWALL_PORT_HINT, 380.0f },
 	{ SECTION_NETWORK, &buttonFirewallRefresh, MenuStyle::BUTTON, MenuText::NAT, MenuText::NAT_HINT, 200.0f },
 };

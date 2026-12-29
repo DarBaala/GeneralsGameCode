@@ -755,7 +755,8 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 		TheLAN = NEW LANAPI();
 
 		OptionPreferences prefs;
-		UnsignedInt IP = prefs.getOnlineIPAddress();
+		// TheSuperHackers @tweak The address of the LAN, the only one that the settings still show.
+		UnsignedInt IP = prefs.getLANIPAddress();
 
 		IPEnumeration IPs;
 
