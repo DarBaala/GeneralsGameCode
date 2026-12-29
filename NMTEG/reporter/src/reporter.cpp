@@ -410,11 +410,14 @@ struct Game { DWORD pid = 0; HANDLE h = nullptr; ws exe, userdata, ver; ULONGLON
 
 // The game keeps its mark of the normal end only in CrashDumps. Where Windows refuses writing there (ransomware protection,
 // rights, full disk) every normal end would look like a crash. Such an end has exit code 0 and no record of the run at all.
-static bool normalEndWithoutRecord(const Game &g, DWORD code) {
+// The game begins its run log before the record: with neither of them it could write nothing, or it ended before it began.
+static ws findRunLog(const ws &userdata, DWORD pid, ULONGLONG createT, ULONGLONG exitT);
+static bool normalEndWithoutRecord(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG exitT) {
     if (code != 0) return false;
     const ws dir = addSlash(g.userdata) + L"CrashDumps\\"; WIN32_FIND_DATAW fd;
     HANDLE record = FindFirstFileW((dir + fmt(L"lastrun_%u.txt*", g.pid)).c_str(), &fd);   // and the .new the game writes first
     if (record != INVALID_HANDLE_VALUE) { FindClose(record); return false; }
+    if (findRunLog(g.userdata, g.pid, createT, exitT).empty()) return true;
     const ws probe = dir + fmt(L"probe_%u.tmp", g.pid);
     if (!makeDirs(dir) || !writeText(probe, L"x")) return true;
     DeleteFileW(probe.c_str()); return false;
@@ -1068,7 +1071,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     ws lastrun = addSlash(g.userdata) + L"CrashDumps\\" + fmt(L"lastrun_%u.txt", g.pid);
     auto kv = readKeyValues(lastrun, nullptr);
     if (code == 0 && (normalEnd || lower(kv[L"state"]) == L"clean_exit")) { DeleteFileW(lastrun.c_str()); return 0; }
-    if (normalEndWithoutRecord(g, code)) return 0;
+    if (normalEndWithoutRecord(g, code, createT, exitT)) return 0;
     Sleep(3000);   // Windows Error Reporting writes its events a moment after the end
     Report r; int rc = buildReport(g, code, createT, exitT, r);
     if (!r.noFiles) rebuildZip(r, false, L"");

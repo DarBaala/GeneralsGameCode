@@ -136,6 +136,17 @@ def deny(d):
 def allow(d):
     subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN, check=True)
 
+def short_log():
+    p = os.path.join(T, 'log_short.txt'); open(p, 'w', newline='').write('10:00:01.000 f1 match token made\r\n'); return p
+
+def norecord_cases():
+    log = short_log()
+    case('norecord', 'norecord', False, note='код 0, ни записи, ни журнала: ни окна, ни отчёта')
+    case('norecord_log', 'norecord', True, logs=['-log', log], note='код 0, записи нет, журнал есть, папка доступна: отчёт')
+    case('norecord_oldlog', 'norecord', False, logs=['-oldlog', log], note='код 0, записи нет, журнал только от другого запуска с тем же номером: ничего')
+    case('norecord_code1', 'norecord1', True, note='код 1, ни записи, ни журнала: отчёт')
+    case('norecord_av', 'norecordav', True, note='вылет, ни записи, ни журнала: отчёт')
+
 def noperm_cases():
     """Windows refuses writing into CrashDumps: the mark of the normal end is missing"""
     for name, mode, window, note in [('noperm_clean', 'clean', False, 'нет прав, обычный выход: ни окна, ни отчёта'),
@@ -148,6 +159,10 @@ def noperm_cases():
         rows.append((name, mode, '0x%08X' % (rc & 0xFFFFFFFF), 'окно: %s, код репортёра %s' % ('да' if shown else 'нет', reps), 'да' if fb else 'нет',
                      'OK' if shown == window and len(fb) == window and reps == ([11] if window else [0]) and not os.listdir(d + 'CrashDumps') else 'ОШИБКА', note))
         clear_fallback()
+    # Windows refuses only the records: the run log is there, the folder is tried
+    d = fresh('noperm_log'); clear_fallback(); log = short_log(); deny(d)
+    rc = run_dummy(d, 'norecord', ui=True, extra=['-norule'], opts=['-click', 'close'], logs=['-log', log]); reps, out = run_dummy.last; allow(d); fb = fallback_reports()
+    rows.append(('noperm_log', 'norecord', '0x%08X' % (rc & 0xFFFFFFFF), 'код репортёра %s' % reps, 'да' if fb else 'нет', 'OK' if reps == [0] and 'window=none' in out and not fb else 'ОШИБКА', 'журнал есть, в CrashDumps писать нельзя, обычный выход: ни окна, ни отчёта'))
     # a record from before the refusal, without the mark
     d = fresh('noperm_later'); clear_fallback()
     rc = [0]
@@ -166,7 +181,7 @@ def end_cases():
     case('end_code3', 'exit3', True, logs=end, note='событие есть, но код 3: отчёт')
     case('end_av', 'av', True, logs=end, note='событие есть, потом вылет: отчёт')
     case('end_clean', 'clean', False, logs=end, note='событие и отметка: ни окна, ни отчёта')
-    d = fresh('end_noperm'); clear_fallback(); deny(d); log = os.path.join(T, 'log_end.txt'); open(log, 'w', newline='').write('10:00:01.000 f1 match token made\r\n')
+    d = fresh('end_noperm'); clear_fallback(); deny(d); log = short_log()
     rc = run_dummy(d, 'clean', ui=True, extra=['-norule'], opts=['-click', 'close'], logs=end + ['-log', log]); reps, out = run_dummy.last; allow(d)
     rows.append(('end_noperm', 'clean', '0x%08X' % (rc & 0xFFFFFFFF), 'код репортёра %s' % reps, 'да' if fallback_reports() else 'нет', 'OK' if reps == [0] and 'window=none' in out and not fallback_reports() else 'ОШИБКА', 'событие есть, нет прав на запись: ни окна, ни отчёта'))
     clear_fallback()
@@ -375,7 +390,7 @@ def main():
     if 'log' in sys.argv:
         log_cases(); write_results(); return
     if 'noperm' in sys.argv:
-        for name, mode in (('nomark', 'exit0'), ('norecord', 'norecord')): case(name, mode, True)
+        case('nomark', 'exit0', True); norecord_cases()
         noperm_cases(); write_results(); return
     if 'end' in sys.argv:
         end_cases(); write_results(); return
@@ -397,9 +412,9 @@ def main():
         ('clean', 'clean', False, None, 'чистый выход: отметка и код 0'),
         ('clean3', 'clean3', True, None, 'отметка есть, но код 3: отчёт'),
         ('nomark', 'exit0', True, None, 'код 0, запись есть, отметки нет: отчёт'),
-        ('norecord', 'norecord', True, None, 'код 0, записи нет, папка доступна: отчёт'),
     ]:
         case(name, mode, exp, kill, note=note)
+    norecord_cases()
     noperm_cases()
     end_cases()
     # 2. reporter's own problems

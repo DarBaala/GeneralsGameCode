@@ -50,7 +50,7 @@ dump_small=<full path>   if the MiniDumper wrote CrashM...dmp
 dump_full=<full path>    if it wrote CrashF...dmp
 ```
 - **On a normal quit:** write `state=clean_exit` as the very last action before `ExitProcess`/return from `WinMain`, and flush it. This is the "clean exit" marker. A clean end is: marker present AND exit code 0. Anything else is a crash report.
-  - One exception: exit code 0, no `lastrun_<PID>.txt` at all, and the reporter cannot write into `CrashDumps` either. Then Windows refused the marker (ransomware protection, rights, full disk), and the end counts as clean.
+  - One exception: exit code 0 and no `lastrun_<PID>.txt` at all, and either there is no run log of this run (`Logs\run_*_pid<PID>.txt`, begun before the record) or the reporter cannot write into `CrashDumps`. Then Windows refused the marker (ransomware protection, rights, full disk), and the end counts as clean.
   - The same without the disk: right after the record, the game sets the event `Local\NMTEGReport_End_<PID>` (`OpenEventW` with `EVENT_MODIFY_STATE`), only after a normal end. The reporter makes the event as soon as it watches. Event set AND exit code 0 is a clean end, whatever the record says. An older game never sets it and an older reporter never makes it; then only the marker counts.
   - An end before the game began, because it runs already or has no window: a clean end as well, exit code 0, `end=<reason>` in the record.
 - **On a fatal path you catch:** write `state=fatal`, `reason=`, `where=`, the dump paths, then end as you do now. The exit code does not matter.

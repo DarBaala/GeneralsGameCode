@@ -3,7 +3,7 @@
 //   modes: av dumpav heap cookie stackov abort purecall wait exit1 exitprocess clean clean3 exit0 norecord quick
 //   -log: this text becomes the run log of this run; -oldlog: a log of 2020 with the same pid
 //   -end: sets the event of the normal end, as the game does
-//   exit0: code 0, the record says state=running; exit3: the same with code 3; norecord: code 0 and no record
+//   exit0: code 0, the record says state=running; exit3: the same with code 3; norecord: code 0 and no record; norecord1, norecordav: the same with code 1 and with a crash
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbghelp.h>
@@ -90,7 +90,7 @@ int wmain(int argc, wchar_t **argv) {
     if (oldLog) writeRunLog(oldLog, true);
     if (log) writeRunLog(log, false);
     if (rep && !startReporter(argc, argv, rep)) return 98;
-    if (mode != L"norecord") writeLastrun("running", "replay=\n");
+    if (mode.compare(0, 8, L"norecord")) writeLastrun("running", "replay=\n");
     if (mode == L"quick") { writeLastrun("clean_exit", nullptr); return 0; }
     Sleep(1500);   // the game runs a while
     if (end) setEnd();
@@ -98,7 +98,8 @@ int wmain(int argc, wchar_t **argv) {
     if (mode == L"clean3") { writeLastrun("clean_exit", nullptr); return 3; }
     if (mode == L"exit0" || mode == L"norecord") return 0;
     if (mode == L"exit3") return 3;
-    if (mode == L"av") { volatile int *p = nullptr; *p = 1; }
+    if (mode == L"norecord1") return 1;
+    if (mode == L"av" || mode == L"norecordav") { volatile int *p = nullptr; *p = 1; }
     if (mode == L"dumpav") { SetUnhandledExceptionFilter(dumpFilter); volatile int *p = nullptr; *p = 1; }
     if (mode == L"heap") { HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0); HANDLE h = HeapCreate(0, 0, 0); HeapSetInformation(h, HeapEnableTerminationOnCorruption, nullptr, 0);
                            void *p = HeapAlloc(h, 0, 64); HeapFree(h, 0, p); HeapFree(h, 0, p); char *q = (char *)HeapAlloc(h, 0, 64); memset(q - 32, 0x41, 200); HeapFree(h, 0, q); HeapDestroy(h); }
