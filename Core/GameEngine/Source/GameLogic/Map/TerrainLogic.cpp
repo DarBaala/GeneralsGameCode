@@ -1593,6 +1593,14 @@ PolygonTrigger *TerrainLogic::getTriggerAreaByName( AsciiString name )
 		if (name == trigName)
 			return pTrig;
 	}
+
+#if !RETAIL_COMPATIBLE_CRC
+	// TheSuperHackers @bugfix The map Twilight Flame misspells the outer perimeter of start position 5. Without the
+	// area, the skirmish AI at this position does not send most of its teams to attack.
+	if (name == "OuterPerimeter5")
+		return getTriggerAreaByName("OuterPerimter5");
+#endif
+
 	return nullptr;
 }
 
