@@ -7,7 +7,7 @@
 //   -noui: write the report, no window.  -lang ru|en.
 //   Test build only (NMTEG_TEST): the window only on an own hidden desktop (exit 40 on "Default"), no Explorer,
 //   no clipboard; -show <report dir>, -dpi N, -handtest <file>, -sendtest, -url http://127.0.0.1:..., -simdiskfull 1|2.
-//   Its fallback folders are "local" and "temp" next to its exe, never the ones of the player, where real reports lie.
+//   -cleanlog <file> <out> [cut] cleans a run log and ends. Its fallback folders are "local" and "temp" next to its exe, never the ones of the player, where real reports lie.
 //   Release: one report window at a time on the PC; another crash while it is open or within 2 minutes -> report written quietly.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -23,6 +23,7 @@
 #include <vector>
 #include <map>
 #include <algorithm>
+#include <functional>
 #include "../../../Core/GameEngine/Include/Common/DisplayCards.h"
 
 #pragma comment(lib, "user32")
@@ -100,7 +101,8 @@ static ws stripIPs(const ws &s) {   // a.b.c.d with every part 0..255 -> x.x.x.x
                 else { v = (v < 0 ? 0 : v) * 10 + (s[j] - L'0'); if (++digits > 3) ok = false; }
                 j++;
             }
-            if (v < 0 || v > 255) ok = false; else parts++;
+            if (v < 0 && parts == 4 && j > i + 1 && s[j - 2] != L'.') j--;    // "... 10.0.0.1." the full stop of a sentence
+            else if (v < 0 || v > 255) ok = false; else parts++;
             if (ok && parts == 4) { out += L"x.x.x.x"; i = j; continue; }
             out += s.substr(i, j - i); i = j; continue;
         }
@@ -381,6 +383,7 @@ struct Report {
     ws dir, zip, text, name, version, smallDump, fullDump, replayOrig, replayClean, exitName, lastrunCopy;
     ULONGLONG fullDumpSize = 0; int replayNames = 0; bool fallback = false, noFiles = false;
     DWORD exitCode = 0;
+    ws runLog, runLogEnd;   // the cleaned log of the run (runlog.txt in the zip) and its last lines for the letter
 };
 static std::map<ws, ws> readKeyValues(const ws &p, ws *raw) {
     std::map<ws, ws> m; std::vector<BYTE> d; if (!readFile(p, d, 65536)) return m;
@@ -414,6 +417,21 @@ static bool normalEndWithoutRecord(const Game &g, DWORD code) {
     const ws probe = dir + fmt(L"probe_%u.tmp", g.pid);
     if (!makeDirs(dir) || !writeText(probe, L"x")) return true;
     DeleteFileW(probe.c_str()); return false;
+}
+
+#include "runlog.h"
+
+static const size_t LETTER_LOG = 6000;      // characters of the end of the run log that stand in the letter itself
+static void takeRunLog(const Game &g, ULONGLONG createT, ULONGLONG exitT, Report &r, ws &t) {
+    const ws path = findRunLog(g.userdata, g.pid, createT, exitT);
+    if (path.empty()) { t += T(L"Журнал игры (Logs): нет журнала этого запуска\r\n", L"Game log (Logs): none of this run\r\n"); return; }
+    const RunLog log = readRunLog(path);
+    if (log.text.empty()) { t += T(L"Журнал игры (Logs): пуст или не читается\r\n", L"Game log (Logs): empty or not readable\r\n"); return; }
+    t += fmt(T(L"Журнал игры (Logs): %s, %s, в отчёте без личных данных%s, скрыто строк: %d\r\n", L"Game log (Logs): %s, %s, in the report without private data%s, lines left out: %d\r\n"),
+             baseName(path).c_str(), sizeText(log.size).c_str(), log.skipped ? T(L", начало и конец", L", start and end") : L"", log.leftOut);
+    r.runLog = log.text;
+    size_t from = log.text.size() > LETTER_LOG ? log.text.find(L'\n', log.text.size() - LETTER_LOG) + 1 : 0;
+    r.runLogEnd = log.text.substr(from);
 }
 
 static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG exitT, Report &r) {
@@ -455,6 +473,7 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     t += fmt(L"%s:\r\n", T(L"Последняя запись игры (lastrun)", L"Last game record (lastrun)"));
     if (lastrunRaw.empty()) t += T(L"  нет (игра не успела записать)\r\n", L"  none (the game did not write it)\r\n");
     else { ws lr = privacy(lastrunRaw, true); size_t a = 0; while (a < lr.size()) { size_t b = lr.find(L'\n', a); if (b == ws::npos) b = lr.size(); ws l = trim(lr.substr(a, b - a)); if (!l.empty()) t += L"  " + l + L"\r\n"; a = b + 1; } }
+    takeRunLog(g, createT, exitT, r, t);
     t += fmt(L"Windows: %s\r\n", windowsText().c_str());
     t += fmt(L"%s: %s\r\n", T(L"Процессор", L"CPU"), cpuText().c_str());
     t += fmt(L"%s: %llu MB, %s %llu MB, %s %llu MB\r\n", T(L"Память", L"Memory"), ms.ullTotalPhys / 1048576, T(L"свободно сейчас", L"free now"), ms.ullAvailPhys / 1048576,
@@ -473,6 +492,7 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     if (r.noFiles) return 12;
     writeText(r.dir + L"report.txt", t);
     if (!lastrunRaw.empty()) { r.lastrunCopy = r.dir + L"lastrun.txt"; writeText(r.lastrunCopy, privacy(lastrunRaw, true)); }
+    if (!r.runLog.empty()) writeText(r.dir + L"runlog.txt", r.runLog);
     if (!r.smallDump.empty()) {
         std::vector<BYTE> d;
         if (fileSize(r.smallDump) <= 64ULL * 1048576 && readFile(r.smallDump, d)) {
@@ -492,6 +512,7 @@ static std::vector<std::pair<ws, ws>> zipList(const Report &r, bool withReplay) 
     f.push_back({L"report.txt", r.dir + L"report.txt"});
     if (fileExists(r.dir + L"comment.txt")) f.push_back({L"comment.txt", r.dir + L"comment.txt"});
     if (!r.lastrunCopy.empty()) f.push_back({L"lastrun.txt", r.lastrunCopy});
+    if (fileExists(r.dir + L"runlog.txt")) f.push_back({L"runlog.txt", r.dir + L"runlog.txt"});
     if (!r.smallDump.empty()) f.push_back({baseName(r.smallDump), r.dir + baseName(r.smallDump)});
     if (withReplay && !r.replayClean.empty()) f.push_back({L"replay_clean.rep", r.replayClean});
     // MatchReturn.dat holds the match token and the addresses of friends: it never goes into a report,
@@ -585,10 +606,25 @@ static bool httpSend(const ws &url0, const bs &body, ws &err) {
     WinHttpCloseHandle(s);
     return ok;
 }
+static ws commentText(const Report &r) {
+    std::vector<BYTE> c; if (r.noFiles || !readFile(r.dir + L"comment.txt", c)) return ws();
+    bs cs((const char *)c.data(), c.size()); if (cs.compare(0, 3, "\xEF\xBB\xBF") == 0) cs.erase(0, 3); return widen(cs);
+}
+// The text of the letter, the same for sending, by hand and in the view "What will be sent". The server cuts it at 20000
+// characters, so the end of the run log takes only the room that is left.
+static ws letterText(const Report &r) {
+    static const size_t LETTER_MAX = 19500;
+    ws t = r.text; const ws c = commentText(r);
+    if (!c.empty()) t += ws(T(L"\r\nКомментарий игрока:\r\n", L"\r\nPlayer comment:\r\n")) + c + L"\r\n";
+    const ws title = r.zip.empty() ? T(L"\r\nКонец журнала игры:\r\n", L"\r\nEnd of the game log:\r\n") : T(L"\r\nКонец журнала игры (больше в файле runlog.txt):\r\n", L"\r\nEnd of the game log (more in the file runlog.txt):\r\n");
+    ws log = r.runLogEnd; const size_t room = t.size() + title.size() < LETTER_MAX ? LETTER_MAX - t.size() - title.size() : 0;
+    if (log.size() > room) { size_t p = log.find(L'\n', log.size() - room); log = p == ws::npos ? ws() : log.substr(p + 1); }
+    return log.empty() ? t : t + title + log;
+}
 static bool sendReport(Report &r, ws &err) {
     std::vector<BYTE> z; if (r.zip.empty() || !readFile(r.zip, z)) { err = T(L"архив не найден", L"zip not found"); return false; }
     if (z.size() > MAX_ZIP) { err = T(L"архив больше 5 МБ", L"zip larger than 5 MB"); return false; }
-    ws text = r.text; std::vector<BYTE> c; if (readFile(r.dir + L"comment.txt", c)) { bs cs((const char *)c.data(), c.size()); if (cs.compare(0, 3, "\xEF\xBB\xBF") == 0) cs.erase(0, 3); text += ws(T(L"\r\nКомментарий игрока:\r\n", L"\r\nPlayer comment:\r\n")) + widen(cs) + L"\r\n"; }
+    const ws text = letterText(r);
     bs body = "{\"app\":\"NMTEG\",\"version\":" + jsonStr(r.version) + ",\"text\":" + jsonStr(text) + ",\"fileName\":" + jsonStr(r.name) + ",\"zip\":\"" + b64(z) + "\"}";
     return httpSend(g_url, body, err);
 }
@@ -600,8 +636,7 @@ static void copyToClipboard(HWND w, const ws &t) {
 }
 // b) by hand: opens the folder with the zip selected, copies the text. Returns the message to show.
 static ws sendByHand(HWND w, Report &r) {
-    ws c; std::vector<BYTE> cb; if (readFile(r.dir + L"comment.txt", cb)) { bs cs((const char *)cb.data(), cb.size()); if (cs.compare(0, 3, "\xEF\xBB\xBF") == 0) cs.erase(0, 3); c = widen(cs); }
-    ws text = r.text + (c.empty() ? L"" : L"\r\n" + c);
+    const ws text = letterText(r);
     ws msg = r.zip.empty()
         ? fmt(T(L"Текст отчёта скопирован. Передайте его автору патча: %s.", L"The report text is in the clipboard. Give it to the author of the patch: %s."), CONTACT)
         : fmt(T(L"Папка с файлом %s открыта, файл выделен. Передайте его автору патча: %s.",
@@ -669,7 +704,7 @@ static void layout(HWND w, bool resizeWindow) {
 }
 static ws previewText() {
     Report &r = *g_r; ws t = T(L"Будет отправлено (только по кнопке «Отправить»):\r\n\r\n", L"This is sent (only when you press \"Send\"):\r\n\r\n");
-    t += r.text;
+    t += letterText(r);
     t += T(L"\r\nФайлы в архиве ", L"\r\nFiles in the zip ") + baseName(r.zip) + L":\r\n";
     bool rep = IsDlgButtonChecked(g_main, ID_REPLAY) == BST_CHECKED;
     for (auto &f : zipList(r, true)) {
@@ -677,10 +712,13 @@ static ws previewText() {
         t += fmt(L"  %s, %s\r\n", f.first.c_str(), sizeText(fileSize(f.second)).c_str());
     }
     if (!r.fullDump.empty()) t += fmt(L"\r\n%s: %s (%s)\r\n", T(L"Не отправляется, остаётся на диске", L"Not sent, stays on the disk"), baseName(r.fullDump).c_str(), sizeText(r.fullDumpSize).c_str());
+    if (!r.runLog.empty()) t += ws(T(L"\r\nЖурнал игры, файл runlog.txt:\r\n", L"\r\nGame log, the file runlog.txt:\r\n")) + r.runLog;
     t += T(L"\r\nОб этих данных: имя пользователя Windows и имя компьютера заменены на <USER> и <PC>, IP-адреса убраны. "
+           L"В журнале игры остаются только известные строки без имён, адресов, кодов комнат и переписки, остальные скрыты. "
            L"В повторе имена игроков заменены на Player1.., IP на 0. Малый дамп памяти (.dmp) содержит части памяти игры в момент вылета "
            L"и пути к файлам; имя пользователя и компьютера в нём затёрты, но другие данные из памяти игры могут остаться.\r\n",
            L"\r\nAbout this data: the Windows user name and computer name are replaced by <USER> and <PC>, IP addresses are removed. "
+           L"In the game log only known lines stay, without names, addresses, room codes and chat, the others are left out. "
            L"In the replay the player names are Player1.. and the IPs 0. The small memory dump (.dmp) holds parts of the game memory at the "
            L"crash and file paths; the user and computer names in it are blanked, other data from the game memory may remain.\r\n");
     t += fmt(T(L"Получатель: автор патча NMTEG, на почту (связь: %s)\r\n", L"Recipient: the author of the NMTEG patch, by e-mail (contact: %s)\r\n"), CONTACT);
@@ -889,6 +927,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"-dpi") g_forceDpi = (UINT)_wtoi(next().c_str());
         else if (a == L"-sendtest") g_sendTest = true;
         else if (a == L"-url") { ws u = next(); g_url = urlAllowed(u) ? u : L""; }
+        else if (a == L"-cleanlog") {
+            const ws in = next(), out = next(); g_logCut = next() == L"cut"; const RunLog log = readRunLog(in);
+            return writeText(out, log.text + fmt(L"left out: %d, bytes: %llu, part: %d\r\n", log.leftOut, log.size, log.skipped ? 1 : 0)) ? 0 : 3;
+        }
         else if (a == L"-simdiskfull") g_simDiskFull = _wtoi(next().c_str());
 #endif
         else if (a == L"-launch") { launchExe = next(); for (int k = i + 1; k < argc; k++) launchArgs += L" " + quoteArg(argv[k]); break; }

@@ -4,6 +4,8 @@
    EVERY start goes through deskrun.exe: own hidden desktop, the visible "Default" desktop is watched (violation = stop).
    python -I run_tests.py [one]  ->  results.md   ("one": only the av case, to prove nothing reaches "Default")"""
 import os, sys, subprocess, time, shutil, glob, json, threading, http.server, zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
+import log_tests
 T = os.environ.get('NMTEG_REPORTER_TEST') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'test')
 LOCAL = os.path.join(T, 'local')    # the fallback folder of the test build
 STOPS = [os.path.join(T, 'STOP'), r'C:\zh64\WINDOW_RUN']
@@ -69,9 +71,9 @@ def code_line(p):
             return l.split(':', 1)[1].strip()[:60]
     return '?'
 
-def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=()):
+def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=(), logs=()):
     o = list(opts) + (['-killroot', str(int(kill_after * 1000))] if kill_after else [])
-    rc, reps, out = desk([DUM, mode, '-userdata', d, '-rep', REP] + ([] if ui else ['-noui']) + list(extra), o)
+    rc, reps, out = desk([DUM, mode, '-userdata', d] + list(logs) + ['-rep', REP] + ([] if ui else ['-noui']) + list(extra), o)
     run_dummy.last = (reps, out)
     return rc
 
@@ -157,6 +159,87 @@ def noperm_cases():
                  'запись без отметки, потом прав не стало: окно и отчёт'))
     clear_fallback()
 
+def clean_lines(lines, cut=False):
+    """the lines as the reporter puts them into a report, one for one"""
+    result = []; src = os.path.join(T, 'clean_in.txt'); dst = os.path.join(T, 'clean_out.txt'); i = 0
+    while i < len(lines):
+        part = []; size = 0     # less than the reporter takes, so nothing falls out of the middle
+        while i < len(lines) and size < 60000: part.append(lines[i]); size += len(lines[i].encode('utf-8')) + 2; i += 1
+        open(src, 'wb').write(''.join(x + '\r\n' for x in part).encode('utf-8'))
+        rc = desk([REP, '-cleanlog', src, dst] + (['cut'] if cut else []))[0]
+        got = open(dst, encoding='utf-8-sig', newline='').read().split('\r\n')[:-2]
+        if rc != 0 or len(got) != len(part): sys.exit('cleanlog: code %s, %d lines for %d' % (rc, len(got), len(part)))
+        result += got
+    return result
+
+def logrules():
+    formats, unknown, good, private = log_tests.build(); out = '(left out)'
+    rows.append(('logrules', '', '', '%d видов строк в исходниках игры' % len(formats), 'без примера: %d' % len(unknown), 'ОШИБКА' if unknown or len(formats) < 150 else 'OK', 'новая строка журнала без правила: ' + '; '.join(unknown)))
+    got = clean_lines(good); lost = [g for g, r in zip(good, got) if out in r]
+    whole = sum(g == r for g, r in zip(good, got))
+    rows.append(('logkept', '', '', '%d обычных строк, %d без изменений' % (len(good), whole), 'скрыто: %d' % len(lost), 'ОШИБКА' if lost else 'OK', 'обычные строки остаются в отчёте ' + '; '.join(lost[:5])))
+    known = '\n'.join(got).lower()
+    def bad(line, secret):      # the whole secret, or a piece of it that no ordinary line has
+        l = line.lower(); s = secret.lower()
+        return s in l or any(s[i:i + 4] in l and s[i:i + 4] not in known for i in range(len(s) - 3))
+    got = clean_lines([p[0] for p in private]); leaked = [(p, r) for p, r in zip(private, got) if bad(r, p[2])]
+    hidden = sum(out in r for r in got)
+    rows.append(('logprivate', '', '', '%d строк с вымышленными данными' % len(private), 'утечек: %d' % len(leaked), 'ОШИБКА' if leaked else 'OK', 'имена, адреса, коды, id, почта, переписка: скрыто строк %d, заменено значений в %d' % (hidden, len(got) - hidden)))
+    # the same lines cut off inside the secret
+    seen = set(); cuts = []
+    for line, at, secret in private:
+        key = (line[:at], secret)
+        if key in seen or len(seen) % 5 and secret not in log_tests.OWN[:1]: seen.add(key); continue
+        seen.add(key)
+        for n in (4, len(secret) // 2, len(secret)): cuts.append((line[:at + n], secret))
+    got = clean_lines([c[0] for c in cuts], cut=True); cut_leaks = [(c, r) for c, r in zip(cuts, got) if bad(r, c[1])]
+    rows.append(('logcut', '', '', '%d обрезанных строк' % len(cuts), 'утечек: %d' % len(cut_leaks), 'ОШИБКА' if cut_leaks else 'OK', 'строка обрывается внутри личных данных'))
+    short = [g[:n] for g in good[::7] for n in range(len(log_tests.HEAD) + 1, len(g), 9)]; lost = sum(out in r for r in clean_lines(short, cut=True))
+    rows.append(('logcut_kept', '', '', '%d обрезанных обычных строк' % len(short), 'скрыто: %d' % lost, 'OK' if lost < len(short) // 20 else 'ОШИБКА', 'обрезанная обычная строка остаётся'))
+    with open(os.path.join(T, 'leaks.txt'), 'w', encoding='utf-8') as f:    # only in the test folder: may hold the real names
+        for p, r in leaked: f.write('%s\n    -> %s\n' % (p[0], r))
+        for c, r in cut_leaks: f.write('%s\n    -> %s\n' % (c[0], r))
+
+def zip_of(d):
+    z = glob.glob(d + 'CrashDumps\\Report-*.zip'); return zipfile.ZipFile(z[0]) if z else None
+
+def log_cases():
+    line = lambda n, t: '10:%02d:%02d.000 f%d %s\r\n' % (n // 60 % 60, n % 60, n, t)
+    def write(name, text): p = os.path.join(T, name); open(p, 'wb').write(text.encode('utf-8')); return p
+    ten = 'every 10 s: private 900 MB, free RAM 9000 MB, free commit 9000 MB, handles 700, GDI 20, USER 20, 60.0 fps, longest frame 20 ms, disk: 1 of 1 events flushed, 100 bytes in 1 flushes, replay 5 bytes in 1 flushes, 1 records, longest disk write 1 ms, longest wait of a line for the disk 1 ms'
+    normal = write('log_normal.txt', line(1, 'run starts: version 106eb134b (3.2.1), Zero Hour, pid 1, 2026-12-29') + line(2, 'map loads: Maps\\Golden Oasis\\Golden Oasis.map') + line(3, 'focus: lost to KapitanZelenyy.exe, the player switched, the game is in the task bar') +
+                   line(4, 'some new line of KapitanZelenyy') + '10:00:05.000 f5 repair 1 begins at fra')
+    other = write('log_other.txt', line(1, 'repair 77 begins at frame 7777 (full resync)'))
+    def run(name, logs, before=None, extra=()):
+        d = fresh(name)
+        if os.path.isdir(d + 'Logs'): shutil.rmtree(d + 'Logs')
+        if before: before(d)
+        t0 = time.time(); run_dummy(d, 'av', logs=logs, extra=extra); took = time.time() - t0
+        z = zip_of(d); names = z.namelist() if z else []
+        log = z.read('runlog.txt').decode('utf-8-sig') if 'runlog.txt' in names else None
+        return d, names, log, (open(reports(d)[0], encoding='utf-8-sig').read() if reports(d) else ''), took
+    # its own log, next to one of another run and one with the same pid from 2020; files that never go into a report lie near
+    def near(d):
+        os.makedirs(d + 'Logs'); shutil.copy(other, d + 'Logs\\run_20991231_235959_pid4.txt')
+        for f in ('MatchReturn.dat', 'Logs\\MatchReturn.dat', 'CrashDumps\\MatchReturn.dat', 'NMTEGReport.ini'): open(d + f, 'w').write('TAYNA')
+    d, names, log, rep, _ = run('log_own', ['-log', normal, '-oldlog', other], near)
+    data = b''.join(zip_of(d).read(n) for n in names)
+    ok = log and 'run starts: version 106eb134b (3.2.1)' in log and 'repair 1 begins at fra...' in log and 'lost to <other program>, the player switched' in log and '(left out)' in log and '7777' not in log
+    ok = ok and b'KapitanZelenyy' not in data and b'TAYNA' not in data and 'скрыто строк: 1' in rep + rep.replace('lines left out: 1', 'скрыто строк: 1') and not any('MatchReturn' in n or n.endswith('.ini') for n in names)
+    rows.append(('log_own', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал %d знаков' % len(log or ''), 'OK' if ok else 'ОШИБКА', 'журнал этого запуска, чужой и старый с тем же pid не взяты; MatchReturn.dat и ini не в архиве'))
+    d, names, log, rep, _ = run('log_other', ['-oldlog', other], near)
+    rows.append(('log_other', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None and '7777' not in rep else 'ОШИБКА', 'есть только журналы других запусков: не взяты'))
+    d, names, log, rep, _ = run('log_missing', [])
+    rows.append(('log_missing', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None and ('нет журнала' in rep or 'none of this run' in rep) else 'ОШИБКА', 'журнала нет: отчёт без него'))
+    d, names, log, rep, _ = run('log_empty', ['-log', write('log_empty.txt', '')])
+    rows.append(('log_empty', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None else 'ОШИБКА', 'пустой журнал'))
+    for name, count in (('log_400k', 1500), ('log_18m', 60000)):
+        big = write(name + '.txt', line(1, 'match token made') + ''.join(line(n, ten) for n in range(2, count)) + line(count, 'watchdog: the main thread works again'))
+        d, names, log, rep, took = run(name, ['-log', big]); lines = (log or '').splitlines()
+        ok = log and len(log) <= 113 * 1024 and len(log) > 90 * 1024 and lines[0].endswith('match token made') and lines[-1].endswith('works again') and sum(x.startswith('--') for x in lines) == 1 and '(left out)' not in log
+        rows.append((name, 'av', '', 'журнал %.1f МБ, весь тест %.1f с' % (os.path.getsize(big) / 1048576, took), 'в отчёте %d КБ, %d строк' % (len(log or '') // 1024, len(lines)), 'OK' if ok else 'ОШИБКА', 'большой журнал: начало и конец'))
+        os.remove(big)
+
 class Slow(H):
     delay = 6
     def do_GET(self):
@@ -215,6 +298,10 @@ def main():
         flat = sorted(sum([x[0] for x in res2], []))
         rows.append(('ui_two', 'av+heap', '', 'коды %s, окна %s' % (flat, [x[1] for x in res2]), '%d отчёта' % len(reports(d)), 'OK' if 41 in flat and len(reports(d)) == 2 else 'ОШИБКА', 'два вылета сразу: одно окно, второй отчёт молча'))
         write_results(); return
+    if 'logrules' in sys.argv:
+        logrules(); write_results(); return
+    if 'log' in sys.argv:
+        log_cases(); write_results(); return
     if 'noperm' in sys.argv:
         for name, mode in (('nomark', 'exit0'), ('norecord', 'norecord')): case(name, mode, True)
         noperm_cases(); write_results(); return
@@ -301,6 +388,8 @@ def main():
     m = open(d + 'hand.txt', encoding='utf-8-sig').read() if os.path.exists(d + 'hand.txt') else ''
     ok = 't.me/nmteg' in m and '.zip' in m and '0xC0000005' in m and 'mailto' not in m and '@' not in m.splitlines()[0]
     rows.append(('byhand', 'av', '', 'длина %d' % len(m), 'да' if m else 'нет', 'OK' if ok else 'ОШИБКА', 'запасной путь: передать файл вручную, без почты'))
+    logrules()
+    log_cases()
     ui_cases()
     close_during_send()
     write_results()
