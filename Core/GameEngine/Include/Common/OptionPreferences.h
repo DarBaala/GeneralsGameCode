@@ -128,6 +128,8 @@ public:
 	Bool getNewLight() const;
 	/// TheSuperHackers @feature Optional key CameraDrag: yes to drag the view with the held wheel button. No if absent.
 	Bool getCameraDrag() const;
+	/// TheSuperHackers @feature Optional key CameraZoomOut: how far the player can zoom out, in percent of the original game. 0 if absent.
+	Int getCameraZoomOutPercent() const;
 	/// TheSuperHackers @feature Optional key ShowFps: yes to show FPS and network delay in the corner. No if absent.
 	Bool getShowFps() const;
 	/// TheSuperHackers @feature Optional key NewBattlePanel: no for the original control bar in a match. The new one if absent.

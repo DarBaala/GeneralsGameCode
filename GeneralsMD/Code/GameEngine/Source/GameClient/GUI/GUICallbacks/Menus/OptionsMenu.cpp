@@ -125,6 +125,23 @@ static GameWindow *		checkNewPanel		= nullptr;	///< the same, see OptionPreferen
 static NameKeyType		checkCameraDragID	= NAMEKEY_INVALID;
 static GameWindow *		checkCameraDrag		= nullptr;
 
+static GameWindow *		sliderCameraZoomOut	= nullptr;	///< only in the new look
+static const Int			CAMERA_ZOOM_OUT_STEP	= 5;				///< percent between two positions of the slider
+static Int						s_cameraZoomOutShown	= 0;				///< position when the page was opened or saved
+
+/// The position for m_cameraZoomOutPercent, 0 gives the default of the game.
+static Int getCameraZoomOutPosition(Int percent)
+{
+	return REAL_TO_INT(((percent > 0 ? (Real)percent : View::getDefaultUserZoomOutPercent()) / CAMERA_ZOOM_OUT_STEP) + 0.5f);
+}
+
+static UnicodeString getCameraZoomOutText(Int position)
+{
+	UnicodeString text;
+	text.format(L"%d %%", position * CAMERA_ZOOM_OUT_STEP);
+	return text;
+}
+
 static NameKeyType		sliderScrollSpeedID	= NAMEKEY_INVALID;
 static GameWindow *		sliderScrollSpeed		= nullptr;
 
@@ -289,6 +306,8 @@ static void setDefaults()
 		GadgetCheckBoxSetChecked( checkNewLight, TRUE );
 	if (checkCameraDrag)
 		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
+	if (sliderCameraZoomOut)
+		GadgetSliderSetPosition( sliderCameraZoomOut, getCameraZoomOutPosition( 0 ) );
 	if (checkShowFps)
 		GadgetCheckBoxSetChecked( checkShowFps, FALSE );
 	if (checkNewPanel)
@@ -639,6 +658,29 @@ static void saveOptions()
 	{
 		TheWritableGlobalData->m_cameraDrag = GadgetCheckBoxIsChecked( checkCameraDrag );
 		(*pref)["CameraDrag"] = TheWritableGlobalData->m_cameraDrag ? "yes" : "no";
+	}
+
+	//-------------------------------------------------------------------------------------------------
+	// Limit of the zoom. The default has no key, so that it stays the one of each game (Zero Hour and Contra share this file).
+	if (sliderCameraZoomOut)
+	{
+		const Int position = GadgetSliderGetPosition( sliderCameraZoomOut );
+		if (position != s_cameraZoomOutShown)
+		{
+			const Bool isDefault = position == getCameraZoomOutPosition( 0 );
+			TheWritableGlobalData->m_cameraZoomOutPercent = isDefault ? 0 : position * CAMERA_ZOOM_OUT_STEP;
+			if (isDefault)
+				pref->erase( "CameraZoomOut" );
+			else
+			{
+				AsciiString prefString;
+				prefString.format( "%d", TheGlobalData->m_cameraZoomOutPercent );
+				(*pref)["CameraZoomOut"] = prefString;
+			}
+			s_cameraZoomOutShown = position;
+			if (TheGameLogic->isInGame() && TheTacticalView->getHeightAboveGround() > TheTacticalView->getUserMaxHeightAboveGround())
+				TheTacticalView->userZoom( 0.0f );
+		}
 	}
 
 	// TheSuperHackers @todo Add combo box ?
@@ -1181,6 +1223,7 @@ static const OptionsRow s_optionsRows[] =
 	{ SECTION_SOUND, &sliderSFXVolume, MenuStyle::SLIDER, MenuText::EFFECTS, MenuText::EFFECTS_HINT, 616.0f },
 	{ SECTION_SOUND, &sliderVoiceVolume, MenuStyle::SLIDER, MenuText::VOICE, MenuText::VOICE_HINT, 616.0f },
 	{ SECTION_CONTROLS, &sliderScrollSpeed, MenuStyle::SLIDER, MenuText::SCROLL_SPEED, MenuText::SCROLL_SPEED_HINT, 616.0f },
+	{ SECTION_CONTROLS, &sliderCameraZoomOut, MenuStyle::SLIDER, MenuText::CAMERA_ZOOM_OUT, MenuText::CAMERA_ZOOM_OUT_HINT, 616.0f },
 	{ SECTION_CONTROLS, &checkCameraWASD, MenuStyle::SWITCH, MenuText::CAMERA_WASD, MenuText::CAMERA_WASD_HINT, 0.0f },
 	{ SECTION_CONTROLS, &checkCameraDrag, MenuStyle::SWITCH, MenuText::CAMERA_WHEEL, MenuText::CAMERA_WHEEL_HINT, 0.0f },
 	{ SECTION_CONTROLS, &checkAlternateMouse, MenuStyle::SWITCH, MenuText::RIGHT_CLICK_ORDERS, MenuText::RIGHT_CLICK_ORDERS_HINT, 0.0f },
@@ -1338,6 +1381,8 @@ static void showOptionsControl(const MenuStyle::Page &page, const OptionsRow &ro
 	}
 	if (control == sliderTextureResolution)
 		look.value = getTextureSizeText;
+	else if (control == sliderCameraZoomOut)
+		look.value = getCameraZoomOutText;
 	control->winHide(FALSE);
 }
 
@@ -1412,6 +1457,7 @@ static void styleOptions(GameWindow *parent)
 	s_optionsParent = nullptr;
 	checkShowFps = nullptr;
 	checkNewPanel = nullptr;
+	sliderCameraZoomOut = nullptr;
 	if (!MenuStyle::isActive() || parent == nullptr)
 		return;
 	s_optionsParent = parent;
@@ -1422,6 +1468,19 @@ static void styleOptions(GameWindow *parent)
 		checkNewPanel = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckNewPanelNMTEG");
 	if (checkNewPanel != nullptr)
 		GadgetCheckBoxSetChecked(checkNewPanel, TheGlobalData->m_newBattlePanel);
+	// Values below the height at the start of a match would do nothing.
+	const Real startPercent = 100.0f * TheGlobalData->m_maxCameraHeight / View::OriginalMaxHeight;
+	const Int startPosition = REAL_TO_INT_CEIL(startPercent / CAMERA_ZOOM_OUT_STEP - 0.001f);
+	const Int lowestPosition = View::UserZoomOutPercentMin / CAMERA_ZOOM_OUT_STEP;
+	const Int highestPosition = View::UserZoomOutPercentMax / CAMERA_ZOOM_OUT_STEP;
+	// A MaxCameraHeight written by hand into Options.ini can start above the whole range.
+	sliderCameraZoomOut = MenuStyle::createSlider(parent, "OptionsMenu.wnd:SliderCameraZoomOutNMTEG",
+		startPosition > lowestPosition && startPosition < highestPosition ? startPosition : lowestPosition, highestPosition);
+	if (sliderCameraZoomOut != nullptr)
+	{
+		GadgetSliderSetPosition(sliderCameraZoomOut, getCameraZoomOutPosition(TheGlobalData->m_cameraZoomOutPercent));
+		s_cameraZoomOutShown = GadgetSliderGetPosition(sliderCameraZoomOut);
+	}
 	textEntryFirewallPort = getOptionsWindow("OptionsMenu.wnd:TextEntryFirewallPortOverride");
 
 	// the dark screen behind the old frame has no use any more

@@ -37,6 +37,7 @@
 #include "Common/GameLOD.h"
 #include "Common/GlobalData.h"
 #include "Common/OptionPreferences.h"
+#include "GameClient/View.h"
 
 #include "GameClient/ClientInstance.h"
 #include "GameClient/Display.h"
@@ -708,6 +709,13 @@ Bool OptionPreferences::getNewLight() const
 Bool OptionPreferences::getCameraDrag() const
 {
 	return getOptionalYesNo("CameraDrag") == 1;
+}
+
+Int OptionPreferences::getCameraZoomOutPercent() const
+{
+	OptionPreferences::const_iterator it = find("CameraZoomOut");
+	const Int percent = it != end() ? atoi(it->second.str()) : 0;
+	return percent > 0 ? clamp((Int)View::UserZoomOutPercentMin, percent, (Int)View::UserZoomOutPercentMax) : 0;
 }
 
 Bool OptionPreferences::getShowFps() const

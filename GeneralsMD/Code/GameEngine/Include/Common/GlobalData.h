@@ -127,6 +127,7 @@ public:
 	Bool m_showFps; ///< TheSuperHackers @feature Options.ini ShowFps: FPS and network delay in the corner of the screen. See InGameUI.
 	Bool m_newBattlePanel; ///< TheSuperHackers @feature Options.ini NewBattlePanel: the new control bar in a match.
 	Bool m_cameraDrag; ///< TheSuperHackers @feature Options.ini CameraDrag: the held wheel button drags the view. See LookAtTranslator.
+	Int m_cameraZoomOutPercent; ///< TheSuperHackers @feature Options.ini CameraZoomOut: 0 for the default limit. See View.
 	Int getDefaultRenderFpsLimit() const; ///< What the render fps limit is reset to: the Options.ini value if set, else the rate of the screen.
 	void applyRenderFpsLimitOption(); ///< Applies the Options.ini RenderFpsLimit to m_useFpsLimit, when it is set.
 	Int	m_chipSetType;	///<See W3DShaderManager::ChipsetType for options

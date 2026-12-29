@@ -188,6 +188,7 @@ W3DView::W3DView()
 	m_recalcCamera = false;
 	m_clipPlanesIncludeSkyBox = false;
 	m_highTerrainDrawSize = false;
+	m_farTerrainDrawSize = 0;
 
 }
 
@@ -2211,10 +2212,14 @@ void W3DView::scrollBy( const Coord2D *delta )
 		world.Y = worldEnd.Y - worldStart.Y;
 		world.Z = worldEnd.Z - worldStart.Z;
 
+		// TheSuperHackers @feature DarBaala 29/12/2026 Above the default zoom limit the way grows with the height, so that the
+		// picture moves as fast as at that limit.
+		const Real scale = max(1.0f, m_heightAboveGround / getDefaultUserMaxHeightAboveGround());
+
 		// scroll by delta
 		Coord2D pos = getPosition2D();
-		pos.x += world.X;
-		pos.y += world.Y;
+		pos.x += world.X * scale;
+		pos.y += world.Y * scale;
 		//DEBUG_LOG(("Delta %.2f, %.2f", world.X, world.Z));
 		setPosition2D(pos);
 
@@ -3823,6 +3828,13 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 		return false;
 	}
 
+	if (m_farTerrainDrawSize != 0 && m_isUserControlled)
+	{
+		dimensions.x = m_farTerrainDrawSize;
+		dimensions.y = m_farTerrainDrawSize;
+		return true;
+	}
+
 	const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
 
 	if ((cameraPitch > ViewDefaultLowPitchRadians && !m_highTerrainDrawSize) || !m_isUserControlled)
@@ -3851,6 +3863,16 @@ void W3DView::updateTerrain()
 		m_highTerrainDrawSize = true;
 	else if (m_currentHeightAboveGround < NormalTerrainMaxHeight * 0.95f)
 		m_highTerrainDrawSize = false;
+
+	// TheSuperHackers @feature DarBaala 29/12/2026 Above twice this height the draw size goes at once to the one of the limit that
+	// the player chose, so that the way up builds the buffers only once. The terrain never draws more than the map.
+	if (m_currentHeightAboveGround > NormalTerrainMaxHeight * 2)
+	{
+		const Int steps = REAL_TO_INT_CEIL(max(getUserMaxHeightAboveGround(), m_currentHeightAboveGround) / NormalTerrainMaxHeight);
+		m_farTerrainDrawSize = max(m_farTerrainDrawSize, 1 + (WorldHeightMap::NORMAL_DRAW_WIDTH - 1) * steps);
+	}
+	else if (m_currentHeightAboveGround < NormalTerrainMaxHeight * 2 * 0.95f)
+		m_farTerrainDrawSize = 0;
 
 	ICoord2D drawSize;
 

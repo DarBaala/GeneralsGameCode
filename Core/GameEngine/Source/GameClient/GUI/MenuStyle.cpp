@@ -1461,6 +1461,11 @@ static GameWindow *createGadget(GameWindow *parent, const char *name, UnsignedIn
 	instData.m_owner = parent;
 	if (style == GWS_CHECK_BOX)
 		gadget = TheWindowManager->gogoGadgetCheckbox(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, nullptr, FALSE);
+	else if (style == GWS_HORZ_SLIDER)
+	{
+		SliderData sliderData = {};
+		gadget = TheWindowManager->gogoGadgetSlider(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, &sliderData, nullptr, FALSE);
+	}
 	else
 		gadget = TheWindowManager->gogoGadgetPushButton(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, nullptr, FALSE);
 	if (gadget != nullptr)
@@ -1476,6 +1481,14 @@ GameWindow *createButton(GameWindow *parent, const char *name)
 GameWindow *createCheckBox(GameWindow *parent, const char *name)
 {
 	return createGadget(parent, name, GWS_CHECK_BOX);
+}
+
+GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int maxValue)
+{
+	GameWindow *slider = createGadget(parent, name, GWS_HORZ_SLIDER);
+	if (slider != nullptr)
+		TheWindowManager->winSendSystemMsg(slider, GSM_SET_MIN_MAX, minValue, maxValue);
+	return slider;
 }
 
 void setHint(GameWindow *window, const UnicodeString &hint)
