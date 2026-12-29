@@ -1197,20 +1197,16 @@ begin
   end;
 end;
 
-{ INIZH.big under another name, such as INIZH.big.bak. A plain copy of the one that is in use says nothing. }
+{ For a folder without INIZH.big: the same file under another name, such as INIZH.big.bak. }
 function FindRenamedIniZH(const Dir: String): String;
 var
   Find: TFindRec;
-  Used: Integer;
 begin
   Result := '';
-  if not FileSize(AddBackslash(Dir) + 'INIZH.big', Used) then
-    Used := 0;
   if FindFirst(AddBackslash(Dir) + '*INIZH*', Find) then
   try
     repeat
-      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0) and (CompareText(Find.Name, 'INIZH.big') <> 0) and (Find.SizeHigh = 0) and
-         (Find.SizeLow > 10485760) and (Find.SizeLow < 104857600) and (Integer(Find.SizeLow) <> Used) then
+      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0) and (Find.SizeHigh = 0) and (Find.SizeLow > 10485760) and (Find.SizeLow < 104857600) then
         Result := Find.Name;
     until (Result <> '') or not FindNext(Find);
   finally
@@ -1218,7 +1214,8 @@ begin
   end;
 end;
 
-{ '' when nothing speaks for another mod, otherwise the file that does. }
+{ '' when nothing speaks for another mod, otherwise the file that does. A backup such as INIZH.big.bak beside the INIZH.big in
+  use says nothing: the game does not open it. }
 function OtherModIn(Dir: String): String;
 var
   Names, Name: String;
@@ -1242,9 +1239,7 @@ begin
   if Result = '' then
     Result := FindOtherArchive(Dir, 6, IniZH);
   if Result <> '' then
-    Result := Copy(Result, Length(Dir) + 2, Length(Result))
-  else
-    Result := FindRenamedIniZH(Dir);
+    Result := Copy(Result, Length(Dir) + 2, Length(Result));
 end;
 
 { What the player is told about this folder; '' when nothing. NoGame: it cannot be used at all. }
