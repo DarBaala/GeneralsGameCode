@@ -6122,11 +6122,64 @@ struct LinePassableStruct
 	Bool centerInCell;
 	Bool blocked;
 	Bool allowPinched;
+	Bool havePrev;								///< The cells around prev are known to be free.
+	ICoord2D prev;
+	PathfindLayerEnum prevLayer;
 };
+
+/**
+ * Tells whether obj cannot stand at the next cell of a line because of other units or the edge of the map. The answer is the one
+ * of checkForMovement (false, an ally that stands or an enemy that stands), but the cells that were tested for the cell before
+ * on the line are not tested again: nothing changes during the walk, and it ends at the first cell that is not free.
+ */
+Bool Pathfinder::isNextLineCellBlocked(const Object *obj, const TCheckMovementInfo &info, Bool havePrev, const ICoord2D &prev)
+{
+	if (!obj)
+		return false;
+
+	const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	const ObjectID ignoreId = ai ? ai->getIgnoredObstacleID() : INVALID_ID;
+	const Int above = info.radius + (info.centerInCell ? 1 : 0);
+
+	for (Int i = info.cell.x - info.radius; i < info.cell.x + above; ++i)
+	{
+		const Bool columnTested = havePrev && i >= prev.x - info.radius && i < prev.x + above;
+		for (Int j = info.cell.y - info.radius; j < info.cell.y + above; ++j)
+		{
+			if (columnTested && j >= prev.y - info.radius && j < prev.y + above)
+				continue;
+
+			const PathfindCell *cell = getCell(info.layer, i, j);
+			if (!cell)
+				return true;	// off the map
+
+			const PathfindCell::CellFlags flags = cell->getFlags();
+			const Bool moving = flags == PathfindCell::UNIT_PRESENT_MOVING || flags == PathfindCell::UNIT_GOAL_OTHER_MOVING;
+			if (flags != PathfindCell::UNIT_PRESENT_FIXED && !(moving && info.considerTransient))
+				continue;
+
+			const ObjectID posUnit = cell->getPosUnit();
+			if (posUnit == obj->getID() || posUnit == ignoreId)
+				continue;
+
+			Object *unit = TheGameLogic->findObjectByID(posUnit);
+			if (!unit)
+				continue;
+
+#ifdef INFANTRY_MOVES_THROUGH_INFANTRY
+			if (obj->isKindOf(KINDOF_INFANTRY) && unit->isKindOf(KINDOF_INFANTRY))
+				continue;
+#endif
+			if (obj->getRelationship(unit) == ALLIES || !obj->canCrushOrSquish(unit, TEST_CRUSH_OR_SQUISH))
+				return true;
+		}
+	}
+	return false;
+}
 
 /*static*/ Int Pathfinder::linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData)
 {
-	const LinePassableStruct* d = (const LinePassableStruct*)userData;
+	LinePassableStruct* d = (LinePassableStruct*)userData;
 
 	Bool isCrusher = d->obj ? d->obj->getCrusherLevel() > 0 : false;
 	TCheckMovementInfo info;
@@ -6137,15 +6190,13 @@ struct LinePassableStruct
 	info.radius = d->radius;
 	info.considerTransient = d->blocked;
 	info.acceptableSurfaces = d->acceptableSurfaces;
-	if (!pathfinder->checkForMovement(d->obj, info))
+	if (pathfinder->isNextLineCellBlocked(d->obj, info, d->havePrev && d->prevLayer == info.layer, d->prev))
 	{
 		return 1;	// bail out
 	}
-
-	if (info.allyFixedCount || info.enemyFixed)
-	{
-		return 1;	// bail out
-	}
+	d->havePrev = true;
+	d->prev = info.cell;
+	d->prevLayer = info.layer;
 
 	if (!d->allowPinched && to->getPinched()) {
 		return 1; // bail out.
@@ -6300,6 +6351,7 @@ Bool Pathfinder::isLinePassable( const Object *obj, LocomotorSurfaceTypeMask acc
 	getRadiusAndCenter(obj, info.radius, info.centerInCell);
 	info.blocked = blocked;
 	info.allowPinched = allowPinched;
+	info.havePrev = false;
 
 	Int ret = iterateCellsAlongLine(startWorld, endWorld, layer, linePassableCallback, (void*)&info);
 	return ret == 0;

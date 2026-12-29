@@ -287,6 +287,7 @@ protected:
 	/// TheSuperHackers @performance checkForMovement inside one search: the answer for a ground cell is kept until the next
 	/// search, because nothing that it reads (cell flags, units, obstacles) changes while a search runs.
 	Bool checkForMovementInSearch(const Object *obj, TCheckMovementInfo &info);
+	Bool isNextLineCellBlocked(const Object *obj, const TCheckMovementInfo &info, Bool havePrev, const ICoord2D &prev);
 	void startMovementMemo();	///< call at the start of every search loop
 	/// TheSuperHackers @performance iterateCellsAlongLine with examineCellsCallback for a line on the ground. Every cell of a search
 	/// walks to the goal, mostly over the same cells: a cell that such a line cannot improve is passed without reading the cell.
