@@ -294,6 +294,7 @@ static UnicodeString s_roomsShownError;
 static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
 static Bool s_roomsReturnJoinAsked = FALSE;
 static Bool s_roomsLanAsGuest = FALSE;		///< the LAN of the room was started to ask the owner for its game
+static Bool s_roomsAfterMatch = FALSE;		///< a match of this room is over and the room goes on
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
 
@@ -412,7 +413,13 @@ static void hidePCName()
 /// An answer of the owner of an open room that asks for more than a message. FALSE: the usual message.
 Bool NetworkDirectConnectJoinRefused(Int reason)
 {
-	if (!s_roomsMode || !RoomLink::isOpen())
+	if (!s_roomsMode)
+		return FALSE;
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner still looks at the results of the match: roomsUpdate asks again until the
+	// next game is there, instead of a message every two seconds.
+	if (s_roomsAfterMatch && (reason == LANAPIInterface::RET_GAME_STARTED || reason == LANAPIInterface::RET_GAME_GONE))
+		return TRUE;
+	if (!RoomLink::isOpen())
 		return FALSE;
 	if (reason == LANAPIInterface::RET_BUSY || reason == LANAPIInterface::RET_CRC_MISMATCH)
 		return FALSE;
@@ -447,10 +454,23 @@ static void roomsDeleteLan()
 	s_roomsCodeShown = FALSE;
 }
 
+static UnicodeString roomsStatusText()
+{
+	const Int owner = RoomLink::getOwnerNumber();
+	const RoomLink::PeerState link = RoomLink::getPeerState(owner);
+	if (!s_roomsAfterMatch || !RoomLink::isInRoom() || owner == RoomLink::getMyNumber() || (TheLAN != nullptr && TheLAN->GetMyGame() != nullptr)
+			|| (link != RoomLink::PEER_DIRECT && link != RoomLink::PEER_RELAY))
+		return RoomLink::getStatusText();
+	UnicodeString code, text;
+	code.translate(RoomLink::getCode());
+	text.format(MenuText::get(MenuText::ROOM_NEXT_GAME), code.str());
+	return text;
+}
+
 static void roomsShowState()
 {
 	const RoomLink::State state = RoomLink::getState();
-	GadgetStaticTextSetText(staticLocalIP, RoomLink::getStatusText());
+	GadgetStaticTextSetText(staticLocalIP, roomsStatusText());
 	const Bool ready = state == RoomLink::STATE_READY || state == RoomLink::STATE_STARTING;
 	if (buttonHost)
 		buttonHost->winEnable(ready && s_roomsReturnCode.isEmpty());
@@ -487,7 +507,8 @@ static void roomsShowState()
 static void tellOpenRoom()
 {
 	const LANGameInfo *game = TheLAN->GetMyGame();
-	if (!RoomLink::isOpen() || game == nullptr || TheNetwork != nullptr)
+	// after a match the old game stays until the owner leaves the results
+	if (!RoomLink::isOpen() || game == nullptr || game->isGameInProgress() || TheNetwork != nullptr)
 		return;
 	Int players = 0, places = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -553,7 +574,7 @@ static void roomsUpdate()
 	else if (RoomLink::isInRoom() && TheNetwork == nullptr && staticLocalIP != nullptr)
 	{
 		// the text of a missing link changes with the time
-		const UnicodeString text = RoomLink::getStatusText();
+		const UnicodeString text = roomsStatusText();
 		if (text.compare(GadgetStaticTextGetText(staticLocalIP)) != 0)
 			GadgetStaticTextSetText(staticLocalIP, text);
 	}
@@ -593,6 +614,7 @@ static void roomsUpdate()
 		return;	// a match runs: the room may be gone for a while (RoomLink enters it again), the match goes on
 	if (state != RoomLink::STATE_IN_ROOM)
 	{
+		s_roomsAfterMatch = FALSE;
 		// out of the room (closed, helper gone): the game options screen leaves its game and comes back here, which ends the LAN
 		if (s_roomsLanStarted && TheLAN != nullptr && TheLAN->GetMyGame() != nullptr)
 		{
@@ -615,7 +637,13 @@ static void roomsUpdate()
 	if (me == owner && s_roomsLanAsGuest && TheLAN->GetMyGame() == nullptr && s_roomsGuestOf == 0)
 	{
 		// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner left before this player was in its game, so the room fell to this player.
-		// There is no game to wait for any more.
+		// There is no game to wait for any more. After a match the players know each other: the room goes on with a game of this player.
+		if (s_roomsAfterMatch)
+		{
+			MatchLog::event("rooms: the owner left after the match, the room goes on with this player as the owner");
+			roomsDeleteLan();
+			return;
+		}
 		MatchLog::event("rooms: the owner left before this player was in the game");
 		RoomLink::leave();
 		MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), UnicodeString(MenuText::get(MenuText::ROOM_CLOSED)), nullptr);
@@ -1029,6 +1057,8 @@ static void roomsInit(WindowLayout *layout)
 	{
 		if (RoomLink::getMatchCount() == s_roomsMatchCount || hostLeft)
 			RoomLink::leave();
+		else
+			s_roomsAfterMatch = TRUE;
 		roomsDeleteLan();
 	}
 	else if (!RoomLink::isInRoom())
