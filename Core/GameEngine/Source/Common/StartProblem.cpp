@@ -57,13 +57,14 @@ namespace
 		return leaf;
 	}
 
+	const char *const LANGUAGES[] = { "english", "german", "german2", "french", "spanish", "italian", "polish", "korean",
+		"chinese", "brazilian", "russian", "japanese" };
+
 	/// Archives of the original games of every edition: EnglishZH.big, AudioGermanZH.big, INI.big and so on.
 	Bool isOriginalArchive(const char *path)
 	{
 		static const char *const names[] = { "audio", "gensec", "ini", "maps", "music", "patch", "patchdata", "patchini", "patchwindow",
 			"shaders", "speech", "terrain", "textures", "w3d", "window" };
-		static const char *const languages[] = { "english", "german", "german2", "french", "spanish", "italian", "polish", "korean",
-			"chinese", "brazilian", "russian", "japanese" };
 		static const char *const spoken[] = { "", "audio", "speech", "w3d" };
 
 		std::string name = getLeaf(path);
@@ -81,9 +82,9 @@ namespace
 		}
 		for (size_t i = 0; i < ARRAY_SIZE(spoken); ++i)
 		{
-			for (size_t k = 0; k < ARRAY_SIZE(languages); ++k)
+			for (size_t k = 0; k < ARRAY_SIZE(LANGUAGES); ++k)
 			{
-				if (name == std::string(spoken[i]) + languages[k])
+				if (name == std::string(spoken[i]) + LANGUAGES[k])
 					return TRUE;
 			}
 		}
@@ -186,11 +187,40 @@ namespace
 		do
 		{
 			// the smallest INIZH.big has more than ten megabytes
-			if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && stricmp(data.cFileName, archiveName) != 0 && data.nFileSizeHigh == 0 && data.nFileSizeLow > 1024 * 1024)
+			if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !isOriginalArchive(data.cFileName) && data.nFileSizeHigh == 0 && data.nFileSizeLow > 1024 * 1024)
 				found = data.cFileName;
 		} while (found.empty() && FindNextFileA(find, &data));
 		FindClose(find);
 		return found;
+	}
+
+	/// Data\English\HeaderTemplate: the archive of this language, EnglishZH.big. Empty when the file belongs to no language, or when
+	/// this archive may be innocent: another language is installed, or the archive has nothing of this language at all.
+	std::string findLanguageArchive(const std::string &file)
+	{
+		std::string archive;
+		for (size_t i = 0; i < ARRAY_SIZE(LANGUAGES); ++i)
+		{
+			const std::string dir = std::string("data\\") + LANGUAGES[i] + "\\";
+			std::string name = std::string(LANGUAGES[i]) + "ZH.big";
+			name[0] = (char)toupper((unsigned char)name[0]);
+			if (strnicmp(file.c_str(), dir.c_str(), dir.size()) == 0)
+			{
+				if (isLoaded(name.c_str()))
+				{
+					ArchiveFile *const opened = TheArchiveFileSystem->openArchiveFile(name.c_str());
+					FilenameList files;
+					if (opened != nullptr)
+						opened->getFileListInDirectory("", dir.c_str(), "*.*", files, TRUE);
+					delete opened;
+					return files.empty() ? std::string() : name;
+				}
+				archive = name;
+			}
+			else if (isLoaded(name.c_str()))
+				return std::string();
+		}
+		return archive;
 	}
 
 	/// Something in the game folder that brings rules of the game and is neither original nor ours. Empty when there is nothing.
@@ -235,6 +265,21 @@ namespace
 		return text;
 	}
 
+	/// An archive of the game that is not in use, although the game needs it.
+	void explainArchive(const char *name, const std::string &found, std::string &reason, std::wstring &message)
+	{
+		if (GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES)
+		{
+			reason = std::string("damaged game file ") + name + " (is no archive)" + found;
+			message = say(MenuText::START_ARCHIVE_BROKEN, name) + say(MenuText::START_CLEAN_GAME);
+			return;
+		}
+		const std::string renamed = findRenamed(name);
+		reason = std::string("missing game file ") + name + (renamed.empty() ? "" : ", perhaps renamed to " + renamed) + found;
+		message = say(MenuText::START_ARCHIVE_MISSING, name) + (renamed.empty() ? std::wstring() : say(MenuText::START_ARCHIVE_RENAMED, renamed))
+			+ say(MenuText::START_CLEAN_GAME);
+	}
+
 	/// FALSE: the cause is not known.
 	Bool explain(std::string &reason, std::wstring &message)
 	{
@@ -255,21 +300,32 @@ namespace
 			const char *const name = needed[i];
 			if (isLoaded(name))
 				continue;
-			const std::string found = file.empty() ? std::string() : (s_isMissing ? ", not found: " : ", not read: ") + file;
-			if (GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES)
-			{
-				reason = std::string("damaged game file ") + name + " (is no archive)" + found;
-				message = say(MenuText::START_ARCHIVE_BROKEN, name) + say(MenuText::START_CLEAN_GAME);
-				return TRUE;
-			}
-			const std::string renamed = findRenamed(name);
-			reason = std::string("missing game file ") + name + (renamed.empty() ? "" : ", perhaps renamed to " + renamed) + found;
-			message = say(MenuText::START_ARCHIVE_MISSING, name) + (renamed.empty() ? std::wstring() : say(MenuText::START_ARCHIVE_RENAMED, renamed))
-				+ say(MenuText::START_CLEAN_GAME);
+			explainArchive(name, file.empty() ? std::string() : (s_isMissing ? ", not found: " : ", not read: ") + file, reason, message);
 			return TRUE;
 		}
 		if (file.empty())
 			return FALSE;
+
+		if (s_isMissing && strnicmp(s_file, "Data\\INI\\", 9) != 0)
+		{
+			std::string path = file;
+			if (getLeaf(s_file)[0] != '\0' && strchr(getLeaf(s_file), '.') == nullptr)
+				path += ".ini";
+			const std::string archive = findLanguageArchive(file);
+			if (archive.empty())
+			{
+				reason = "missing file: " + path;
+				message = say(MenuText::START_FILE_MISSING, path) + say(MenuText::START_CLEAN_GAME);
+			}
+			else if (isLoaded(archive.c_str()))
+			{
+				reason = "missing in the game file " + archive + ": " + path;
+				message = say(MenuText::START_ARCHIVE_BROKEN, archive) + say(MenuText::START_NOT_IN_ARCHIVE, path) + say(MenuText::START_CLEAN_GAME);
+			}
+			else
+				explainArchive(archive.c_str(), ", not found: " + path, reason, message);
+			return TRUE;
+		}
 
 		const std::string foreign = findForeignRules();
 		const std::wstring others = foreign.empty() ? std::wstring() : say(MenuText::START_FOREIGN_TOO, foreign);
