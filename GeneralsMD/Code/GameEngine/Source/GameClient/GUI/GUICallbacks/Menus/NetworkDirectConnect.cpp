@@ -293,6 +293,7 @@ static UnsignedInt s_roomsMatchCount = 0;
 static UnicodeString s_roomsShownError;
 static AsciiString s_roomsReturnCode;			///< return into a match of a room: this room first, then the return file
 static Bool s_roomsReturnJoinAsked = FALSE;
+static Bool s_roomsLanAsGuest = FALSE;		///< the LAN of the room was started to ask the owner for its game
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
 
@@ -527,6 +528,7 @@ static void roomsStartLan()
 	TheLAN->RequestSetName(s_openRoomName);
 	s_openRoomNameTries = 0;
 	s_roomsLanStarted = TRUE;
+	s_roomsLanAsGuest = me != owner;
 	s_roomsNextJoin = 0;
 	s_roomsMatchCount = RoomLink::getMatchCount();
 	if (me == owner)
@@ -610,6 +612,15 @@ static void roomsUpdate()
 		return;
 	const Int me = RoomLink::getMyNumber();
 	const Int owner = RoomLink::getOwnerNumber();
+	if (me == owner && s_roomsLanAsGuest && TheLAN->GetMyGame() == nullptr && s_roomsGuestOf == 0)
+	{
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner left before this player was in its game, so the room fell to this player.
+		// There is no game to wait for any more.
+		MatchLog::event("rooms: the owner left before this player was in the game");
+		RoomLink::leave();
+		MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), UnicodeString(MenuText::get(MenuText::ROOM_CLOSED)), nullptr);
+		return;
+	}
 	if (me == owner)
 	{
 		// the code for the friends: in the chat of the game options screen, and in the clipboard
