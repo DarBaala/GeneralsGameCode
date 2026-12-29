@@ -22,13 +22,16 @@
 
 #include "Common/BuildAssistant.h"
 #include "Common/Energy.h"
+#include "Common/ModuleFactory.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/ProductionPrerequisite.h"
+#include "Common/Science.h"
 #include "Common/SpecialPower.h"
+#include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/BattlePoints.h"
@@ -52,11 +55,13 @@
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CommandSetUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RankInfo.h"
 
+#include <algorithm>
 #include <map>
 #include <vector>
 
@@ -91,6 +96,7 @@ static const Real COLUMN_GAP = 17.0f;		///< with the line that stands for column
 static const Real POWER_NAME_GAP = 10.0f;
 static const Real POWER_NAME_MIN = 112.0f;	///< less is no room for a name
 static const Real POWER_NAME_MAX = 176.0f;
+static const Real POWER_HINT_WIDTH = 300.0f;	///< kept free beside the buttons for the words about missing powers
 static const Real SWITCH_NAME_WIDTH = 200.0f;
 static const Real POINTS_WIDTH = 204.0f;
 static const Real EMBLEM_SIZE = 124.0f;
@@ -195,6 +201,7 @@ struct Arrangement
 	UnsignedInt upgrades;
 	Bool watchedUnit;			///< the picture of the selected thing beside the players
 	Helper helper;
+	Bool powerHint;				///< words about bought powers that have no button
 
 	Bool isWatching() const { return content == PLAYERS || content == PLAYER; }
 
@@ -202,7 +209,7 @@ struct Arrangement
 	{
 		return width == other.width && height == other.height && low == other.low && content == other.content
 			&& commands == other.commands && upgrades == other.upgrades && watchedUnit == other.watchedUnit
-			&& helper == other.helper;
+			&& helper == other.helper && powerHint == other.powerHint;
 	}
 };
 Arrangement s_arrangement;
@@ -210,6 +217,7 @@ Real s_divider = 0.0f;								///< between the selected thing and its commands
 std::vector<Real> s_columnLines;			///< x of the lines that stand for columns without a button
 Real s_wordsX = 0.0f;									///< the words begin right of the picture and the small cells
 Real s_powerNameWidth = 0.0f;					///< of the names beside the powers of a helper, 0 without room for them
+Real s_powerHintX = 0.0f;
 
 GameWindow *find(const char *name)
 {
@@ -633,6 +641,241 @@ Helper getHelper(const Selection &selection)
 	return object->getCommandSetString().isNotEmpty() ? POWERS : SWITCH;
 }
 
+/// What the page of the powers says beside or instead of its buttons.
+struct PowerHint
+{
+	MenuText::Id text;		///< MenuText::COUNT: nothing is missing
+	UnicodeString names;	///< of the units or buildings that carry the missing powers
+};
+PowerHint s_powerHint = { MenuText::COUNT, UnicodeString::TheEmptyString };
+
+typedef std::vector<const ThingTemplate *> ThingList;
+ThingList s_buildable;		///< what the player of the open page can build, empty while the page is closed
+Int s_carriedPowers = -1;	///< a bit for each button of the open page whose power something on the field carries, -1 while it is closed
+
+void addBuildable(const AsciiString &setName)
+{
+	const CommandSet *set = setName.isNotEmpty() ? TheControlBar->findCommandSet(setName) : nullptr;
+	for (Int i = 0; set != nullptr && i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *command = set->getCommandButton(i);
+		if (command == nullptr || BitIsSet(command->getOptions(), SCRIPT_ONLY)
+			|| (command->getCommandType() != GUI_COMMAND_UNIT_BUILD && command->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT))
+			continue;
+		const ThingTemplate *thing = command->getThingTemplate();
+		if (thing == nullptr || thing->getBuildable() == BSTATUS_NO || thing->getBuildable() == BSTATUS_ONLY_BY_AI
+			|| std::find(s_buildable.begin(), s_buildable.end(), thing) != s_buildable.end())
+			continue;
+		s_buildable.push_back(thing);
+	}
+}
+
+void addBuildable(const ThingTemplate *maker)
+{
+	if (maker == nullptr)
+		return;
+	addBuildable(maker->friend_getCommandSetString());
+	const ModuleInfo &modules = maker->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+	{
+		if (modules.getNthName(i).compareNoCase("CommandSetUpgrade") != 0)
+			continue;
+		const CommandSetUpgradeModuleData *data = static_cast<const CommandSetUpgradeModuleData *>(modules.getNthData(i));
+		addBuildable(data->m_newCommandSet);
+		addBuildable(data->m_newCommandSetAlt);
+	}
+}
+
+/// Follows the build buttons from the first building and the first units of this general to everything that they lead to.
+void findBuildable(const Player *player)
+{
+	s_buildable.clear();
+	const PlayerTemplate *side = player->getPlayerTemplate();
+	if (side == nullptr)
+		return;
+	if (side->getStartingBuilding().isNotEmpty())
+		addBuildable(TheThingFactory->findTemplate(side->getStartingBuilding()));
+	for (Int i = 0; i < MAX_MP_STARTING_UNITS; ++i)
+	{
+		if (side->getStartingUnit(i).isNotEmpty())
+			addBuildable(TheThingFactory->findTemplate(side->getStartingUnit(i)));
+	}
+	for (size_t i = 0; i < s_buildable.size(); ++i)	// the list grows on the way
+		addBuildable(s_buildable[i]);
+}
+
+Bool hasPower(const ThingTemplate *thing, SpecialPowerType type)
+{
+	const ModuleInfo &modules = thing->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+	{
+		if ((TheModuleFactory->findModuleInterfaceMask(modules.getNthName(i), MODULETYPE_BEHAVIOR) & MODULEINTERFACE_SPECIAL_POWER) == 0)
+			continue;
+		const SpecialPowerModuleData *data = static_cast<const SpecialPowerModuleData *>(modules.getNthData(i));
+		if (data->m_specialPowerTemplate != nullptr && data->m_specialPowerTemplate->getSpecialPowerType() == type && !data->m_scriptedSpecialPowerOnly)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+Bool contains(const ThingList &list, const ThingTemplate *thing)
+{
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		if (thing->isEquivalentTo(list[i]))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// Not one of the powers that this general has from the first second, or that come with a rank.
+Bool isBought(const Player *player, ScienceType science)
+{
+	if (science == SCIENCE_INVALID || !player->hasScience(science) || TheScienceStore->getSciencePurchaseCost(science) <= 0)
+		return FALSE;
+	const PlayerTemplate *side = player->getPlayerTemplate();
+	if (side == nullptr)
+		return TRUE;
+	const ScienceVec &own = side->getIntrinsicSciences();
+	return std::find(own.begin(), own.end(), science) == own.end();
+}
+
+struct UnderWay
+{
+	const ThingList *wanted;
+	const ThingTemplate *found;
+};
+
+/// One of the wanted things is being built or waits in a queue.
+void findUnderWay(Object *object, void *userData)
+{
+	UnderWay &search = *(UnderWay *)userData;
+	if (search.found != nullptr || object->isEffectivelyDead())
+		return;
+	if (object->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+	{
+		if (contains(*search.wanted, object->getTemplate()))
+			search.found = object->getTemplate();
+		return;
+	}
+	const ProductionUpdateInterface *production = object->getProductionUpdateInterface();
+	for (const ProductionEntry *entry = production != nullptr ? production->firstProduction() : nullptr; entry != nullptr; entry = production->nextProduction(entry))
+	{
+		if (entry->getProductionObject() != nullptr && contains(*search.wanted, entry->getProductionObject()))
+			search.found = entry->getProductionObject();
+	}
+}
+
+/// "A, B or C". Things with the same name are named once.
+UnicodeString joinNames(const ThingList &things, const WideChar *last)
+{
+	std::vector<UnicodeString> names;
+	for (size_t i = 0; i < things.size(); ++i)
+	{
+		const UnicodeString &name = things[i]->getDisplayName();
+		if (!name.isEmpty() && std::find(names.begin(), names.end(), name) == names.end())
+			names.push_back(name);
+	}
+	UnicodeString text;
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		if (i > 0)
+			text.concat(i + 1 == names.size() ? last : L", ");
+		text.concat(names[i]);
+	}
+	return text;
+}
+
+/// TheSuperHackers @feature DarBaala 29/12/2026 Powers that are bought, but that nothing on the field carries, have no button.
+/// The page then says which unit or building they need, found in the rules of the game. Only looks, changes nothing in the match.
+PowerHint findPowerHint(const Object *helper, Bool hasButtons)
+{
+	PowerHint hint = { MenuText::COUNT, UnicodeString::TheEmptyString };
+	Player *player = helper->getControllingPlayer();
+	const CommandSet *set = TheControlBar->findCommandSet(helper->getCommandSetString());
+	if (set == nullptr || player == nullptr || player != ThePlayerList->getLocalPlayer() || player->isPlayerObserver())
+		return hint;
+	if (s_buildable.empty())
+		findBuildable(player);
+
+	ThingList common;		// carry every missing power
+	ThingList together;	// carry all of them only together
+	Bool isFirst = TRUE;
+	Bool isNamed = TRUE;
+	Int carried = 0;
+	for (Int i = 0; i < MAX_COMMANDS; ++i)
+	{
+		const CommandButton *command = s_commands[i] != nullptr ? set->getCommandButton(i) : nullptr;
+		if (command == nullptr || BitIsSet(command->getOptions(), SCRIPT_ONLY)
+			|| (command->getCommandType() != GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT && command->getCommandType() != GUI_COMMAND_SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT))
+			continue;
+		const SpecialPowerTemplate *power = command->getSpecialPowerTemplate();
+		if (power == nullptr || (power->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(power->getRequiredScience())))
+			continue;
+		if (player->findMostReadyShortcutSpecialPowerOfType(power->getSpecialPowerType()) != nullptr)
+		{
+			carried |= 1 << i;
+			continue;
+		}
+		if (!isBought(player, power->getRequiredScience()))
+			continue;
+
+		ThingList carriers;
+		for (size_t k = 0; k < s_buildable.size(); ++k)
+		{
+			if (player->allowedToBuild(s_buildable[k]) && hasPower(s_buildable[k], power->getSpecialPowerType()))
+				carriers.push_back(s_buildable[k]);
+		}
+		if (carriers.empty())
+		{
+			isNamed = FALSE;
+			continue;
+		}
+		Bool isCovered = FALSE;
+		ThingList both;
+		for (size_t k = 0; k < carriers.size(); ++k)
+		{
+			isCovered = isCovered || contains(together, carriers[k]);
+			if (isFirst || contains(common, carriers[k]))
+				both.push_back(carriers[k]);
+		}
+		common.swap(both);
+		if (!isCovered)
+			together.push_back(carriers[0]);
+		isFirst = FALSE;
+	}
+	// a new carrier does not always make the control bar look at its buttons again
+	if (s_carriedPowers != -1 && s_carriedPowers != carried)
+		TheControlBar->markUIDirty();
+	s_carriedPowers = carried;
+
+	if (isFirst)
+	{
+		if (!isNamed && !hasButtons)
+			hint.text = MenuText::PANEL_POWERS_NO_CARRIER;
+		return hint;
+	}
+
+	UnderWay search = { &common, nullptr };
+	player->iterateObjects(findUnderWay, &search);
+	if (search.found != nullptr)
+	{
+		hint.text = MenuText::PANEL_POWERS_SOON;
+		hint.names = search.found->getDisplayName();
+	}
+	else if (!common.empty())
+	{
+		hint.text = hasButtons ? MenuText::PANEL_POWERS_NEED_MORE : MenuText::PANEL_POWERS_NEED;
+		hint.names = joinNames(common, MenuText::get(MenuText::PANEL_OR));
+	}
+	else
+	{
+		hint.text = MenuText::PANEL_POWERS_NEED_ALL;
+		hint.names = joinNames(together, L", ");
+	}
+	return hint;
+}
+
 /// A disguised thing of an enemy shows what it pretends to be.
 const ThingTemplate *getShownThing(const Object *object)
 {
@@ -909,7 +1152,19 @@ void drawHelper(const Page &page, const Selection &selection)
 		return;
 	}
 	page.text(MenuText::get(MenuText::PANEL_POWERS), x, top - 5.0f, s_divider - PADDING - x, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	if (s_arrangement.commands == 0)
+	if (s_arrangement.powerHint)
+	{
+		UnicodeString text;
+		text.format(MenuText::get(s_powerHint.text), s_powerHint.names.str());
+		const Real hintWidth = getRight() - PADDING - s_powerHintX;
+		Real size = 17.0f;
+		while (size > 13.0f && page.paragraphHeight(text, hintWidth, size, MenuStyle::REGULAR) > CONTENT_HEIGHT + 10.0f)
+			size -= 1.0f;
+		if (s_arrangement.commands != 0)
+			drawVertical(page, s_powerHintX - PADDING, CONTENT_TOP, CONTENT_HEIGHT);
+		page.paragraph(text, s_powerHintX, top - 4.0f, hintWidth, size, MenuStyle::REGULAR, SIGN_COLOR);
+	}
+	else if (s_arrangement.commands == 0)
 		page.paragraph(MenuText::get(MenuText::PANEL_NO_POWERS), textX, top - 4.0f, textWidth, 17.0f, MenuStyle::REGULAR, SOFT);
 	if (s_powerNameWidth <= 0.0f)
 		return;
@@ -1539,7 +1794,17 @@ Arrangement getWantedArrangement()
 	if (TheInGameUI->getAllSelectedDrawables()->empty())
 		wanted.upgrades |= 0x200;
 	wanted.watchedUnit = wanted.isWatching() && isShown(s_windows[W_UNIT]);
-	wanted.helper = wanted.content == COMMANDS || wanted.content == NOTHING ? getHelper(getSelection()) : NO_HELPER;
+	const Selection selection = getSelection();
+	wanted.helper = wanted.content == COMMANDS || wanted.content == NOTHING ? getHelper(selection) : NO_HELPER;
+	if (wanted.helper == POWERS)
+		s_powerHint = findPowerHint(selection.object, wanted.commands != 0);
+	else
+	{
+		s_powerHint.text = MenuText::COUNT;
+		s_buildable.clear();	// the next match may have other rules
+		s_carriedPowers = -1;
+	}
+	wanted.powerHint = s_powerHint.text != MenuText::COUNT;
 	return wanted;
 }
 
@@ -1555,12 +1820,14 @@ void placePowers(const Page &page)
 	Int count = 0;
 	for (Int i = 0; i < s_slots; ++i)
 		count += s_arrangement.commands >> i & 1;
-	const Real room = getRight() - PADDING - left;
-	const Real cell = room / (Real)max(1, (count + 1) / 2);
+	const Int columns = (count + 1) / 2;
+	const Real room = getRight() - PADDING - left - (s_arrangement.powerHint && count > 0 ? POWER_HINT_WIDTH + PADDING : 0.0f);
+	const Real cell = room / (Real)max(1, columns);
 	s_powerNameWidth = min(POWER_NAME_MAX, cell - width - POWER_NAME_GAP - PADDING);
 	if (s_powerNameWidth < POWER_NAME_MIN)
 		s_powerNameWidth = 0.0f;
 	const Real step = s_powerNameWidth > 0.0f ? width + POWER_NAME_GAP + s_powerNameWidth + PADDING : width + COMMAND_GAP;
+	s_powerHintX = count > 0 ? left + (Real)columns * step + PADDING : left;
 	Int n = 0;
 	for (Int i = 0; i < s_slots; ++i)
 	{
