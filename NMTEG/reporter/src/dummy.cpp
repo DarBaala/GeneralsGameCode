@@ -1,6 +1,8 @@
 // Test stand-in for the game: starts the reporter exactly as INTERFACE.md says, writes lastrun_<pid>.txt, then ends in one way.
-//   dummy.exe <mode> -userdata <dir\> [-rep <reporter exe> [more reporter args ...]]
-//   modes: av dumpav heap cookie stackov abort purecall wait exit1 exitprocess clean clean3 quick
+//   dummy.exe <mode> -userdata <dir\> [-log <file>] [-oldlog <file>] [-rep <reporter exe> [more reporter args ...]]
+//   modes: av dumpav heap cookie stackov abort purecall wait exit1 exitprocess clean clean3 exit0 norecord quick
+//   -log: this text becomes the run log of this run; -oldlog: a log of 2020 with the same pid
+//   exit0: code 0, the record says state=running; norecord: code 0 and no record
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbghelp.h>
@@ -16,6 +18,14 @@ static void writeLastrun(const char *state, const char *extra) {
     FILE *f = _wfopen(p, L"wb"); if (!f) return;
     fprintf(f, "state=%s\nversion=dummy-1\nstart=now\nmode=skirmish\nmap=Maps\\golden oasis.map\nframe=1234\n%s", state, extra ? extra : "");
     fclose(f);
+}
+static void writeRunLog(const wchar_t *source, bool old) {
+    ws dir = g_ud + L"Logs"; CreateDirectoryW(dir.c_str(), nullptr); SYSTEMTIME t; GetLocalTime(&t); if (old) t.wYear = 2020;
+    wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\run_%04u%02u%02u_%02u%02u%02u_pid%u.txt", dir.c_str(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, GetCurrentProcessId());
+    HANDLE in = CreateFileW(source, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr), out = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr);
+    static char b[1 << 16]; DWORD n = 0, w = 0; while (ReadFile(in, b, sizeof(b), &n, nullptr) && n) WriteFile(out, b, n, &w, nullptr);
+    if (old) { FILETIME f; SystemTimeToFileTime(&t, &f); SetFileTime(out, &f, &f, &f); }
+    CloseHandle(in); CloseHandle(out);
 }
 static LONG WINAPI dumpFilter(EXCEPTION_POINTERS *ep) {
     ws dir = g_ud + L"CrashDumps\\"; SYSTEMTIME st; GetLocalTime(&st);
@@ -62,18 +72,23 @@ int wmain(int argc, wchar_t **argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     _set_abort_behavior(0, _WRITE_ABORT_MSG);
     if (argc < 2) return 99;
-    ws mode = argv[1]; int rep = 0;
+    ws mode = argv[1]; int rep = 0; const wchar_t *log = nullptr, *oldLog = nullptr;
     for (int i = 2; i < argc; i++) {
         if (!wcscmp(argv[i], L"-userdata") && i + 1 < argc) g_ud = argv[++i];
+        else if (!wcscmp(argv[i], L"-log") && i + 1 < argc) log = argv[++i];
+        else if (!wcscmp(argv[i], L"-oldlog") && i + 1 < argc) oldLog = argv[++i];
         else if (!wcscmp(argv[i], L"-rep") && i + 1 < argc) { rep = i + 1; break; }
     }
     if (!g_ud.empty() && g_ud.back() != L'\\') g_ud += L'\\';
+    if (oldLog) writeRunLog(oldLog, true);
+    if (log) writeRunLog(log, false);
     if (rep && !startReporter(argc, argv, rep)) return 98;
-    writeLastrun("running", "replay=\n");
+    if (mode != L"norecord") writeLastrun("running", "replay=\n");
     if (mode == L"quick") { writeLastrun("clean_exit", nullptr); return 0; }
     Sleep(1500);   // the game runs a while
     if (mode == L"clean") { writeLastrun("clean_exit", nullptr); return 0; }
     if (mode == L"clean3") { writeLastrun("clean_exit", nullptr); return 3; }
+    if (mode == L"exit0" || mode == L"norecord") return 0;
     if (mode == L"av") { volatile int *p = nullptr; *p = 1; }
     if (mode == L"dumpav") { SetUnhandledExceptionFilter(dumpFilter); volatile int *p = nullptr; *p = 1; }
     if (mode == L"heap") { HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0); HANDLE h = HeapCreate(0, 0, 0); HeapSetInformation(h, HeapEnableTerminationOnCorruption, nullptr, 0);

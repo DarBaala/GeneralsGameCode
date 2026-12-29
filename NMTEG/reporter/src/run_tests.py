@@ -1,8 +1,14 @@
-"""Tests of NMTEGReport (test build) with dummy.exe. Everything stays under D:\\zh64\\reporter\\test.
+"""Tests of NMTEGReport (test build) with dummy.exe. Everything stays in one folder: NMTEG_REPORTER_TEST, or "test" next to src.
+   It holds NMTEGReport_test.exe, dummy.exe and deskrun.exe (build_tests.bat). The test build keeps its fallback reports there too
+   (test\\local), so no test comes near %LOCALAPPDATA%\\NMTEGReport with the real reports of the player.
    EVERY start goes through deskrun.exe: own hidden desktop, the visible "Default" desktop is watched (violation = stop).
    python -I run_tests.py [one]  ->  results.md   ("one": only the av case, to prove nothing reaches "Default")"""
 import os, sys, subprocess, time, shutil, glob, json, threading, http.server, zipfile
-T = r'D:\zh64\reporter\test'
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
+import log_tests
+T = os.environ.get('NMTEG_REPORTER_TEST') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'test')
+LOCAL = os.path.join(T, 'local')    # the fallback folder of the test build
+STOPS = [os.path.join(T, 'STOP'), r'C:\zh64\WINDOW_RUN']
 REP = os.path.join(T, 'NMTEGReport_test.exe'); DUM = os.path.join(T, 'dummy.exe')
 UD = os.path.join(T, 'ud')
 NOWIN = 0x08000000  # CREATE_NO_WINDOW
@@ -11,10 +17,8 @@ rows = []; violations = []
 
 def desk(cmd, opts=(), timeout=120, pid_cb=None):
     """runs cmd (list) via deskrun; returns (dummy exit, [reporter exits], output)"""
-    if os.path.exists(r'D:\zh64\reporter\STOP'):
-        sys.exit('STOP file present')
-    if os.path.exists(r'D:\zh64\WINDOW_RUN'):
-        sys.exit('WINDOW_RUN appeared: stopping (the user has the screen)')
+    if any(os.path.exists(s) for s in STOPS) or running('zh_nmteg64.exe'):
+        sys.exit('stopping: a STOP or WINDOW_RUN file is there, or the game runs')
     line = subprocess.list2cmdline([DESK] + list(opts) + ['-timeout', str(timeout * 1000), '--'] + cmd)
     p = subprocess.Popen(line, stdout=subprocess.PIPE, text=True, creationflags=NOWIN | 0x4000)  # BELOW_NORMAL
     out = ''
@@ -30,9 +34,19 @@ def desk(cmd, opts=(), timeout=120, pid_cb=None):
     reps = [int(x) for x in f['reporter_exit'].split(',')] if f['reporter_exit'] != '-' else []
     return int(f['exit']), reps, out
 
+def running(exe):
+    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + exe, '/FO', 'CSV', '/NH'], capture_output=True, text=True, errors='replace', creationflags=NOWIN).stdout
+    return out.lower().count(exe.lower())
+
 def reporters_running():
-    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq NMTEGReport_test.exe', '/FO', 'CSV', '/NH'], capture_output=True, text=True, creationflags=NOWIN).stdout
-    return out.count('NMTEGReport_test.exe')
+    return running('NMTEGReport_test.exe')
+
+def fallback_reports():
+    return [a for a in glob.glob(os.path.join(LOCAL, 'Report-*')) if os.path.isdir(a)]
+
+def clear_fallback():
+    """the reports in the test folder only"""
+    for a in glob.glob(os.path.join(LOCAL, 'Report-*')): (shutil.rmtree if os.path.isdir(a) else os.remove)(a)
 
 def wait_reporters(limit=40):
     t0 = time.time()
@@ -57,9 +71,9 @@ def code_line(p):
             return l.split(':', 1)[1].strip()[:60]
     return '?'
 
-def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=()):
+def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=(), logs=()):
     o = list(opts) + (['-killroot', str(int(kill_after * 1000))] if kill_after else [])
-    rc, reps, out = desk([DUM, mode, '-userdata', d, '-rep', REP] + ([] if ui else ['-noui']) + list(extra), o)
+    rc, reps, out = desk([DUM, mode, '-userdata', d] + list(logs) + ['-rep', REP] + ([] if ui else ['-noui']) + list(extra), o)
     run_dummy.last = (reps, out)
     return rc
 
@@ -73,12 +87,12 @@ def case(name, mode, expect_report, kill_after=None, extra=(), note=''):
     return d, r
 
 class H(http.server.BaseHTTPRequestHandler):
-    got = []
+    got = []; last = None
     def log_message(self, *a): pass
     def do_POST(self):
         n = int(self.headers.get('Content-Length', 0)); body = self.rfile.read(n)
         try:
-            j = json.loads(body); H.got.append({k: (len(v) if k == 'zip' else v[:80] if isinstance(v, str) else v) for k, v in j.items()})
+            j = json.loads(body); H.last = j; H.got.append({k: (len(v) if k == 'zip' else v[:80] if isinstance(v, str) else v) for k, v in j.items()})
         except Exception as e:
             H.got.append({'error': str(e)})
         self.send_response(302); self.send_header('Location', '/echo' + ('?err=1' if 'limit' in self.path else '?ok=1')); self.end_headers()
@@ -115,6 +129,168 @@ def ui_cases():
               opts=['-comment', 'Test, no real crash', '-click', 'sendshot', '-shot', os.path.join(T, 'shot_sent.bmp')])
     srv.shutdown()
     rows.append(('ui_send', 'av', '', 'сервер получил %d' % len(H.got), '', 'OK' if H.got and H.got[-1].get('app') == 'NMTEG' else 'ОШИБКА', 'кнопка «Отправить» в окне, 127.0.0.1, 302 -> OK'))
+
+def deny(d):
+    subprocess.run(['icacls', d + 'CrashDumps', '/deny', '*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA)', '/Q'], capture_output=True, creationflags=NOWIN, check=True)
+
+def allow(d):
+    subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN, check=True)
+
+def noperm_cases():
+    """Windows refuses writing into CrashDumps: the mark of the normal end is missing"""
+    for name, mode, window, note in [('noperm_clean', 'clean', False, 'нет прав, обычный выход: ни окна, ни отчёта'),
+                                     ('noperm_exit1', 'exit1', True, 'нет прав, код 1: окно и отчёт'),
+                                     ('noperm_av', 'av', True, 'нет прав, вылет: окно и отчёт')]:
+        d = fresh(name); clear_fallback(); deny(d)
+        rc = run_dummy(d, mode, ui=True, extra=['-norule'], opts=['-click', 'close']); reps, out = run_dummy.last
+        allow(d)
+        fb = fallback_reports(); shown = 'window=none' not in out
+        rows.append((name, mode, '0x%08X' % (rc & 0xFFFFFFFF), 'окно: %s, код репортёра %s' % ('да' if shown else 'нет', reps), 'да' if fb else 'нет',
+                     'OK' if shown == window and len(fb) == window and reps == ([11] if window else [0]) and not os.listdir(d + 'CrashDumps') else 'ОШИБКА', note))
+        clear_fallback()
+    # a record from before the refusal, without the mark
+    d = fresh('noperm_later'); clear_fallback()
+    rc = [0]
+    t = threading.Thread(target=lambda: rc.__setitem__(0, run_dummy(d, 'exit0', ui=True, extra=['-norule'], opts=['-click', 'close'])))
+    t.start(); t0 = time.time()
+    while not glob.glob(d + 'CrashDumps\\lastrun_*') and time.time() - t0 < 20: time.sleep(0.05)
+    deny(d); t.join(); reps, out = run_dummy.last; allow(d); fb = fallback_reports()
+    rows.append(('noperm_later', 'exit0', '0x%08X' % rc[0], 'код репортёра %s' % reps, 'да' if fb else 'нет', 'OK' if len(fb) == 1 and 'window=none' not in out else 'ОШИБКА',
+                 'запись без отметки, потом прав не стало: окно и отчёт'))
+    clear_fallback()
+
+def clean_lines(lines, cut=False):
+    """the lines as the reporter puts them into a report, one for one"""
+    result = []; src = os.path.join(T, 'clean_in.txt'); dst = os.path.join(T, 'clean_out.txt'); i = 0
+    while i < len(lines):
+        part = []; size = 0     # less than the reporter takes, so nothing falls out of the middle
+        while i < len(lines) and size < 60000: part.append(lines[i]); size += len(lines[i].encode('utf-8')) + 2; i += 1
+        open(src, 'wb').write(''.join(x + '\r\n' for x in part).encode('utf-8'))
+        rc = desk([REP, '-cleanlog', src, dst] + (['cut'] if cut else []))[0]
+        got = open(dst, encoding='utf-8-sig', newline='').read().split('\r\n')[:-2]
+        if rc != 0 or len(got) != len(part): sys.exit('cleanlog: code %s, %d lines for %d' % (rc, len(got), len(part)))
+        result += got
+    return result
+
+def logrules():
+    formats, unknown, good, private = log_tests.build(); out = '(left out)'
+    rows.append(('logrules', '', '', '%d видов строк в исходниках игры' % len(formats), 'без примера: %d' % len(unknown), 'ОШИБКА' if unknown or len(formats) < 150 else 'OK', 'новая строка журнала без правила: ' + '; '.join(unknown)))
+    got = clean_lines(good); lost = [g for g, r in zip(good, got) if out in r]
+    whole = sum(g == r for g, r in zip(good, got))
+    rows.append(('logkept', '', '', '%d обычных строк, %d без изменений' % (len(good), whole), 'скрыто: %d' % len(lost), 'ОШИБКА' if lost else 'OK', 'обычные строки остаются в отчёте ' + '; '.join(lost[:5])))
+    known = '\n'.join(got).lower()
+    def bad(line, secret):      # the whole secret, or a piece of it that no ordinary line has
+        l = line.lower(); s = secret.lower()
+        return s in l or any(s[i:i + 4] in l and s[i:i + 4] not in known for i in range(len(s) - 3))
+    got = clean_lines([p[0] for p in private]); leaked = [(p, r) for p, r in zip(private, got) if bad(r, p[2])]
+    hidden = sum(out in r for r in got)
+    rows.append(('logprivate', '', '', '%d строк с вымышленными данными' % len(private), 'утечек: %d' % len(leaked), 'ОШИБКА' if leaked else 'OK', 'имена, адреса, коды, id, почта, переписка: скрыто строк %d, заменено значений в %d' % (hidden, len(got) - hidden)))
+    # the same lines cut off inside the secret
+    seen = set(); cuts = []
+    for line, at, secret in private:
+        key = (line[:at], secret)
+        if key in seen or len(seen) % 5 and secret not in log_tests.OWN[:1]: seen.add(key); continue
+        seen.add(key)
+        for n in (4, len(secret) // 2, len(secret)): cuts.append((line[:at + n], secret))
+    got = clean_lines([c[0] for c in cuts], cut=True); cut_leaks = [(c, r) for c, r in zip(cuts, got) if bad(r, c[1])]
+    rows.append(('logcut', '', '', '%d обрезанных строк' % len(cuts), 'утечек: %d' % len(cut_leaks), 'ОШИБКА' if cut_leaks else 'OK', 'строка обрывается внутри личных данных'))
+    short = [g[:n] for g in good[::7] for n in range(len(log_tests.HEAD) + 1, len(g), 9)]; lost = sum(out in r for r in clean_lines(short, cut=True))
+    rows.append(('logcut_kept', '', '', '%d обрезанных обычных строк' % len(short), 'скрыто: %d' % lost, 'OK' if lost < len(short) // 20 else 'ОШИБКА', 'обрезанная обычная строка остаётся'))
+    with open(os.path.join(T, 'leaks.txt'), 'w', encoding='utf-8') as f:    # only in the test folder: may hold the real names
+        for p, r in leaked: f.write('%s\n    -> %s\n' % (p[0], r))
+        for c, r in cut_leaks: f.write('%s\n    -> %s\n' % (c[0], r))
+
+def zip_of(d):
+    z = glob.glob(d + 'CrashDumps\\Report-*.zip'); return zipfile.ZipFile(z[0]) if z else None
+
+def log_cases():
+    line = lambda n, t: '10:%02d:%02d.000 f%d %s\r\n' % (n // 60 % 60, n % 60, n, t)
+    def write(name, text): p = os.path.join(T, name); open(p, 'wb').write(text.encode('utf-8')); return p
+    ten = 'every 10 s: private 900 MB, free RAM 9000 MB, free commit 9000 MB, handles 700, GDI 20, USER 20, 60.0 fps, longest frame 20 ms, disk: 1 of 1 events flushed, 100 bytes in 1 flushes, replay 5 bytes in 1 flushes, 1 records, longest disk write 1 ms, longest wait of a line for the disk 1 ms'
+    normal = write('log_normal.txt', line(1, 'run starts: version 106eb134b (3.2.1), Zero Hour, pid 1, 2026-12-29') + line(2, 'map loads: Maps\\Golden Oasis\\Golden Oasis.map') + line(3, 'focus: lost to KapitanZelenyy.exe, the player switched, the game is in the task bar') +
+                   line(4, 'some new line of KapitanZelenyy') + '10:00:05.000 f5 repair 1 begins at fra')
+    other = write('log_other.txt', line(1, 'repair 77 begins at frame 7777 (full resync)'))
+    def run(name, logs, before=None, extra=()):
+        d = fresh(name)
+        if os.path.isdir(d + 'Logs'): shutil.rmtree(d + 'Logs')
+        if before: before(d)
+        t0 = time.time(); run_dummy(d, 'av', logs=logs, extra=extra); took = time.time() - t0
+        z = zip_of(d); names = z.namelist() if z else []
+        log = z.read('runlog.txt').decode('utf-8-sig') if 'runlog.txt' in names else None
+        return d, names, log, (open(reports(d)[0], encoding='utf-8-sig').read() if reports(d) else ''), took
+    # its own log, next to one of another run and one with the same pid from 2020; files that never go into a report lie near
+    def near(d):
+        os.makedirs(d + 'Logs'); shutil.copy(other, d + 'Logs\\run_20991231_235959_pid4.txt')
+        for f in ('MatchReturn.dat', 'Logs\\MatchReturn.dat', 'CrashDumps\\MatchReturn.dat', 'NMTEGReport.ini'): open(d + f, 'w').write('TAYNA')
+    d, names, log, rep, _ = run('log_own', ['-log', normal, '-oldlog', other], near)
+    data = b''.join(zip_of(d).read(n) for n in names)
+    ok = log and 'run starts: version 106eb134b (3.2.1)' in log and 'repair 1 begins at fra...' in log and 'lost to <other program>, the player switched' in log and '(left out)' in log and '7777' not in log
+    ok = ok and b'KapitanZelenyy' not in data and b'TAYNA' not in data and 'скрыто строк: 1' in rep + rep.replace('lines left out: 1', 'скрыто строк: 1') and not any('MatchReturn' in n or n.endswith('.ini') for n in names)
+    rows.append(('log_own', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал %d знаков' % len(log or ''), 'OK' if ok else 'ОШИБКА', 'журнал этого запуска, чужой и старый с тем же pid не взяты; MatchReturn.dat и ini не в архиве'))
+    d, names, log, rep, _ = run('log_other', ['-oldlog', other], near)
+    rows.append(('log_other', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None and '7777' not in rep else 'ОШИБКА', 'есть только журналы других запусков: не взяты'))
+    d, names, log, rep, _ = run('log_missing', [])
+    rows.append(('log_missing', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None and ('нет журнала' in rep or 'none of this run' in rep) else 'ОШИБКА', 'журнала нет: отчёт без него'))
+    d, names, log, rep, _ = run('log_empty', ['-log', write('log_empty.txt', '')])
+    rows.append(('log_empty', 'av', '', 'в архиве: ' + ', '.join(names), 'журнал: %s' % (log is not None), 'OK' if names and log is None else 'ОШИБКА', 'пустой журнал'))
+    for name, count in (('log_400k', 1500), ('log_18m', 60000)):
+        big = write(name + '.txt', line(1, 'match token made') + ''.join(line(n, ten) for n in range(2, count)) + line(count, 'watchdog: the main thread works again'))
+        d, names, log, rep, took = run(name, ['-log', big]); lines = (log or '').splitlines()
+        ok = log and len(log) <= 113 * 1024 and len(log) > 90 * 1024 and lines[0].endswith('match token made') and lines[-1].endswith('works again') and sum(x.startswith('--') for x in lines) == 1 and '(left out)' not in log
+        rows.append((name, 'av', '', 'журнал %.1f МБ, весь тест %.1f с' % (os.path.getsize(big) / 1048576, took), 'в отчёте %d КБ, %d строк' % (len(log or '') // 1024, len(lines)), 'OK' if ok else 'ОШИБКА', 'большой журнал: начало и конец'))
+        os.remove(big)
+
+def find_in_files(folder, text):
+    """files under the folder that hold the text, as UTF-8, UTF-16 or in the code page of Windows"""
+    keys = [text.encode('utf-8'), text.encode('utf-16-le'), text.encode('cp1251', 'replace')]; hits = []
+    for p, _, names in os.walk(folder):
+        for n in names:
+            b = open(os.path.join(p, n), 'rb').read()
+            if any(k in b for k in keys) or text in n: hits.append(n)
+            if n.endswith('.zip') and any(k in zipfile.ZipFile(os.path.join(p, n)).read(x) for k in keys for x in zipfile.ZipFile(os.path.join(p, n)).namelist()): hits.append(n)
+    return hits
+
+def contact_cases():
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8767), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = ['-norule', '-url', 'http://127.0.0.1:8767/macros/s/x/exec']; user = log_tests.OWN[0]
+    log = os.path.join(T, 'log_contact.txt'); open(log, 'w', newline='').write('10:00:01.000 f1 match token made\r\n10:00:02.000 f2 repair 1 begins at frame 5 (full resync)\r\n')
+    long = 'Telegram @' + 'абвгд12345' * 30
+    for name, typed, want in [('contact_empty', None, None), ('contact_blank', '  \t ', None), ('contact_plain', '@nomer_odin', '@nomer_odin'), ('contact_user', 'mail %s@primer.example' % user, 'mail %s@primer.example' % user),
+                              ('contact_cyrillic', 'Телеграм Пётр Ёжиков, почта: пётр@пример.рф 😀', 'Телеграм Пётр Ёжиков, почта: пётр@пример.рф 😀'), ('contact_long', long, long[:100]),
+                              ('contact_lines', 'odin\r\ncontact: dva\n\ttri\u202e\u2028konec', 'odin contact: dva tri konec')]:
+        d = fresh(name); H.last = None; seen = os.path.join(T, 'preview.txt')
+        if os.path.exists(seen): os.remove(seen)
+        run_dummy(d, 'av', ui=True, extra=url, logs=['-log', log], opts=['-comment', 'Проверка, не вылет', '-preview', seen, '-click', 'sendshot'] + (['-contact', typed] if typed is not None else []))
+        text = (H.last or {}).get('text', ''); lines = text.split('\r\n'); shown = open(seen, encoding='utf-8', newline='').read() if os.path.exists(seen) else ''
+        if os.path.exists(seen): os.remove(seen)
+        got = [l for l in lines if l.startswith('contact:')]
+        ok = got == ([] if want is None else ['contact: ' + want]) and (want is None or lines[1] == got[0]) and 'Проверка, не вылет' in text and 'full resync' in text and text and text in shown and len(text) < 20000
+        left = find_in_files(T, want) if want else []
+        rows.append((name, 'av', '', 'строка в письме: %s' % ('нет' if not got else '%d знаков' % (len(got[0]) - 9)), 'на диске: %s' % (left or 'нет'), 'OK' if ok and not left else 'ОШИБКА', 'контакт в тексте, тот же текст в «Что будет отправлено», в файлах его нет'))
+    # Enter in the field sends nothing
+    d = fresh('contact_enter'); H.last = None
+    run_dummy(d, 'av', ui=True, extra=url, opts=['-contact', '@enter_test', '-enter', '-click', 'close'])
+    reps, out = run_dummy.last
+    rows.append(('contact_enter', 'av', '', 'сервер: %s, код %s' % ('получил' if H.last else 'ничего', reps), '', 'OK' if H.last is None and reps == [10] and not find_in_files(T, '@enter_test') else 'ОШИБКА', 'Enter в поле контакта и «Не отправлять»: ничего не ушло, контакта нет на диске'))
+    srv.shutdown()
+    # by hand: the text for the clipboard has it (the test build writes it into byhand_test.txt instead)
+    d = fresh('contact_hand')
+    run_dummy(d, 'av', ui=True, extra=['-norule'], opts=['-contact', '@ruchnoy_put', '-click', 'sendclose'])
+    f = glob.glob(d + 'CrashDumps\\Report-*\\byhand_test.txt'); m = open(f[0], encoding='utf-8-sig').read() if f else ''; left = find_in_files(d, '@ruchnoy_put')
+    rows.append(('contact_hand', 'av', '', 'в тексте: %s' % ('contact: @ruchnoy_put' in m), 'на диске: %s' % left, 'OK' if '\ncontact: @ruchnoy_put' in m and left == ['byhand_test.txt'] else 'ОШИБКА', 'передать вручную: контакт в скопированном тексте, не в архиве'))
+
+def layout_cases():
+    """room of the screen without the task bar; every text must fit, with the line about the replay"""
+    slots = b'GENREP' + bytes(60) + b'\\0M=07maps/x;MC=1;MS=1;SD=1;C=100;SR=0;SC=10000;O=N;S=HVasya,1A0B0C0D,8088,FT,1,1,1,1,1:X:X:X:X:X:X:X:;'.replace(b'\\0', bytes(1)) + bytes(200)
+    for lang in ('ru', 'en'):
+        for dpi, work in [(96, '1366x720'), (144, '1366x696'), (192, '1366x672'), (96, '1920x1032'), (144, '1920x1008'), (192, '3840x2064')]:
+            name = 'fit_%s_%d_%s' % (lang, dpi * 100 // 96, work); d = fresh(name); clip = os.path.join(T, 'clip.txt'); os.makedirs(d + 'Replays', exist_ok=True); open(d + 'Replays\\00000000.rep', 'wb').write(slots)
+            if os.path.exists(clip): os.remove(clip)
+            run_dummy(d, 'av', ui=True, extra=['-norule', '-url', 'http://127.0.0.1:1/exec', '-lang', lang, '-dpi', str(dpi), '-work', work, '-clip', clip], opts=['-shot', os.path.join(T, name + '.bmp'), '-click', 'sendshot'])
+            # one line for every state: at the start, "Sending...", "Not sent: ..."
+            states = [l.split(' ', 1) for l in open(clip, encoding='utf-8-sig').read().splitlines()] if os.path.exists(clip) else []; bad = ''.join(s[1] for s in states); size = ', '.join(sorted({s[0] for s in states}))
+            ok = len(states) == 3 and all(int(a) <= int(b) for s in states for a, b in zip(s[0].split('x'), work.split('x'))) and not bad and glob.glob(d + 'CrashDumps\\Report-*\\replay_clean.rep')
+            rows.append((name, 'av', '', 'окно %s' % size, bad or 'всё видно', 'OK' if ok else 'ОШИБКА', 'масштаб %d %%, место на экране %s' % (dpi * 100 // 96, work)))
 
 class Slow(H):
     delay = 6
@@ -174,6 +350,17 @@ def main():
         flat = sorted(sum([x[0] for x in res2], []))
         rows.append(('ui_two', 'av+heap', '', 'коды %s, окна %s' % (flat, [x[1] for x in res2]), '%d отчёта' % len(reports(d)), 'OK' if 41 in flat and len(reports(d)) == 2 else 'ОШИБКА', 'два вылета сразу: одно окно, второй отчёт молча'))
         write_results(); return
+    if 'contact' in sys.argv:
+        contact_cases(); write_results(); return
+    if 'fit' in sys.argv:
+        layout_cases(); write_results(); return
+    if 'logrules' in sys.argv:
+        logrules(); write_results(); return
+    if 'log' in sys.argv:
+        log_cases(); write_results(); return
+    if 'noperm' in sys.argv:
+        for name, mode in (('nomark', 'exit0'), ('norecord', 'norecord')): case(name, mode, True)
+        noperm_cases(); write_results(); return
     if 'ui' in sys.argv:
         ui_cases(); write_results(); return
     # 1. ways to end
@@ -191,24 +378,24 @@ def main():
         ('exitprocess', 'exitprocess', True, None, 'ExitProcess(7)'),
         ('clean', 'clean', False, None, 'чистый выход: отметка и код 0'),
         ('clean3', 'clean3', True, None, 'отметка есть, но код 3: отчёт'),
+        ('nomark', 'exit0', True, None, 'код 0, запись есть, отметки нет: отчёт'),
+        ('norecord', 'norecord', True, None, 'код 0, записи нет, папка доступна: отчёт'),
     ]:
         case(name, mode, exp, kill, note=note)
+    noperm_cases()
     # 2. reporter's own problems
     d = fresh('noperm')   # CrashDumps without write permission -> fallback folder
-    subprocess.run(['icacls', d + 'CrashDumps', '/deny', '*S-1-1-0:(OI)(CI)(W,AD,WD)', '/Q'], capture_output=True, creationflags=NOWIN)
-    before = set(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*')))
+    deny(d); clear_fallback()
     rc = run_dummy(d, 'av'); wait_reporters()
-    after = set(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*'))) - before
-    subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN)
-    fb = [a for a in after if os.path.isdir(a)]
-    rows.append(('noperm', 'av', '0x%08X' % (rc & 0xFFFFFFFF), code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb else 'ОШИБКА', 'нет прав на CrashDumps: отчёт в %LOCALAPPDATA%\\NMTEGReport'))
-    for a in after: shutil.rmtree(a, ignore_errors=True)
-    for z in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*.zip')): os.remove(z)
+    allow(d)
+    fb = fallback_reports()
+    rows.append(('noperm', 'av', '0x%08X' % (rc & 0xFFFFFFFF), code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb else 'ОШИБКА', 'нет прав на CrashDumps: отчёт в запасной папке'))
+    clear_fallback()
     d, r = case('diskfull1', 'av', False, extra=['-simdiskfull', '1'], note='')
     rows.pop()
-    fb = [a for a in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*')) if os.path.isdir(a)]
+    fb = fallback_reports()
     rows.append(('diskfull1', 'av', '', code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb and not r else 'ОШИБКА', 'диск с CrashDumps полон (имитация): запасная папка'))
-    for a in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\*')): (shutil.rmtree if os.path.isdir(a) else os.remove)(a)
+    clear_fallback()
     # disk full everywhere: launcher mode gives the reporter exit code (12 = report in memory only, window would still show it)
     d = fresh('diskfull2')
     rc = desk([REP, '-userdata', d, '-noui', '-simdiskfull', '2', '-launch', DUM, 'av'])[0]
@@ -257,7 +444,11 @@ def main():
     m = open(d + 'hand.txt', encoding='utf-8-sig').read() if os.path.exists(d + 'hand.txt') else ''
     ok = 't.me/nmteg' in m and '.zip' in m and '0xC0000005' in m and 'mailto' not in m and '@' not in m.splitlines()[0]
     rows.append(('byhand', 'av', '', 'длина %d' % len(m), 'да' if m else 'нет', 'OK' if ok else 'ОШИБКА', 'запасной путь: передать файл вручную, без почты'))
+    logrules()
+    log_cases()
     ui_cases()
+    contact_cases()
+    layout_cases()
     close_during_send()
     write_results()
 

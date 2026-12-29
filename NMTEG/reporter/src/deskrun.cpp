@@ -1,5 +1,6 @@
 // deskrun.exe - runs a test command on an own hidden desktop and watches the visible "Default" desktop.
-//   deskrun.exe [-shot <file.bmp>] [-comment <text>] [-click send|close] [-wait <ms>] [-timeout <ms>] -- <command line>
+//   deskrun.exe [-shot <file.bmp>] [-comment <text>] [-contact <text>] [-enter] [-preview <file>] [-click send|close] [-wait <ms>] [-timeout <ms>] -- <command line>
+// -enter: Enter pressed in the contact field. -preview: the text of the view "What will be sent".
 // Exit code: the command's exit code; 90 = a window of NMTEGReport/dummy was seen on "Default" (violation),
 // 91 = could not create the desktop, 92 = could not start the command, 93 = timeout (process tree killed).
 // Writes one line "deskrun: exit=.. default_violations=.. window=.." to stdout.
@@ -84,15 +85,25 @@ static bool saveBmp(HWND w, const ws &file) {
     SelectObject(dc, o); DeleteObject(bm); DeleteDC(dc); ReleaseDC(nullptr, sdc); return res;
 }
 
+static HWND g_preview;
+static BOOL CALLBACK onPreview(HWND w, LPARAM) { wchar_t c[128] = L""; GetClassNameW(w, c, 128); if (!wcscmp(c, L"NMTEGPreview")) { g_preview = w; return FALSE; } return TRUE; }
+static void writeUtf8(const ws &file, const ws &t) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, t.data(), (int)t.size(), nullptr, 0, nullptr, nullptr); std::string s(n, 0); if (n) WideCharToMultiByte(CP_UTF8, 0, t.data(), (int)t.size(), &s[0], n, nullptr, nullptr);
+    HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD w; WriteFile(f, s.data(), (DWORD)s.size(), &w, nullptr); CloseHandle(f);
+}
+static ws textOf(HWND w) { ws t((size_t)SendMessageW(w, WM_GETTEXTLENGTH, 0, 0) + 1, 0); t.resize((size_t)SendMessageW(w, WM_GETTEXT, t.size(), (LPARAM)&t[0])); return t; }
 int wmain(int argc, wchar_t **argv) {
     bool normalPrio = false;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    ws shot, comment, click; DWORD waitMs = 1500, timeout = 120000, killRoot = 0; int at = -1;
+    ws shot, comment, click, contact, preview; bool enter = false; DWORD waitMs = 1500, timeout = 120000, killRoot = 0; int at = -1;
     for (int i = 1; i < argc; i++) {
         ws a = argv[i];
         if (a == L"--") { at = i + 1; break; }
         else if (a == L"-shot" && i + 1 < argc) shot = argv[++i];
         else if (a == L"-comment" && i + 1 < argc) comment = argv[++i];
+        else if (a == L"-contact" && i + 1 < argc) contact = argv[++i];
+        else if (a == L"-enter") enter = true;
+        else if (a == L"-preview" && i + 1 < argc) preview = argv[++i];
         else if (a == L"-click" && i + 1 < argc) click = argv[++i];
         else if (a == L"-wait" && i + 1 < argc) waitMs = (DWORD)_wtoi(argv[++i]);
         else if (a == L"-killroot" && i + 1 < argc) killRoot = (DWORD)_wtoi(argv[++i]);
@@ -144,6 +155,16 @@ int wmain(int argc, wchar_t **argv) {
             if (!seenAt) { seenAt = GetTickCount(); RECT r; GetWindowRect(g_found, &r); wchar_t b[80]; swprintf_s(b, L"%dx%d", r.right - r.left, r.bottom - r.top); windowInfo = b; }
             if (GetTickCount() - seenAt >= waitMs) {
                 if (!comment.empty()) { HWND e = GetDlgItem(g_found, 101); if (e) SendMessageW(e, WM_SETTEXT, 0, (LPARAM)comment.c_str()); comment.clear(); Sleep(200); }
+                if (HWND e = GetDlgItem(g_found, 113)) {
+                    if (!contact.empty()) { SendMessageW(e, WM_SETTEXT, 0, (LPARAM)contact.c_str()); contact.clear(); Sleep(200); }
+                    if (enter) { enter = false; PostMessageW(e, WM_KEYDOWN, VK_RETURN, 0x1C0001); PostMessageW(e, WM_KEYUP, VK_RETURN, 0xC01C0001); Sleep(1500); }
+                }
+                if (!preview.empty()) {
+                    PostMessageW(g_found, WM_COMMAND, 103, 0); g_preview = nullptr;     // ID_PREVIEW
+                    for (int k = 0; k < 50 && !g_preview; k++) { Sleep(100); EnumDesktopWindows(hid, onPreview, 0); }
+                    Sleep(500); if (g_preview) { writeUtf8(preview, textOf(GetDlgItem(g_preview, 1))); PostMessageW(g_preview, WM_CLOSE, 0, 0); Sleep(300); }
+                    preview.clear();
+                }
                 if (click == L"waitstatus") {   // wait for the final status after Send (not "Sending...")
                     wchar_t st[512] = L""; GetDlgItemTextW(g_found, 106, st, 512); ws t(st);
                     bool done = t.find(L"Отправлено") != ws::npos || t.find(L"Не отправлено") != ws::npos || t.find(L"Sent.") != ws::npos || t.find(L"Not sent") != ws::npos;

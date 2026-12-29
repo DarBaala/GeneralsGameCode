@@ -50,6 +50,7 @@ dump_small=<full path>   if the MiniDumper wrote CrashM...dmp
 dump_full=<full path>    if it wrote CrashF...dmp
 ```
 - **On a normal quit:** write `state=clean_exit` as the very last action before `ExitProcess`/return from `WinMain`, and flush it. This is the "clean exit" marker. A clean end is: marker present AND exit code 0. Anything else is a crash report.
+  - One exception: exit code 0, no `lastrun_<PID>.txt` at all, and the reporter cannot write into `CrashDumps` either. Then Windows refused the marker (ransomware protection, rights, full disk), and the end counts as clean.
 - **On a fatal path you catch:** write `state=fatal`, `reason=`, `where=`, the dump paths, then end as you do now. The exit code does not matter.
 - The reporter also finds dumps by name without the file: `CrashM*-pid<PID>.dmp` / `CrashF*-pid<PID>.dmp` in `<user data dir>\CrashDumps\`, made after the game start.
 
@@ -57,6 +58,13 @@ The reporter deletes `lastrun_<PID>.txt` after a clean end. After a crash it mov
 
 ## 4. What the reporter writes
 `<user data dir>\CrashDumps\Report-YYYYMMDD-HHMMSS-pid<PID>\` with `report.txt`, a copy of the small dump, an optional cleaned replay and the comment, plus `Report-....zip` next to it. The full dump is never copied or sent.
+
+`runlog.txt` in the report is the run log of the game (`<user data dir>\Logs\run_<date>_<time>_pid<PID>.txt`, `MatchLog.cpp`), only of the crashed run: the PID in the name and a file made while the game ran. The first 16 KB and the last 96 KB go in; the last lines stand in the letter too.
+
+- `src\runlog.h` lists every kind of line the game writes. Only a line that fits its pattern is taken; of any other line only the time, the frame and the first word stay. Free texts (programs, graphics cards, maps, modules) are taken only when they are on a list of known names.
+- **A new `MatchLog::event` in the game needs a pattern in `runlog.h` and an example in `src\log_tests.py`.** `run_tests.py logrules` reads the sources of the game and names the lines that have none. Without a pattern the line is left out, nothing leaks.
+
+What the player types into "How can we reach you" stands only in the text that is sent (line `contact: ...` at its top) or copied by hand. It is never written to the disk, also not into `report.txt` or the zip.
 
 The game does not need to read anything from it.
 
