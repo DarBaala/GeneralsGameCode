@@ -56,6 +56,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/MessageBox.h"
 #include "GameClient/SaveLoadFeedback.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
@@ -710,7 +711,12 @@ static void processLoadButtonPress(GameWindow *window)
 {
 	// get the filename of the selected savegame in the listbox
 	AvailableGameInfo *selectedGameInfo = getSelectedSaveFileInfo( window );
-	if( selectedGameInfo )
+	if( selectedGameInfo && TheGameState->isSaveOfOldContraRules( selectedGameInfo->filename ) )
+	{
+		// The list and a running match stay as they are.
+		MessageBoxOk( getSavesText( MenuText::SAVES_OLD_CONTRA ), getSavesText( MenuText::SAVES_OLD_CONTRA_TEXT ), nullptr );
+	}
+	else if( selectedGameInfo )
 	{
 
 		//

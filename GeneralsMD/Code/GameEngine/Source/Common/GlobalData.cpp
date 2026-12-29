@@ -49,6 +49,7 @@
 #include "Common/file.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
+#include "Common/GameChoice.h"
 #include "Common/INI.h"
 #include "Common/Registry.h"
 #include "Common/FrameRateLimit.h"
@@ -1235,6 +1236,11 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	// parse the ini weapon definition
 	ini->initFromINI( TheWritableGlobalData, s_GlobalDataFieldParseTable );
 
+
+	// TheSuperHackers @tweak DarBaala 29/12/2026 Contra waits 5 minutes for a player whose connection is lost. The return to a
+	// match is built for the time of the original game.
+	if (GameChoice::isContra())
+		TheWritableGlobalData->m_networkPlayerTimeoutTime = 60000;
 
 	// override INI values with user preferences
 	OptionPreferences optionPref;

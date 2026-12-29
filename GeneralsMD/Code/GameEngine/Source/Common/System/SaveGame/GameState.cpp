@@ -33,6 +33,7 @@
 #include "Common/FileSystem.h"
 #include "Common/FramePacer.h"
 #include "Common/FrameShots.h"
+#include "Common/GameChoice.h"
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
 #include "Common/GameStateMap.h"
@@ -74,6 +75,7 @@ static const Int MAX_SAVE_FILE_NUMBER  =  99999999;
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 #define GAME_STATE_BLOCK_STRING "CHUNK_GameState"  // block of save game data with game info data
 #define CAMPAIGN_BLOCK_STRING "CHUNK_Campaign"		 // block of game data that has campaign info
+#define PARTITION_BLOCK_STRING "CHUNK_Partition"	 // block that begins with the cell size of the map grid
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
@@ -321,7 +323,7 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_TacticalView",						TheTacticalView,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameClient",							TheGameClient,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_InGameUI",								TheInGameUI,							SNAPSHOT_SAVELOAD );
-	addSnapshotBlock( "CHUNK_Partition",							ThePartitionManager,			SNAPSHOT_SAVELOAD );
+	addSnapshotBlock( PARTITION_BLOCK_STRING,				ThePartitionManager,			SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_ParticleSystem",					TheParticleSystemManager,	SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainVisual",					TheTerrainVisual,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GhostObject",						TheGhostObjectManager,		SNAPSHOT_SAVELOAD );
@@ -645,6 +647,10 @@ SaveCode GameState::loadGame( AvailableGameInfo gameInfo )
 	// sanity check for file
 	if( doesSaveGameExist( gameInfo.filename ) == FALSE )
 		return SC_FILE_NOT_FOUND;
+
+	// Before anything of the running match is gone.
+	if( isSaveOfOldContraRules( gameInfo.filename ) )
+		return SC_INVALID_DATA;
 
 	// clear game data just like loading from the debug map load screen for mission saves
 	if( gameInfo.saveGameInfo.saveFileType == SAVE_FILE_TYPE_MISSION )
@@ -1032,6 +1038,50 @@ Bool GameState::doesSaveGameExist( AsciiString filename )
 
 	return TRUE;
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @bugfix DarBaala 29/12/2026 Up to 3.1.2 a Contra match ran with the GameData.ini of Zero Hour. The map grid of such
+// a save has other cells, so loading would stop halfway. Saves between two missions have no map grid and stay good.
+//-------------------------------------------------------------------------------------------------
+Bool GameState::isSaveOfOldContraRules( const AsciiString& filename )
+{
+	const Real oldCellSize = 40.0f;
+	if( !GameChoice::isContra() || TheGlobalData->m_partitionCellSize == oldCellSize )
+		return FALSE;
+
+	Real cellSize = 0.0f;
+	XferLoad xferLoad;
+	try
+	{
+		xferLoad.open( getSaveGamePathForRead( filename ) );
+		xferLoad.setOptions( XO_NO_POST_PROCESSING );
+		for( ;; )
+		{
+			AsciiString token;
+			xferLoad.xferAsciiString( &token );
+			if( token.isEmpty() || token.compareNoCase( SAVE_FILE_EOF ) == 0 )
+				break;
+			const Int blockSize = xferLoad.beginBlock();
+			if( token.compareNoCase( PARTITION_BLOCK_STRING ) == 0 )
+			{
+				// see PartitionManager::xfer
+				XferVersion version = 0;
+				xferLoad.xferUnsignedByte( &version );
+				xferLoad.xferReal( &cellSize );
+				break;
+			}
+			xferLoad.skip( blockSize );
+			xferLoad.endBlock();
+		}
+		xferLoad.close();
+	}
+	catch( ... )
+	{
+		// A damaged file: loading it says so.
+		return FALSE;
+	}
+	return cellSize == oldCellSize;
 }
 
 // ------------------------------------------------------------------------------------------------
