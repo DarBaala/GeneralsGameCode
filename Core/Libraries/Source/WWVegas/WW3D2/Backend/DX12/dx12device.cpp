@@ -2443,14 +2443,14 @@ bool Select_Adapter()
 			continue;
 		}
 		DX12Device::ListedAdapter listed = {};
-		WideCharToMultiByte(CP_ACP, 0, desc.Description, -1, listed.Name, sizeof(listed.Name) - 1, nullptr, nullptr);
+		WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, listed.Name, sizeof(listed.Name) - 1, nullptr, nullptr);
 		listed.Vendor = desc.VendorId;
 		listed.Device = desc.DeviceId;
 		listed.Megabytes = (unsigned)(desc.DedicatedVideoMemory >> 20);
 		listed.Flags = desc.Flags;
 		if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
 		{
-			listed.Result = S_FALSE;	// not tried
+			listed.Software = true;	// not asked
 			ListedAdapters.push_back(listed);
 			continue;
 		}

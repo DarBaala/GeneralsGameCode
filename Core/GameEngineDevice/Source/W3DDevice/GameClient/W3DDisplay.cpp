@@ -813,8 +813,10 @@ static void logListedCards(AsciiString *text)
 		line.format("%d '%s', vendor 0x%04x, device 0x%04x, %u MB, flags %u, Direct3D 12: ", (Int)i, card.Name, card.Vendor, card.Device,
 			card.Megabytes, card.Flags);
 		AsciiString result;
-		if (card.Result == S_FALSE)
+		if (card.Software)
 			result = "not asked, software";
+		else if (SUCCEEDED(card.Result))
+			result = "works";
 		else
 			result.format("0x%08x", (UnsignedInt)card.Result);
 		line.concat(result);
@@ -848,7 +850,7 @@ static std::wstring logKnownCards(AsciiString &text)
 	{
 		const DisplayCards::Card &card = cards[i];
 		char name[200] = "";
-		WideCharToMultiByte(CP_ACP, 0, card.name.c_str(), -1, name, sizeof(name) - 1, nullptr, nullptr);
+		WideCharToMultiByte(CP_UTF8, 0, card.name.c_str(), -1, name, sizeof(name) - 1, nullptr, nullptr);
 		AsciiString line;
 		line.format("'%s', vendor 0x%04x, device 0x%04x: %s, problem code %lu", name, card.vendor, card.device, STATES[card.state], card.problem);
 		MatchLog::event("Windows knows the graphics card %s", line.str());

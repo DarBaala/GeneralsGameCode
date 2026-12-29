@@ -320,9 +320,9 @@ public:
 	static void Test_Fail_Init(FailureKind kind);
 	// Test: the next Init sees the first card twice, and Direct3D 12 refuses the one with this index.
 	static void Test_Refuse_Adapter(int index);
-	// Every graphics card that DXGI listed in the last Init, for the log. Result: what D3D12CreateDevice said, S_FALSE when
-	// it was not asked (software).
-	struct ListedAdapter { char Name[128]; unsigned Vendor, Device, Megabytes, Flags; long Result; };
+	// Every graphics card that DXGI listed in the last Init, for the log. Result: what D3D12CreateDevice said, S_OK or S_FALSE
+	// for a card that works. Software is not asked.
+	struct ListedAdapter { char Name[128]; unsigned Vendor, Device, Megabytes, Flags; long Result; bool Software; };
 	static const std::vector<ListedAdapter> & Get_Listed_Adapters();
 	static void Shutdown();
 
