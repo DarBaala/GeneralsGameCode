@@ -396,12 +396,13 @@ def test_links(out, repeats, p2p=False):
         n = len(A.all)
         B.send("join " + code)
         t = time.time()
-        if not B.expect(r"room %s 2 1$" % code, 40):
+        m = B.expect(r"room %s (\d) 1$" % code, 40)  # another number for each new identity: the table remembers the ones that left
+        if not m:
             return "no room"
         guest = B.expect(r"peer 1 connected (\w+)", 20)
         waited = time.time() - t
         time.sleep(1.5)
-        owner = any(l.startswith("peer 2 connected") for _, l in A.all[n:])
+        owner = any(l.startswith("peer %s connected" % m.group(1)) for _, l in A.all[n:])
         kinds.append((guest.group(1) if guest else "none", round(waited, 1)))
         return "ok" if guest and owner else "guest not told" if owner else "owner not told" if guest else "neither told"
     try:
@@ -482,9 +483,13 @@ def test_open(out):
         check("open: not listed while a match runs", E_ is not None, "%.1f s" % (E_ or -1))
         A.send("unlock"); t = until(E, code, True, 15)
         check("open: listed again after the match", t is not None, "%.1f s" % (t or -1))
-        C.send("leave"); C.expect(r"closed left$", 10)
-        A.send("leave"); A.expect(r"closed left$", 10); t = until(E, code, False, 20)
-        check("open: gone after the owner left", t is not None, "%.1f s" % (t or -1))
+        A.send("leave"); A.expect(r"closed left$", 10); m = C.expect(r"owner 2$", 20); t = until(E, code, False, 20)
+        time.sleep(6); r = rooms_of(E)
+        check("open: not listed with the game of the owner who left", m and t is not None and r is not None and code not in r, "%.1f s" % (t or -1))
+        C.send(info.replace("Sergey", "Oleg")); t = until(E, code, True, 20); r = rooms_of(E) or {}
+        check("open: listed again with the game of the new owner", r.get(code, [""] * 9)[7] == "Oleg", str(r.get(code)))
+        C.send("leave"); C.expect(r"closed left$", 10); t = until(E, code, False, 20)
+        check("open: gone after the last player left", t is not None, "%.1f s" % (t or -1))
         A.send("create open"); m = A.expect(r"room (\w{6}) 1 1$"); code = m.group(1) if m else ""
         A.send(info); until(E, code, True, 20)
         A.kill(); t = until(E, code, False, 150)
@@ -502,6 +507,22 @@ def test_open(out):
         check("open: 60 made up rooms, no harmful text", len(r) == 60 and not bad, "%d, %s" % (len(r), bad[:2]))
     finally:
         L.stop()
+
+
+def test_texts(out):
+    """The longest texts of an open room reach the list of the others whole; emoji, which the game cannot draw, are left out."""
+    A, B = (Helper(n, ["--test-transport"] + ident(out, n), out) for n in ("tA", "tB"))
+    try:
+        A.hello(); B.hello()
+        A.send("create open"); m = A.expect(r"room (\w{6}) 1 1$", 40); code = m.group(1) if m else ""
+        for name, a, b, c in (("Cyrillic", "\u0416" * 40, "\u0429" * 12, "\u042e" * 28), ("3 bytes", "\u4e2d" * 40, "\u6587" * 12, "\u5b57" * 28), ("emoji", "map" + "\U0001F600" * 20, "me" + "\U0001F680" * 6, "\U0001F3AE" * 14),
+                ("too long", "\u0416" * 90, "\u0429" * 50, "\u042e" * 90)):
+            A.send("info\t8\t8\t2\tFFFFFFFF\t%s\t%s\t%s" % (a, b, c)); time.sleep(4)
+            v = (rooms_of(B) or {}).get(code)
+            check("texts: %s" % name, v and v[6:9] == (["map", "me", "-"] if name == "emoji" else [a[:40], b[:12], c[:28]]), "%s letters" % [len(x) for x in v[6:9]] if v else "not listed")
+        A.send("leave"); A.expect(r"closed left$", 10)
+    finally:
+        A.stop(); B.stop()
 
 
 def suspend(pid, on):
@@ -1074,6 +1095,7 @@ if __name__ == "__main__":
         test_back(ARGS.out, ARGS.repeats)
     if ARGS.only == "open":
         test_open(ARGS.out)
+        test_texts(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
     if ARGS.only == "epicout":
