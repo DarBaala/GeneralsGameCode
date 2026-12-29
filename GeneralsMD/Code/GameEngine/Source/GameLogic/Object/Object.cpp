@@ -474,6 +474,12 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	const Player* controller = getControllingPlayer();
 	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
 
+	for (BehaviorModule** b = m_behaviors; *b; ++b)
+	{
+		if (CollideModuleInterface* collide = (*b)->getCollide())
+			m_collideModules.push_back(collide);
+	}
+
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
@@ -650,6 +656,7 @@ Object::~Object()
 	m_physics = nullptr;
 
 	// delete any modules present
+	m_collideModules.clear();
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
 		deleteInstance(*b);
@@ -2477,12 +2484,8 @@ void Object::updateTriggerAreaFlags()
 //-------------------------------------------------------------------------------------------------
 void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
-	for (BehaviorModule** m = m_behaviors; *m; ++m)
+	for (size_t i = 0; i < m_collideModules.size(); ++i)
 	{
-		CollideModuleInterface* collide = (*m)->getCollide();
-		if (!collide)
-			continue;
-
 		// check each time thru the loop, in case a collide module sets it
 		if( getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) )
 		{
@@ -2494,7 +2497,7 @@ void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal
 #ifdef DEBUG_CRC
 		//DEBUG_LOG(("Object::onCollide() - calling collide module"));
 #endif
-		collide->onCollide(other, loc, normal);
+		m_collideModules[i]->onCollide(other, loc, normal);
 	}
 }
 

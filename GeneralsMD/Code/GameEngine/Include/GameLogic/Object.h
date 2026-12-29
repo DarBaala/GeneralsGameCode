@@ -751,6 +751,7 @@ private:
 
 	// modules
 	BehaviorModule**							m_behaviors;	// BehaviorModule, not BehaviorModuleInterface
+	std::vector<CollideModuleInterface*>	m_collideModules;	///< the modules of m_behaviors that handle contacts, in the same order
 
 	// cache these, for convenience
 	ContainModuleInterface*				m_contain;
