@@ -29,6 +29,7 @@
 #include "Common/Registry.h"
 #include "GameNetwork/LANAPI.h"
 #include "GameNetwork/networkutil.h"
+#include "GameNetwork/RoomLink.h"
 #include "Common/GlobalData.h"
 #include "Common/RandomValue.h"
 #include "GameClient/GameText.h"
@@ -133,6 +134,13 @@ void LANAPI::init()
 		m_hostName = "unknown";
 	}
 #endif
+	// TheSuperHackers @fix DarBaala 29/12/2026 The players of a room over the internet may be strangers: the names of the Windows
+	// account and of the PC, and the serial below, are nobody's business there. Nothing in the game needs them.
+	if (RoomLink::isRoomAddress(m_localIP))
+	{
+		m_userName = "-";
+		m_hostName = "-";
+	}
 }
 
 void LANAPI::reset()
@@ -690,7 +698,8 @@ void LANAPI::RequestGameJoin( LANGameInfo *game, UnsignedInt ip /* = 0 */ )
 	msg.GameToJoin.iniCRC = TheGlobalData->m_iniCRC;
 
 	AsciiString s;
-	GetStringFromRegistry("\\ergc", "", s);
+	if (!RoomLink::isRoomAddress(m_localIP))
+		GetStringFromRegistry("\\ergc", "", s);
 	strlcpy(msg.GameToJoin.serial, s.str(), ARRAY_SIZE(msg.GameToJoin.serial));
 	UpdateCheck::writeWireVersion(msg.GameToJoin.nmtegVersion);
 

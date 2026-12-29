@@ -1207,7 +1207,7 @@ namespace
 			if (data.cell == nullptr)
 				continue;
 			Int cellX = x;
-			Bool shifts = hot;	// the first text of the line under the mouse goes to the right, as far as nothing is cut off
+			Bool shifts = hot && !look.still;	// the first text of the line under the mouse goes to the right, as far as nothing is cut off
 			for (Int column = 0; column < list->columns; ++column)
 			{
 				const ListEntryCell &cell = data.cell[column];
@@ -1221,13 +1221,14 @@ namespace
 					shifts = shifts && string->getTextLength() == 0;
 					if (BitIsSet(window->winGetStatus(), WIN_STATUS_ONE_LINE))
 					{
+						const Int textWidth = cellX + cellWidth - page.pixels(6.0f) - textX;
 						if (visibleHeight == bottom - top)
-							drawLineOfText(string->getText(), font, textX, top, cellX + cellWidth - page.pixels(6.0f) - textX, bottom - top, color, LEFT);
-						else
+							drawLineOfText(string->getText(), font, textX, top, textWidth, bottom - top, color, LEFT);
+						else if (textWidth > 0)
 						{
 							IRegion2D part = clip;
 							part.hi.x = cellX + cellWidth;
-							drawString(getString(string->getText(), font, 0, color), textX, top + (bottom - top - font->height) / 2, color, &part);
+							drawString(getString(fitText(string->getText(), font, textWidth), font, 0, color), textX, top + (bottom - top - font->height) / 2, color, &part);
 						}
 					}
 					else
@@ -1476,6 +1477,48 @@ GameWindow *createButton(GameWindow *parent, const char *name)
 GameWindow *createCheckBox(GameWindow *parent, const char *name)
 {
 	return createGadget(parent, name, GWS_CHECK_BOX);
+}
+
+GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters)
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *gadget = TheWindowManager->winGetWindowFromId(parent, id);
+	if (gadget != nullptr)
+		return gadget;
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_ENTRY_FIELD | GWS_MOUSE_TRACK | GWS_TAB_STOP);
+	instData.m_owner = parent;
+	EntryData data;
+	memset(&data, 0, sizeof(data));
+	data.maxTextLen = (Short)maxLetters;
+	gadget = TheWindowManager->gogoGadgetTextEntry(parent, WIN_STATUS_ENABLED, 0, 0, 10, 10, &instData, &data, nullptr, FALSE);
+	if (gadget != nullptr)
+		gadget->winSetWindowId(id);
+	return gadget;
+}
+
+GameWindow *createList(GameWindow *parent, const char *name, Int maxLines)
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *gadget = TheWindowManager->winGetWindowFromId(parent, id);
+	if (gadget != nullptr)
+		return gadget;
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_SCROLL_LISTBOX | GWS_MOUSE_TRACK);
+	instData.m_owner = parent;
+	ListboxData data;
+	memset(&data, 0, sizeof(data));
+	data.listLength = (Short)maxLines;
+	data.columns = 1;
+	data.scrollBar = TRUE;
+	data.audioFeedback = TRUE;
+	// not smaller: the parts of the scroll bar are made for this size and then follow it
+	gadget = TheWindowManager->gogoGadgetListBox(parent, WIN_STATUS_ENABLED | WIN_STATUS_ONE_LINE, 0, 0, 300, 300, &instData, &data, nullptr, FALSE);
+	if (gadget != nullptr)
+		gadget->winSetWindowId(id);
+	return gadget;
 }
 
 void setHint(GameWindow *window, const UnicodeString &hint)

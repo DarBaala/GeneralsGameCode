@@ -54,10 +54,16 @@
 #include "GameNetwork/MatchReturn.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/FrameShots.h"
+#include "Common/GameChoice.h"
+#include "GameClient/ClientInstance.h"
 #include "GameNetwork/RoomLink.h"
+#include "GameClient/GadgetListBox.h"
+#include "GameClient/MapUtil.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/MessageBox.h"
 #include "Common/MatchLog.h"
+
+#include <vector>
 
 
 // window ids ------------------------------------------------------------------------------
@@ -290,6 +296,27 @@ static Bool s_roomsReturnJoinAsked = FALSE;
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
 
+// TheSuperHackers @feature DarBaala 29/12/2026 Open rooms: everybody sees them in the list on the right and joins with one click.
+// Only the new look has the list and the choice; without it the screen makes code rooms as before.
+static GameWindow *buttonRoomByCode = nullptr;
+static GameWindow *buttonRoomForAll = nullptr;
+static GameWindow *entryRoomTitle = nullptr;
+static GameWindow *listboxRooms = nullptr;
+static GameWindow *buttonRoomsRefresh = nullptr;
+static Bool s_openRoomChosen = FALSE;			///< the next room is an open one
+static UnicodeString s_openRoomTitle;			///< of the room of this player
+static UnicodeString s_openRoomName;			///< the name in the open room, maybe with a number because another player has the same
+static Int s_openRoomNameTries = 0;
+static UnsignedInt s_listShownChange = 0xFFFFFFFF;
+static UnsignedInt s_listNext = 0;				///< when the list is asked for again
+static UnsignedInt s_listFilledTime = 0;	///< a click just after the lines changed could mean another room
+static UnicodeString s_listNote;					///< why the last click did not join
+static std::vector<RoomLink::OpenRoom> s_shownRooms;
+static const UnsignedInt LIST_INTERVAL = 10 * 1000;	// Epic allows 30 searches per minute for each player
+static const UnsignedInt LIST_CLICK_PAUSE = 400;
+static void updateOpenRooms();
+static void placeRoomControls();
+
 void NetworkDirectConnectNoteBackPressed()
 {
 	s_roomsBackPressed = TRUE;
@@ -362,6 +389,55 @@ static UnicodeString roomsPlayerName()
 	return name;
 }
 
+/// "Player 47": friends and strangers who never typed a name do not all have the same one.
+static UnicodeString getNumberedName()
+{
+	UnicodeString name;
+	name.format(MenuText::get(MenuText::OPEN_ROOM_PLAYER), (Int)(10 + timeGetTime() / 7 % 90));
+	return name;
+}
+
+/// The game offers the name of the PC as the name of the player. Strangers must not see it, so an open room gets another one.
+static void hidePCName()
+{
+	WideChar pc[MAX_COMPUTERNAME_LENGTH + 1];
+	DWORD length = ARRAY_SIZE(pc);
+	UnicodeString name = GadgetTextEntryGetText(editPlayerName);
+	name.trim();
+	if (name.isEmpty() || (GetComputerNameW(pc, &length) && name.compareNoCase(pc) == 0))
+		GadgetTextEntrySetText(editPlayerName, getNumberedName());
+}
+
+/// An answer of the owner of an open room that asks for more than a message. FALSE: the usual message.
+Bool NetworkDirectConnectJoinRefused(Int reason)
+{
+	if (!s_roomsMode || !RoomLink::isOpen())
+		return FALSE;
+	if (reason == LANAPIInterface::RET_BUSY || reason == LANAPIInterface::RET_CRC_MISMATCH)
+		return FALSE;
+	if (reason == LANAPIInterface::RET_DUPLICATE_NAME && s_openRoomNameTries < 6 && TheLAN != nullptr)
+	{
+		// the next try of roomsUpdate goes with another name
+		++s_openRoomNameTries;
+		UnicodeString name = roomsPlayerName();
+		UnicodeString number;
+		number.format(L" %d", s_openRoomNameTries + 1);
+		name.truncateTo(g_lanPlayerNameLength - number.getLength());
+		name.concat(number);
+		s_openRoomName = name;
+		TheLAN->RequestSetName(name);
+		MatchLog::event("rooms: the name is taken in the open room, trying number %d", s_openRoomNameTries + 1);
+		return TRUE;
+	}
+	// full, started or gone: out of the room, so that the player can choose another one
+	MatchLog::event("rooms: the open room did not take this player (%d)", reason);
+	RoomLink::leave();
+	const MenuText::Id text = reason == LANAPIInterface::RET_GAME_FULL ? MenuText::OPEN_ROOM_IS_FULL
+		: reason == LANAPIInterface::RET_GAME_STARTED ? MenuText::ROOM_ERROR_LOCKED : MenuText::ROOM_CLOSED;
+	MessageBoxOk(UnicodeString(MenuText::get(MenuText::FRIENDS)), UnicodeString(MenuText::get(text)), nullptr);
+	return TRUE;
+}
+
 static void roomsDeleteLan()
 {
 	delete TheLAN;
@@ -379,6 +455,12 @@ static void roomsShowState()
 		buttonHost->winEnable(ready && s_roomsReturnCode.isEmpty());
 	if (buttonJoin)
 		buttonJoin->winEnable(ready && s_roomsReturnCode.isEmpty());
+	GameWindow *const controls[] = { buttonRoomByCode, buttonRoomForAll, entryRoomTitle };
+	for (GameWindow *control : controls)
+	{
+		if (control != nullptr)
+			control->winEnable(ready && s_roomsReturnCode.isEmpty());
+	}
 
 	// a new error once in a message box: the line on the screen is too short for most of them
 	// (never over a running match: the room is entered again by itself, and the match does not need the lobby)
@@ -400,6 +482,27 @@ static void roomsShowState()
 	s_roomsShownError = error;
 }
 
+/// The owner of an open room: what the list of the other players shows.
+static void tellOpenRoom()
+{
+	const LANGameInfo *game = TheLAN->GetMyGame();
+	if (!RoomLink::isOpen() || game == nullptr || TheNetwork != nullptr)
+		return;
+	Int players = 0, places = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		players += slot->isOccupied() ? 1 : 0;
+		places += slot->isOccupied() || slot->isOpen() ? 1 : 0;
+	}
+	// more lines can be open than the map has places
+	const MapMetaData *map = TheMapCache->findMap(game->getMap());
+	if (map != nullptr)
+		places = max(players, min(places, map->m_numPlayers));
+	RoomLink::setInfo(players, places, map != nullptr ? map->m_CRC : 0, map != nullptr ? map->m_displayName : UnicodeString::TheEmptyString,
+		TheLAN->GetMyName(), s_openRoomTitle);
+}
+
 /// In a room: the owner creates the LAN game, the others ask the owner for it until they are in.
 static void roomsStartLan()
 {
@@ -419,7 +522,10 @@ static void roomsStartLan()
 	// the address first: init() opens the port, a room address makes it a loopback socket of the room
 	TheLAN->SetLocalIP(RoomLink::addressOf(me));
 	TheLAN->init();
-	TheLAN->RequestSetName(roomsPlayerName());
+	if (s_openRoomName.isEmpty() || !RoomLink::isOpen())
+		s_openRoomName = roomsPlayerName();
+	TheLAN->RequestSetName(s_openRoomName);
+	s_openRoomNameTries = 0;
 	s_roomsLanStarted = TRUE;
 	s_roomsNextJoin = 0;
 	s_roomsMatchCount = RoomLink::getMatchCount();
@@ -449,6 +555,7 @@ static void roomsUpdate()
 		if (text.compare(GadgetStaticTextGetText(staticLocalIP)) != 0)
 			GadgetStaticTextSetText(staticLocalIP, text);
 	}
+	updateOpenRooms();
 	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
 		TheLAN->update();
 
@@ -516,7 +623,10 @@ static void roomsUpdate()
 			line.format(MenuText::get(copied ? MenuText::CODE_IN_CHAT : MenuText::CODE_IN_CHAT_NOT_COPIED), code.str());
 			GadgetListBoxAddEntryText(listboxChatWindowLanGame, line, chatSystemColor, -1, -1);
 			MatchLog::event("rooms: the code is shown in the game options, clipboard %d", (Int)copied);
+			if (RoomLink::isOpen())
+				GadgetListBoxAddEntryText(listboxChatWindowLanGame, UnicodeString(MenuText::get(MenuText::OPEN_ROOM_IN_CHAT)), chatSystemColor, -1, -1);
 		}
+		tellOpenRoom();
 		return;
 	}
 	const RoomLink::PeerState ownerState = RoomLink::getPeerState(owner);
@@ -536,6 +646,7 @@ static void roomsUpdate()
 // button that creates, then the code or the address of a friend with the button that joins. The labels are part of the picture.
 //-------------------------------------------------------------------------------------------------
 static Bool s_styled = FALSE;
+static Int getOtherVersionCount();
 static const Real LOOK_LEFT = 96.0f;
 static const Real LOOK_WIDTH = 700.0f;
 static const Real LOOK_JOIN_WIDTH = 220.0f;
@@ -545,20 +656,91 @@ static UnicodeString getMenuText(MenuText::Id id)
 	return UnicodeString(MenuText::get(id));
 }
 
+// The choice of the room stands above the button that creates, the list on the right.
+static const Real KIND_TOP = 376.0f;
+static const Real KIND_HEIGHT = 52.0f;
+static const Real TITLE_HEIGHT = 58.0f;
+static const Real ROOMS_LEFT = 876.0f;
+static const Real ROOMS_TOP = 196.0f;
+static const Real ROOMS_LIST_TOP = 326.0f;
+static const Real ROOMS_ROW = 48.0f;
+static const Real ROOMS_NOTE = 84.0f;
+static const Int ROOMS_COLUMNS[] = { 37, 33, 13, 17 };
+
+static Real getJoinShift()
+{
+	return !s_roomsMode ? 0.0f : s_openRoomChosen ? 64.0f + 70.0f : 64.0f;
+}
+
+static Real getRoomsWidth(const MenuStyle::Page &page)
+{
+	return page.width() - 96.0f - ROOMS_LEFT;
+}
+
+static Real getRoomsListHeight(const MenuStyle::Page &page)
+{
+	return page.height() - 42.0f - ROOMS_NOTE - ROOMS_LIST_TOP;
+}
+
+static void paintOpenRooms(const MenuStyle::Page &page)
+{
+	if (listboxRooms == nullptr)
+		return;
+	const Real width = getRoomsWidth(page);
+	const Real bottom = ROOMS_LIST_TOP + getRoomsListHeight(page);
+	page.glass(ROOMS_LEFT, ROOMS_TOP, width, bottom + ROOMS_NOTE - ROOMS_TOP, 0.9f);
+	page.text(getMenuText(MenuText::OPEN_ROOMS), ROOMS_LEFT + 24.0f, ROOMS_TOP + 12.0f, width - 300.0f, 58.0f, 32.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
+	page.line(ROOMS_LEFT + 14.0f, bottom, width - 28.0f, MenuStyle::LINE);
+
+	const UnsignedInt others = (UnsignedInt)getOtherVersionCount();
+	if (s_shownRooms.empty())
+	{
+		const RoomLink::ListState state = RoomLink::getListState();
+		const Bool failed = state == RoomLink::LIST_FAILED || RoomLink::getState() == RoomLink::STATE_FAILED;
+		const Bool known = RoomLink::getListChange() != 0 && s_listShownChange != 0xFFFFFFFF && state != RoomLink::LIST_NONE;
+		page.paragraph(getMenuText(failed ? MenuText::OPEN_ROOM_LIST_FAILED : known ? MenuText::OPEN_ROOM_NONE : MenuText::OPEN_ROOM_SEARCHING),
+			ROOMS_LEFT + 24.0f, ROOMS_LIST_TOP - 22.0f, width - 48.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+	}
+	else
+	{
+		static const MenuText::Id titles[] = { MenuText::OPEN_ROOM_COLUMN_ROOM, MenuText::REPLAY_MAP, MenuText::REPLAY_PLAYERS, MenuText::OPEN_ROOM_COLUMN_GAME };
+		static_assert(ARRAY_SIZE(titles) == ARRAY_SIZE(ROOMS_COLUMNS), "A title for each column");
+		Int pixels = 0, unused = 0;
+		listboxRooms->winGetSize(&pixels, &unused);
+		Real x = ROOMS_LEFT + 14.0f;
+		for (Int i = 0; i < ARRAY_SIZE(titles); ++i)
+		{
+			const Real columnWidth = GadgetListBoxGetColumnWidth(listboxRooms, i) * (width - 28.0f) / max(1, pixels);
+			page.text(getMenuText(titles[i]), x + 10.0f, ROOMS_LIST_TOP - 42.0f, columnWidth - 14.0f, 36.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+			x += columnWidth;
+		}
+	}
+
+	UnicodeString note = s_listNote;
+	if (note.isEmpty() && others > 0)
+		note.format(MenuText::get(MenuText::OPEN_ROOM_OTHER_VERSION), others);
+	else if (note.isEmpty() && !s_shownRooms.empty())
+		note = getMenuText(MenuText::OPEN_ROOM_CLICK);
+	page.paragraph(note, ROOMS_LEFT + 24.0f, bottom + 12.0f, width - 48.0f, 21.0f, MenuStyle::REGULAR, s_listNote.isEmpty() ? MenuStyle::TEXT_SOFT : MenuStyle::ACCENT);
+}
+
 static void paintConnect(GameWindow *, const MenuStyle::Page &page)
 {
 	page.shadeLeft();
 	page.text(getMenuText(s_roomsMode ? MenuText::FRIENDS : MenuText::DIRECT_TITLE), LOOK_LEFT, 52.0f, 1200.0f, 76.0f, 50.0f, MenuStyle::LIGHT, MenuStyle::WHITE);
 	if (s_roomsMode)
-		page.text(getMenuText(MenuText::FRIENDS_HINT), LOOK_LEFT, 128.0f, 1200.0f, 34.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		page.text(getMenuText(MenuText::OPEN_ROOM_HINT), LOOK_LEFT, 128.0f, 1200.0f, 34.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 	page.text(getMenuText(MenuText::FRIENDS_TITLE_NAME), LOOK_LEFT, 214.0f, LOOK_WIDTH, 34.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 	page.line(LOOK_LEFT, 346.0f, LOOK_WIDTH, MenuStyle::LINE);
-	page.text(getMenuText(s_roomsMode ? MenuText::FRIENDS_ENTER_CODE : MenuText::DIRECT_REMOTE), LOOK_LEFT, 492.0f, LOOK_WIDTH, 34.0f, 22.0f,
+	const Real down = getJoinShift();
+	page.text(getMenuText(s_roomsMode ? MenuText::FRIENDS_ENTER_CODE : MenuText::DIRECT_REMOTE), LOOK_LEFT, 492.0f + down, LOOK_WIDTH, 34.0f, 22.0f,
 		MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-	page.line(LOOK_LEFT, 624.0f, LOOK_WIDTH, MenuStyle::LINE);
+	page.line(LOOK_LEFT, 624.0f + down, LOOK_WIDTH, MenuStyle::LINE);
+	if (s_roomsMode)
+		paintOpenRooms(page);
 	const UnicodeString state = staticLocalIP != nullptr ? GadgetStaticTextGetText(staticLocalIP) : UnicodeString::TheEmptyString;
 	if (s_roomsMode)
-		page.paragraph(state, LOOK_LEFT, 650.0f, LOOK_WIDTH, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+		page.paragraph(state, LOOK_LEFT, 650.0f + down, LOOK_WIDTH, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
 	else
 	{
 		page.text(getMenuText(MenuText::DIRECT_ADDRESS), LOOK_LEFT, 646.0f, LOOK_WIDTH, 40.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
@@ -567,6 +749,8 @@ static void paintConnect(GameWindow *, const MenuStyle::Page &page)
 			page.text(getMenuText(MenuText::DIRECT_ADDRESS_WRONG), LOOK_LEFT, 590.0f, LOOK_WIDTH, 32.0f, 22.0f, MenuStyle::REGULAR, MenuStyle::ACCENT);
 	}
 }
+
+static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page);
 
 static void openLook()
 {
@@ -590,16 +774,16 @@ static void openLook()
 	const MenuStyle::Page page;
 	page.place(editPlayerName, LOOK_LEFT, 252.0f, LOOK_WIDTH, 58.0f);
 	MenuStyle::dress(editPlayerName, MenuStyle::ENTRY);
-	page.place(buttonHost, LOOK_LEFT, 382.0f, LOOK_WIDTH, 76.0f);
+	page.place(buttonHost, LOOK_LEFT, 382.0f + getJoinShift(), LOOK_WIDTH, 76.0f);
 	MenuStyle::Look &create = MenuStyle::dress(buttonHost, MenuStyle::PRIMARY);
 	create.title = getMenuText(s_roomsMode ? MenuText::FRIENDS_CREATE : MenuText::DIRECT_CREATE);
 	if (s_roomsMode)
 		create.hint = getMenuText(MenuText::FRIENDS_CREATE_HINT);
 	const UnicodeString join = getMenuText(s_roomsMode ? MenuText::FRIENDS_JOIN : MenuText::DIRECT_JOIN);
 	const Real joinWidth = max(LOOK_JOIN_WIDTH, page.textWidth(join, 26.0f, MenuStyle::REGULAR) + 60.0f);
-	page.place(comboboxRemoteIP, LOOK_LEFT, 530.0f, LOOK_WIDTH - joinWidth - 12.0f, 58.0f);
+	page.place(comboboxRemoteIP, LOOK_LEFT, 530.0f + getJoinShift(), LOOK_WIDTH - joinWidth - 12.0f, 58.0f);
 	MenuStyle::dress(comboboxRemoteIP, MenuStyle::COMBO).quiet = s_roomsMode;
-	page.place(buttonJoin, LOOK_LEFT + LOOK_WIDTH - joinWidth, 530.0f, joinWidth, 58.0f);
+	page.place(buttonJoin, LOOK_LEFT + LOOK_WIDTH - joinWidth, 530.0f + getJoinShift(), joinWidth, 58.0f);
 	MenuStyle::dress(buttonJoin, MenuStyle::BUTTON).title = join;
 	const UnicodeString back = getMenuText(MenuText::BACK);
 	page.place(buttonBack, LOOK_LEFT, page.height() - 114.0f, page.textWidth(back, 26.0f, MenuStyle::REGULAR) + 76.0f, 72.0f);
@@ -607,6 +791,207 @@ static void openLook()
 	for (GameWindow *control : controls)
 		control->winHide(FALSE);
 	GadgetComboBoxGetDropDownButton(comboboxRemoteIP)->winHide(s_roomsMode);	// there is no list of codes
+	if (s_roomsMode)
+		openRoomControls(parent, page);
+}
+
+/// Only the mouse joins: the arrow keys would do it with each step through the list.
+static WindowMsgHandledType roomsListInput(GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2)
+{
+	return msg == GWM_CHAR ? MSG_IGNORED : GadgetListBoxInput(window, msg, mData1, mData2);
+}
+
+static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page)
+{
+	buttonRoomByCode = MenuStyle::createButton(parent, "NetworkDirectConnect.wnd:ButtonRoomByCode");
+	buttonRoomForAll = MenuStyle::createButton(parent, "NetworkDirectConnect.wnd:ButtonRoomForAll");
+	entryRoomTitle = MenuStyle::createEntry(parent, "NetworkDirectConnect.wnd:EntryRoomTitle", 28);
+	listboxRooms = MenuStyle::createList(parent, "NetworkDirectConnect.wnd:ListboxRooms", RoomLink::MAX_OPEN_ROOMS);
+	buttonRoomsRefresh = MenuStyle::createButton(parent, "NetworkDirectConnect.wnd:ButtonRoomsRefresh");
+	if (buttonRoomByCode == nullptr || buttonRoomForAll == nullptr || entryRoomTitle == nullptr || listboxRooms == nullptr || buttonRoomsRefresh == nullptr)
+	{
+		listboxRooms = nullptr;
+		return;
+	}
+	MenuStyle::dress(buttonRoomByCode, MenuStyle::SEGMENT).title = getMenuText(MenuText::OPEN_ROOM_BY_CODE);
+	MenuStyle::dress(buttonRoomForAll, MenuStyle::SEGMENT).title = getMenuText(MenuText::OPEN_ROOM_FOR_ALL);
+	MenuStyle::dress(entryRoomTitle, MenuStyle::ENTRY).hint = getMenuText(MenuText::OPEN_ROOM_TITLE);
+	GadgetTextEntrySetText(entryRoomTitle, s_openRoomTitle);
+	placeRoomControls();
+
+	const Real width = getRoomsWidth(page);
+	const UnicodeString refresh = getMenuText(MenuText::OPEN_ROOM_REFRESH);
+	const Real refreshWidth = page.textWidth(refresh, 26.0f, MenuStyle::REGULAR) + 56.0f;
+	page.place(buttonRoomsRefresh, ROOMS_LEFT + width - refreshWidth - 14.0f, ROOMS_TOP + 14.0f, refreshWidth, 54.0f);
+	MenuStyle::dress(buttonRoomsRefresh, MenuStyle::BUTTON).title = refresh;
+	page.place(listboxRooms, ROOMS_LEFT + 14.0f, ROOMS_LIST_TOP, width - 28.0f, getRoomsListHeight(page));
+	MenuStyle::Look &list = MenuStyle::dress(listboxRooms, MenuStyle::LIST);
+	list.arrow = TRUE;
+	list.still = TRUE;
+	MenuStyle::setRowHeight(listboxRooms, ROOMS_ROW);
+	MenuStyle::setColumns(listboxRooms, ROOMS_COLUMNS, ARRAY_SIZE(ROOMS_COLUMNS));
+	listboxRooms->winSetInputFunc(roomsListInput);
+	GameWindow *const controls[] = { buttonRoomByCode, buttonRoomForAll, listboxRooms, buttonRoomsRefresh };
+	for (GameWindow *control : controls)
+		control->winHide(FALSE);
+	s_shownRooms.clear();
+	s_listShownChange = 0xFFFFFFFF;
+	s_listNext = 0;
+	s_listNote.clear();
+}
+
+/// The left column, after the choice between a closed and an open room too.
+static void placeRoomControls()
+{
+	const MenuStyle::Page page;
+	const Real half = LOOK_WIDTH * 0.5f;
+	page.place(buttonRoomByCode, LOOK_LEFT, KIND_TOP, half, KIND_HEIGHT);
+	page.place(buttonRoomForAll, LOOK_LEFT + half, KIND_TOP, half, KIND_HEIGHT);
+	MenuStyle::getLook(buttonRoomByCode)->selected = !s_openRoomChosen;
+	MenuStyle::getLook(buttonRoomForAll)->selected = s_openRoomChosen;
+	page.place(entryRoomTitle, LOOK_LEFT, KIND_TOP + KIND_HEIGHT + 12.0f, LOOK_WIDTH, TITLE_HEIGHT);
+	entryRoomTitle->winHide(!s_openRoomChosen);
+	page.place(buttonHost, LOOK_LEFT, 382.0f + getJoinShift(), LOOK_WIDTH, 76.0f);
+	MenuStyle::setHint(buttonHost, getMenuText(s_openRoomChosen ? MenuText::OPEN_ROOM_CREATE_HINT : MenuText::FRIENDS_CREATE_HINT));
+	GameWindow *const joinControls[] = { comboboxRemoteIP, buttonJoin };
+	for (GameWindow *control : joinControls)
+	{
+		Real x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+		page.getPlace(control, x, y, width, height);
+		page.place(control, x, 530.0f + getJoinShift(), width, height);
+	}
+}
+
+static void chooseRoomKind(Bool open)
+{
+	if (open == s_openRoomChosen)
+		return;
+	s_openRoomChosen = open;
+	if (open)
+		hidePCName();
+	placeRoomControls();
+}
+
+static Bool isJoinable(const RoomLink::OpenRoom &room)
+{
+	return room.kind == RoomLink::ROOM_CAN_JOIN && room.players < room.places;
+}
+
+static Int getOtherVersionCount()
+{
+	Int count = 0;
+	for (Int i = 0; i < RoomLink::getListCount(); ++i)
+		count += RoomLink::getListRoom(i).kind == RoomLink::ROOM_OTHER_VERSION ? 1 : 0;
+	return count;
+}
+
+/// The map as this player knows it: the maps have Russian names in one copy and English ones in the other.
+static UnicodeString getRoomMap(const RoomLink::OpenRoom &room)
+{
+	for (MapCache::const_iterator it = TheMapCache->begin(); room.mapCRC != 0 && !room.isContra == !GameChoice::isContra() && it != TheMapCache->end(); ++it)
+	{
+		if (it->second.m_CRC == room.mapCRC)
+			return it->second.m_displayName;
+	}
+	return room.map;
+}
+
+/// Rooms one can join first. A room keeps its place among the others, so that the lines do not jump about.
+static void fillRooms()
+{
+	std::vector<RoomLink::OpenRoom> rooms;
+	for (size_t i = 0; i < s_shownRooms.size(); ++i)
+	{
+		for (Int k = 0; k < RoomLink::getListCount(); ++k)
+		{
+			if (RoomLink::getListRoom(k).code == s_shownRooms[i].code)
+				rooms.push_back(RoomLink::getListRoom(k));
+		}
+	}
+	for (Int k = 0; k < RoomLink::getListCount(); ++k)
+	{
+		Bool known = FALSE;
+		for (size_t i = 0; i < rooms.size() && !known; ++i)
+			known = rooms[i].code == RoomLink::getListRoom(k).code;
+		if (!known)
+			rooms.push_back(RoomLink::getListRoom(k));
+	}
+	std::vector<RoomLink::OpenRoom> sorted;
+	for (Int pass = 0; pass < 2; ++pass)
+	{
+		for (size_t i = 0; i < rooms.size(); ++i)
+		{
+			if (rooms[i].kind != RoomLink::ROOM_OTHER_VERSION && isJoinable(rooms[i]) == (pass == 0))
+				sorted.push_back(rooms[i]);
+		}
+	}
+	Bool moved = sorted.size() != s_shownRooms.size();
+	for (size_t i = 0; i < sorted.size() && !moved; ++i)
+		moved = sorted[i].code != s_shownRooms[i].code;
+	if (moved)
+		s_listFilledTime = timeGetTime();
+	s_shownRooms.swap(sorted);
+
+	const Int top = GadgetListBoxGetTopVisibleEntry(listboxRooms);
+	GadgetListBoxReset(listboxRooms);
+	for (size_t i = 0; i < s_shownRooms.size(); ++i)
+	{
+		const RoomLink::OpenRoom &room = s_shownRooms[i];
+		const Bool joinable = isJoinable(room);
+		const Color color = joinable ? MenuStyle::TEXT : MenuStyle::fade(MenuStyle::TEXT_DIM, 0.6f);
+		UnicodeString players;
+		players.format(L"%d / %d", room.players, room.places);
+		const UnicodeString texts[] = { !room.title.isEmpty() ? room.title : room.owner, getRoomMap(room), players,
+			UnicodeString(room.isContra ? L"Contra 009" : L"Zero Hour") };
+		for (Int column = 0; column < ARRAY_SIZE(texts); ++column)
+			GadgetListBoxAddEntryText(listboxRooms, texts[column], joinable && column == 0 ? MenuStyle::WHITE : color, (Int)i, column);
+	}
+	if (top > 0)
+		GadgetListBoxSetTopVisibleEntry(listboxRooms, min(top, (Int)s_shownRooms.size() - 1));
+}
+
+/// Every frame of the rooms screen, also while the match setup stands over it.
+static void updateOpenRooms()
+{
+	if (listboxRooms == nullptr || TheNetwork != nullptr)
+		return;
+	const RoomLink::State state = RoomLink::getState();
+	if (state != RoomLink::STATE_READY || s_roomsReturnCode.isNotEmpty())
+		return;	// not while entering a room or being in one
+	const UnsignedInt now = timeGetTime();
+	if (RoomLink::getListChange() != s_listShownChange && RoomLink::getListState() != RoomLink::LIST_NONE && RoomLink::getListState() != RoomLink::LIST_WAITING)
+	{
+		s_listShownChange = RoomLink::getListChange();
+		s_listNext = now + LIST_INTERVAL;
+		fillRooms();
+	}
+	else if ((Int)(now - s_listNext) >= 0)
+	{
+		s_listNext = now + LIST_INTERVAL + 20 * 1000;	// when no answer comes; an answer sets it anew
+		RoomLink::requestList();
+	}
+}
+
+static void joinShownRoom(Int line)
+{
+	GadgetListBoxSetSelected(listboxRooms, -1);
+	if (line < 0 || line >= (Int)s_shownRooms.size() || timeGetTime() - s_listFilledTime < LIST_CLICK_PAUSE
+		|| RoomLink::getState() != RoomLink::STATE_READY || s_roomsReturnCode.isNotEmpty())
+		return;
+	const RoomLink::OpenRoom &room = s_shownRooms[line];
+	s_listNote.clear();
+	if (room.kind == RoomLink::ROOM_OTHER_GAME)
+		s_listNote.format(MenuText::get(MenuText::OPEN_ROOM_OTHER_GAME), room.isContra ? L"Contra 009" : L"Zero Hour");
+	else if (!isJoinable(room))
+		s_listNote = getMenuText(MenuText::OPEN_ROOM_IS_FULL);
+	else
+	{
+		hidePCName();
+		s_openRoomName = roomsPlayerName();
+		MatchLog::event("rooms: joining an open room from the list");
+		RoomLink::join(room.code);
+		roomsShowState();
+	}
 }
 
 static void roomsInit(WindowLayout *layout)
@@ -663,6 +1048,7 @@ static void roomsBack()
 	roomsDeleteLan();
 	RoomLink::stop();
 	s_roomsMode = FALSE;
+	s_openRoomChosen = FALSE;
 	s_roomsReturnCode.clear();
 	buttonPushed = true;
 	LANbuttonPushed = true;
@@ -671,14 +1057,20 @@ static void roomsBack()
 
 static void roomsCreate()
 {
-	roomsPlayerName();
-	RoomLink::create();
+	const Bool open = listboxRooms != nullptr && s_openRoomChosen;
+	if (open)
+	{
+		hidePCName();
+		s_openRoomTitle = GadgetTextEntryGetText(entryRoomTitle);
+	}
+	s_openRoomName = roomsPlayerName();
+	RoomLink::create(open);
 	roomsShowState();
 }
 
 static void roomsJoin()
 {
-	roomsPlayerName();
+	s_openRoomName = roomsPlayerName();
 	AsciiString code;
 	code.translate(GadgetComboBoxGetText(comboboxRemoteIP));
 	RoomLink::join(code);
@@ -734,8 +1126,16 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 		name = TheGameText->fetch("GUI:Player");
 	}
 
+	// a player who never typed a name does not go to other homes with the name of the PC
+	if (s_roomsMode && userprefs.find("UserName") == userprefs.end() && rts::ClientInstance::getInstanceId() <= 1u)
+		name = getNumberedName();
 	GadgetTextEntrySetText(editPlayerName, name);
 
+	buttonRoomByCode = nullptr;
+	buttonRoomForAll = nullptr;
+	entryRoomTitle = nullptr;
+	listboxRooms = nullptr;
+	buttonRoomsRefresh = nullptr;
 	if (s_roomsMode)
 	{
 		roomsInit(layout);
@@ -954,6 +1354,13 @@ WindowMsgHandledType NetworkDirectConnectSystem( GameWindow *window, UnsignedInt
 						roomsCreate();
 					else if (controlID == buttonJoinID)
 						roomsJoin();
+					else if (listboxRooms != nullptr && (control == buttonRoomByCode || control == buttonRoomForAll))
+						chooseRoomKind(control == buttonRoomForAll);
+					else if (listboxRooms != nullptr && control == buttonRoomsRefresh)
+					{
+						s_listNote.clear();
+						s_listNext = timeGetTime();	// updateOpenRooms asks, the helper keeps to the limit of Epic
+					}
 					break;
 				}
 				if ( controlID == buttonBackID )
@@ -980,6 +1387,13 @@ WindowMsgHandledType NetworkDirectConnectSystem( GameWindow *window, UnsignedInt
 				{
 					JoinDirectConnectGame();
 				}
+				break;
+			}
+
+		case GLM_SELECTED:
+			{
+				if (!buttonPushed && listboxRooms != nullptr && (GameWindow *)mData1 == listboxRooms && (Int)mData2 >= 0)
+					joinShownRoom((Int)mData2);
 				break;
 			}
 

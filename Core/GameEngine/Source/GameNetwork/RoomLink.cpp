@@ -31,6 +31,8 @@
 #include "Common/FrameShots.h"
 #include "GameNetwork/NetworkInterface.h"
 
+#include <vector>
+
 namespace RoomLink
 {
 namespace
@@ -88,6 +90,12 @@ namespace
 	Bool s_locked = FALSE;						///< the helper was told that a match runs
 	UnsignedInt s_matchCount = 0;
 	Bool s_lastMatchRuns = FALSE;
+	Bool s_open = FALSE;							///< the room is an open one
+	AsciiString s_info;								///< what the helper was told about it, empty until the game of the room is there
+	std::vector<OpenRoom> s_list;
+	std::vector<OpenRoom> s_nextList;	///< filled line by line
+	ListState s_listState = LIST_NONE;
+	UnsignedInt s_listChange = 0;
 	// The helper died or the room was closed while a match runs: the helper is started again and the room entered again, so
 	// that the match goes on (the others see a lost player meanwhile, as on a LAN). The sockets of the match stay open.
 	AsciiString s_recoverCode;
@@ -133,6 +141,13 @@ namespace
 		++s_changes;
 	}
 
+	void endList(ListState state)
+	{
+		s_listState = state;
+		s_nextList.clear();
+		++s_listChange;
+	}
+
 	void setState(State state)
 	{
 		if (s_state != state)
@@ -155,6 +170,8 @@ namespace
 			return MenuText::get(MenuText::ROOM_ERROR_LOCKED);
 		if (strcmp(word, "network") == 0)
 			return MenuText::get(MenuText::ROOM_ERROR_NETWORK);
+		if (strcmp(word, "removed") == 0)
+			return MenuText::get(MenuText::OPEN_ROOM_REMOVED);
 		return MenuText::get(MenuText::ROOM_ERROR_INTERNAL);
 	}
 
@@ -363,6 +380,10 @@ namespace
 		s_myNumber = 0;
 		s_ownerNumber = 0;
 		s_code.clear();
+		s_open = FALSE;
+		s_info.clear();
+		s_list.clear();
+		endList(LIST_NONE);
 		setState(STATE_FAILED);
 	}
 
@@ -378,7 +399,51 @@ namespace
 		s_meshOk = FALSE;
 		s_meshPairCount = 0;
 		s_meshWaitSince = 0;
+		s_open = FALSE;
+		s_info.clear();
 		changed();
+	}
+
+	/// A line about the open rooms: words with tabs between them.
+	void handleListLine(char *line)
+	{
+		const char *words[12];
+		Int count = 0;
+		for (char *p = line; p != nullptr && count < ARRAY_SIZE(words); )
+		{
+			words[count++] = p;
+			p = strchr(p, '\t');
+			if (p != nullptr)
+				*p++ = 0;
+		}
+		if (count >= 2 && strcmp(words[1], "end") == 0)
+		{
+			s_list.swap(s_nextList);
+			endList(LIST_DONE);
+		}
+		else if (count >= 2 && strcmp(words[1], "error") == 0)
+		{
+			s_list.clear();
+			endList(LIST_FAILED);
+		}
+		else if (count == 12 && strcmp(words[1], "room") == 0 && s_nextList.size() < MAX_OPEN_ROOMS)
+		{
+			OpenRoom room;
+			room.code = words[2];
+			const Int kind = atoi(words[3]);
+			room.kind = kind == 0 ? ROOM_CAN_JOIN : kind == 1 ? ROOM_OTHER_GAME : ROOM_OTHER_VERSION;
+			room.players = clamp(0, atoi(words[5]), (Int)MAX_NUMBER);
+			room.places = clamp(1, atoi(words[6]), (Int)MAX_NUMBER);
+			room.isContra = atoi(words[7]) == 2;
+			room.mapCRC = strtoul(words[8], nullptr, 16);
+			UnicodeString *const texts[] = { &room.map, &room.owner, &room.title };
+			for (Int i = 0; i < ARRAY_SIZE(texts); ++i)
+			{
+				if (strcmp(words[9 + i], "-") != 0)
+					texts[i]->translate(AsciiString(words[9 + i]));
+			}
+			s_nextList.push_back(room);
+		}
 	}
 
 	Int parseNumber(const char *text)
@@ -393,6 +458,11 @@ namespace
 		if (strncmp(line, "note ", 5) == 0)
 		{
 			MatchLog::event("rooms: %s", line + 5);
+			return;
+		}
+		if (strncmp(line, "list\t", 5) == 0)
+		{
+			handleListLine(line);
 			return;
 		}
 		char *words[4] = { nullptr, nullptr, nullptr, nullptr };
@@ -452,6 +522,11 @@ namespace
 			MatchLog::event("rooms: in a room as number %d, owner %d", me, owner);
 			setState(STATE_IN_ROOM);
 			changed();
+		}
+		else if (strcmp(word, "kind") == 0 && count >= 2)
+		{
+			s_open = strcmp(words[1], "open") == 0;
+			MatchLog::event("rooms: the room is %s", s_open ? "open" : "closed");
 		}
 		else if (strcmp(word, "peer") == 0 && count >= 3)
 		{
@@ -528,8 +603,9 @@ namespace
 			if (s_state != STATE_IN_ROOM && s_state != STATE_WAITING && s_recoverCode.isEmpty())
 				return;
 			startRecovery(s_state == STATE_IN_ROOM ? s_code : s_recoverCode);
+			const Bool removed = s_open && count >= 2 && strcmp(words[1], "kicked") == 0;
 			resetRoom();
-			s_error = MenuText::get(MenuText::ROOM_CLOSED);
+			s_error = MenuText::get(removed ? MenuText::OPEN_ROOM_REMOVED : MenuText::ROOM_CLOSED);
 			if (s_state == STATE_IN_ROOM || s_state == STATE_WAITING)
 				setState(STATE_READY);
 		}
@@ -801,6 +877,8 @@ void stop()
 	shutdownHelper(running);
 	closeAllSockets();
 	resetRoom();
+	s_list.clear();
+	endList(LIST_NONE);
 	s_pendingRequest.clear();
 	s_recoverCode.clear();
 	if (s_wsaStarted)
@@ -861,11 +939,16 @@ void update()
 	}
 
 	// while a match runs nobody new may enter the room; a player of the match may come back
-	if (s_state == STATE_IN_ROOM && matchRuns != s_locked)
+	// TheSuperHackers @feature DarBaala 29/12/2026 An open room comes back into the list when its owner has made the next game, not
+	// while the owner still looks at the results: strangers would wait for nothing.
+	if (matchRuns)
+		s_info.clear();
+	const Bool locked = matchRuns || (s_locked && s_open && s_myNumber == s_ownerNumber && s_info.isEmpty());
+	if (s_state == STATE_IN_ROOM && locked != s_locked)
 	{
-		s_locked = matchRuns;
-		sendLine(matchRuns ? "lock" : "unlock");
-		MatchLog::event("rooms: %s", matchRuns ? "lock" : "unlock");
+		s_locked = locked;
+		sendLine(locked ? "lock" : "unlock");
+		MatchLog::event("rooms: %s", locked ? "lock" : "unlock");
 	}
 
 	const UnsignedInt waited = now - s_stateTime;
@@ -878,18 +961,19 @@ void update()
 	}
 }
 
-void create()
+void create(Bool open)
 {
+	const char *const request = open ? "create open" : "create";
 	s_error.clear();
 	if (s_state == STATE_STARTING)
 	{
-		s_pendingRequest = "create";
+		s_pendingRequest = request;
 		changed();
 		return;
 	}
 	if (s_state != STATE_READY)
 		return;
-	sendLine("create");
+	sendLine("%s", request);
 	setState(STATE_WAITING);
 }
 
@@ -941,6 +1025,73 @@ void setLocked(Bool locked)
 		s_locked = locked;
 		sendLine(locked ? "lock" : "unlock");
 	}
+}
+
+void requestList()
+{
+	if (s_state == STATE_OFF || s_state == STATE_STARTING || s_state == STATE_FAILED)
+		return;
+	s_nextList.clear();
+	s_listState = LIST_WAITING;
+	sendLine("list %d", GameChoice::isContra() ? 2 : 1);
+}
+
+ListState getListState()
+{
+	return s_listState;
+}
+
+Int getListCount()
+{
+	return (Int)s_list.size();
+}
+
+const OpenRoom &getListRoom(Int index)
+{
+	return s_list[index];
+}
+
+UnsignedInt getListChange()
+{
+	return s_listChange;
+}
+
+Bool isOpen()
+{
+	return s_state == STATE_IN_ROOM && s_open;
+}
+
+/// For a line with tabs: UTF-8 without the letters that end a word or the line.
+static AsciiString getWireText(const UnicodeString &text, Int maxLetters)
+{
+	UnicodeString clean;
+	for (Int i = 0; i < text.getLength() && clean.getLength() < maxLetters; ++i)
+		clean.concat(text.getCharAt(i) < L' ' ? L' ' : text.getCharAt(i));
+	clean.trim();
+	AsciiString result;
+	result.translate(clean);
+	return result;
+}
+
+void setInfo(Int players, Int places, UnsignedInt mapCRC, const UnicodeString &map, const UnicodeString &owner, const UnicodeString &title)
+{
+	if (!isOpen() || s_myNumber != s_ownerNumber)
+		return;
+	AsciiString info;
+	info.format("info\t%d\t%d\t%d\t%08X\t%s\t%s\t%s", players, places, GameChoice::isContra() ? 2 : 1, mapCRC,
+		getWireText(map, 40).str(), getWireText(owner, 12).str(), getWireText(title, 28).str());
+	if (info == s_info)
+		return;
+	s_info = info;
+	sendLine("%s", info.str());
+}
+
+void kick(Int number)
+{
+	if (!isOpen() || s_myNumber != s_ownerNumber || number == s_myNumber || number < 1 || number > MAX_NUMBER)
+		return;
+	MatchLog::event("rooms: player %d is removed from the open room", number);
+	sendLine("kick %d", number);
 }
 
 State getState()

@@ -548,6 +548,8 @@ void LANAPI::OnPlayerJoin( Int slot, UnicodeString playerName )
 	lanUpdateSlotList();
 }
 
+extern Bool NetworkDirectConnectJoinRefused(Int reason);
+
 void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 {
 	if (ret == RET_OK)
@@ -573,6 +575,12 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 	{
 		// TheSuperHackers @feature DarBaala 26/12/2026 In a room the owner may not have made its game yet: the rooms screen asks again.
 	}
+#if RTS_ZEROHOUR
+	else if (NetworkDirectConnectJoinRefused(ret))
+	{
+		// TheSuperHackers @feature DarBaala 29/12/2026 In an open room strangers may have the same name or take the last place.
+	}
+#endif
 	else if (ret == RET_CRC_MISMATCH)
 	{
 		UpdateCheck::showMismatch(m_refusingVersion);

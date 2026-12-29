@@ -169,7 +169,7 @@ namespace MenuStyle
 
 	struct Look
 	{
-		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), paint(nullptr), value(nullptr), hover(0.0f), hoverTime(0) {}
+		Look() : kind(NONE), size(0.0f), weight(REGULAR), align(LEFT), selected(FALSE), arrow(FALSE), quiet(FALSE), still(FALSE), paint(nullptr), value(nullptr), hover(0.0f), hoverTime(0) {}
 
 		Kind kind;
 		UnicodeString title;	///< empty: the text of the window
@@ -181,6 +181,7 @@ namespace MenuStyle
 		Bool arrow;
 		Bool quiet;						///< COMBO: only its text field, there is nothing to choose from. SIDE_ITEM: not one of the choices (Back): gray, with a line above. SWITCH: without On and Off.
 													///< LIST: a chat, only the [name] has the color of the line. COMBO_CELL: without the field behind the value
+		Bool still;						///< LIST: the text of the line under the mouse stays exactly in its column, for a table with titles
 		void (*paint)(GameWindow *window, const Page &page);	///< PAGE: the picture. Others: drawn over the control
 		UnicodeString (*value)(Int position);									///< sliders: the text of the value, null: percent of the range
 		Real hover;						///< the drawing keeps it: 0 to 1 while the mouse comes
@@ -198,6 +199,8 @@ namespace MenuStyle
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);
+	GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters);
+	GameWindow *createList(GameWindow *parent, const char *name, Int maxLines);
 	/// Changes the hint of a dressed window.
 	void setHint(GameWindow *window, const UnicodeString &hint);
 	/// Hides everything in the window.

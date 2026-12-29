@@ -24,6 +24,11 @@
 // Helper -> game: ready <helperPort>, room <CODE> <myNumber> <ownerNumber>, peer <n> joined|connected direct|connected relay|
 // interrupted|left, owner <n>, closed <reason>, error <word> <text>. Unknown lines are ignored.
 //
+// Open rooms (everybody sees them in a list), game -> helper: create open, list <1|2>, kick <n>,
+// info\t<players>\t<places>\t<1|2>\t<map CRC>\t<map>\t<player name>\t<title>. Helper -> game: kind open (before "room"),
+// list\troom\t<code>\t<state>\t<release>\t<players>\t<places>\t<1|2>\t<map CRC>\t<map>\t<owner>\t<title>, list\tend\t<count>,
+// list\terror\tnetwork. 1 is Zero Hour, 2 is Contra.
+//
 // Data: loopback UDP between 127.0.0.1:gamePort and 127.0.0.1:helperPort. Every datagram is one byte player number and the
 // unchanged packet of the game. To the helper the byte is the receiver (255 = everybody else in the room), from the helper it is
 // the sender. Inside the game player n has the address 10.77.0.n, so the LAN code sees a small LAN. A socket that the game binds
@@ -74,11 +79,47 @@ namespace RoomLink
 	/// Main thread, every frame: reads the lines of the helper, notices its end and the timeouts.
 	void update();
 
-	void create();
+	/// open: everybody sees the room in the list, else only a friend with the code gets in.
+	void create(Bool open = FALSE);
 	void join(const AsciiString &code);
 	void leave();
 	/// The match runs (nobody new may enter the room) or is over.
 	void setLocked(Bool locked);
+
+	// TheSuperHackers @feature DarBaala 29/12/2026 Open rooms.
+	enum RoomKind
+	{
+		ROOM_CAN_JOIN,
+		ROOM_OTHER_GAME,			///< Contra seen from Zero Hour or the other way round, same release
+		ROOM_OTHER_VERSION,
+	};
+	struct OpenRoom
+	{
+		AsciiString code;
+		RoomKind kind;
+		Int players;
+		Int places;
+		Bool isContra;
+		UnsignedInt mapCRC;
+		UnicodeString map;			///< as the owner sees it. Texts of strangers: the helper took out what is no plain text
+		UnicodeString owner;
+		UnicodeString title;		///< often empty
+	};
+	enum { MAX_OPEN_ROOMS = 100 };
+	enum ListState { LIST_NONE, LIST_WAITING, LIST_DONE, LIST_FAILED };
+	/// Asks for the open rooms. The old list stays until the new one is there.
+	void requestList();
+	ListState getListState();
+	Int getListCount();
+	const OpenRoom &getListRoom(Int index);
+	/// Grows with every answer.
+	UnsignedInt getListChange();
+	/// The room of this player is an open one.
+	Bool isOpen();
+	/// What the list shows about the open room of this player. Cheap when nothing changed, does nothing for guests and code rooms.
+	void setInfo(Int players, Int places, UnsignedInt mapCRC, const UnicodeString &map, const UnicodeString &owner, const UnicodeString &title);
+	/// The owner of an open room removes a player, who cannot come back into this room.
+	void kick(Int number);
 
 	State getState();
 	Bool isInRoom();
