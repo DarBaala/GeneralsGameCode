@@ -889,8 +889,11 @@ void OptionPreferences::applyCameraOverrides()
 
 void OptionPreferences::getResolution(Int *xres, Int *yres)
 {
-	*xres = TheGlobalData->m_xResolution;
-	*yres = TheGlobalData->m_yResolution;
+	// TheSuperHackers @tweak DarBaala 30/12/2026 Without a usable line the size is 0 x 0 until the display starts: it takes the size
+	// of the desktop then. It was 800 x 600.
+	const Bool isRunning = TheDisplay != nullptr && TheDisplay->getWidth() != 0;
+	*xres = isRunning ? TheGlobalData->m_xResolution : 0;
+	*yres = isRunning ? TheGlobalData->m_yResolution : 0;
 
 	OptionPreferences::const_iterator it = find("Resolution");
 	if (it == end())
@@ -898,6 +901,8 @@ void OptionPreferences::getResolution(Int *xres, Int *yres)
 
 	Int selectedXRes,selectedYRes;
 	if (sscanf(it->second.str(),"%d%d", &selectedXRes, &selectedYRes) != 2)
+		return;
+	if (selectedXRes < 640 || selectedYRes < 480)
 		return;
 
 	*xres=selectedXRes;

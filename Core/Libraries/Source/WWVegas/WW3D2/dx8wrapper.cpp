@@ -752,6 +752,8 @@ void DX8Wrapper::Get_Format_Name(unsigned int format, StringClass *tex_format)
 static bool _DisplayModeChanged = false;
 static int _WantedDisplayWidth = 0;		// 0 when the game wants the desktop mode
 static int _WantedDisplayHeight = 0;
+static int _DesktopWidth = 0;			// of the monitor before the game changed its mode
+static int _DesktopHeight = 0;
 static int _DisplayModeAppActive = -1;	// -1 before the first activation message, then 0 or 1
 static unsigned long long _DisplayModeChangeTime = 0;	// GetTickCount64 of the last change that the game wanted: its begin, then its end
 static DEVMODE _DisplayModeAsked = { 0 };	// the last change, for the log
@@ -815,6 +817,8 @@ static bool Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 		return true;
 	}
 
+	_DesktopWidth = mi.rcMonitor.right - mi.rcMonitor.left;
+	_DesktopHeight = mi.rcMonitor.bottom - mi.rcMonitor.top;
 	_WantedDisplayWidth = width;
 	_WantedDisplayHeight = height;
 	if (!Is_Game_In_Foreground(hwnd)) {
@@ -866,6 +870,42 @@ void DX8Wrapper::Set_Display_Mode_Active(bool active)
 		// Sets the remembered mode, then sizes and places the window for it again.
 		Resize_And_Position_Window();
 	}
+}
+
+// The screen can have a mode for a time only: that of the game itself, or that of another one that is just closing. So the mode
+// that Windows keeps for this monitor counts too, when the monitor has it and it is the larger one. The display modes are in
+// real pixels, the scaling of Windows does not change them.
+bool DX8Wrapper::Get_Desktop_Size(int &width, int &height)
+{
+	width = height = 0;
+	MONITORINFOEX mi;
+	mi.cbSize = sizeof(mi);
+	if (!::GetMonitorInfo(::MonitorFromWindow(_Hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+		return false;
+	}
+	DEVMODE mode = { 0 };
+	mode.dmSize = sizeof(mode);
+	if (_DisplayModeChanged) {
+		width = _DesktopWidth;
+		height = _DesktopHeight;
+	} else if (::EnumDisplaySettings(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+		width = mode.dmPelsWidth;
+		height = mode.dmPelsHeight;
+	}
+	if (::EnumDisplaySettings(mi.szDevice, ENUM_REGISTRY_SETTINGS, &mode)) {
+		const int kept_width = mode.dmPelsWidth;
+		const int kept_height = mode.dmPelsHeight;
+		if (kept_width * kept_height > width * height) {
+			for (DWORD i = 0; ::EnumDisplaySettings(mi.szDevice, i, &mode); ++i) {
+				if ((int)mode.dmPelsWidth == kept_width && (int)mode.dmPelsHeight == kept_height) {
+					width = kept_width;
+					height = kept_height;
+					break;
+				}
+			}
+		}
+	}
+	return width > 0 && height > 0;
 }
 
 // TheSuperHackers @bugfix DarBaala 30/12/2026 A size that is larger than the screen and no mode of it leaves most of the menu

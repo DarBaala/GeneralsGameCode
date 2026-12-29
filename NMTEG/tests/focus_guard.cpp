@@ -19,6 +19,7 @@ static struct Desktop
 {
 	ULONGLONG now;
 	Size native, size, window;		// the screen without the game, the screen now, the window of the game
+	Size kept;						// what Windows keeps for this monitor
 	int front;
 	bool minimized, keys[256];
 	POINT cursor;
@@ -73,7 +74,7 @@ BOOL fakeGetMonitorInfo(HMONITOR, MONITORINFO *info) { SetRect(&info->rcMonitor,
 BOOL fakeEnumDisplaySettings(const char *, DWORD index, DEVMODEA *mode)
 {
 	const Size sizes[] = { { 1024, 768 }, { 1920, 1080 }, { 3840, 2160 } };
-	const Size size = index == ENUM_CURRENT_SETTINGS ? w.size : index < 3 ? sizes[index] : Size();
+	const Size size = index == ENUM_CURRENT_SETTINGS ? w.size : index == ENUM_REGISTRY_SETTINGS ? w.kept : index < 3 ? sizes[index] : Size();
 	mode->dmPelsWidth = size.w; mode->dmPelsHeight = size.h; mode->dmDisplayFrequency = 60; mode->dmBitsPerPel = 32;
 	mode->dmDisplayFlags = 0;
 	return size.w != 0;
@@ -124,7 +125,8 @@ LONG fakeChangeDisplaySettingsEx(const char *, DEVMODEA *mode, HWND, DWORD, void
 static int ResolutionWidth, ResolutionHeight;
 static bool IsInitted = true, IsWindowed = false;
 static HWND _Hwnd = WINDOW;
-struct DX8Wrapper { static void Set_Display_Mode_Active(bool active); static bool Resize_And_Position_Window(); };
+struct DX8Wrapper { static void Set_Display_Mode_Active(bool active); static bool Resize_And_Position_Window();
+	static bool Get_Desktop_Size(int &width, int &height); };
 #include "display_mode.inc"	// cut out of dx8wrapper.cpp by focus_guard.sh
 struct Success { operator bool() const { return true; } };
 static bool operator,(bool result, Success) { return result; }	// so that a source tree where the change returns nothing can be tested too
@@ -201,7 +203,7 @@ static void start(const char *name, int width, int height)
 	const ULONGLONG now = w.now + 100000;
 	w = Desktop();
 	w.now = now;
-	w.native = w.size = w.window = { 3840, 2160 };
+	w.native = w.size = w.window = w.kept = { 3840, 2160 };
 	w.front = GAME;
 	ResolutionWidth = width;
 	ResolutionHeight = height;
@@ -298,6 +300,23 @@ int main(int argc, char **argv)
 	start("the game waits in the background: no failure, the resolution comes with the return", 3840, 2160);
 	w.keys[VK_MENU] = true; giveFront(OTHER); CHECK(setResolution(1920, 1080)); run(20000); CHECK(w.size.w == 3840);
 	w.minimized = false; giveFront(GAME); run(20000); CHECK(w.size.w == 1920 && w.window.w == 1920);
+#ifdef HAS_DESKTOP_SIZE
+	{	// the size of the desktop for the default and the mark in the list
+		int x, y;
+		start("in the mode of the desktop", 3840, 2160);
+		CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 3840 && y == 2160);
+		start("in a mode of the game", 1024, 768);
+		CHECK(w.size.w == 1024 && DX8Wrapper::Get_Desktop_Size(x, y) && x == 3840 && y == 2160);
+		w.kept = {}; CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 3840 && y == 2160);
+		w.keys[VK_MENU] = true; giveFront(OTHER); CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 3840 && y == 2160);
+		start("another program has changed the mode for a time", 3840, 2160);
+		w.size = { 1024, 768 }; CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 3840 && y == 2160);
+		start("Windows keeps a size that this monitor does not have", 3840, 2160);
+		w.size = { 1920, 1080 }; w.kept = { 5120, 2880 }; CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 1920 && y == 1080);
+		start("the player gave the desktop a smaller size", 3840, 2160);
+		w.size = w.kept = { 1920, 1080 }; CHECK(DX8Wrapper::Get_Desktop_Size(x, y) && x == 1920 && y == 1080);
+	}
+#endif
 	printf(s_failed ? "%d checks failed\n" : "all checks passed\n", s_failed);
 	return s_failed;
 }

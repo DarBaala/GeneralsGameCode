@@ -551,6 +551,11 @@ inline Bool isResolutionSupported(const ResolutionDescClass &res)
 	return res.Width >= DEFAULT_DISPLAY_WIDTH && res.BitDepth >= minBitDepth;
 }
 
+Bool W3DDisplay::getDesktopSize(Int *xres, Int *yres)
+{
+	return DX8Wrapper::Get_Desktop_Size(*xres, *yres);
+}
+
 /*Return number of screen modes supported by the current device*/
 Int W3DDisplay::getDisplayModeCount()
 {
@@ -1070,6 +1075,18 @@ void W3DDisplay::init()
 				// set our default width and height and bit depth
 				Int xres = TheGlobalData->m_xResolution;
 				Int yres = TheGlobalData->m_yResolution;
+				if (xres <= 0 || yres <= 0)
+				{
+					// no usable line in Options.ini, see OptionPreferences::getResolution
+					if (!getDesktopSize(&xres, &yres))
+					{
+						xres = DEFAULT_DISPLAY_WIDTH;
+						yres = DEFAULT_DISPLAY_HEIGHT;
+					}
+					MatchLog::event("No usable resolution in the options, the game uses %dx%d of the desktop", xres, yres);
+					TheWritableGlobalData->m_xResolution = xres;
+					TheWritableGlobalData->m_yResolution = yres;
+				}
 				if (!getWindowed() && DX8Wrapper::Limit_To_Screen(xres, yres))
 				{
 					MatchLog::event("The screen cannot show %dx%d, the game uses %dx%d", TheGlobalData->m_xResolution,

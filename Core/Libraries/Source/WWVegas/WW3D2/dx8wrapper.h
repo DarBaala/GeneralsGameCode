@@ -295,6 +295,8 @@ public:
 
 	/// The game became the active program or went to the background: takes back or applies again the display mode of fullscreen.
 	static void Set_Display_Mode_Active(bool active);
+	/// The size that the desktop of the monitor with the game has without the display mode of the game, in real pixels.
+	static bool Get_Desktop_Size(int &width, int &height);
 	/// Replaces a size for fullscreen that the screen cannot show. True: the size is another one now.
 	static bool Limit_To_Screen(int &width, int &height);
 	/// Gives the desktop its own display mode back. For the end after a fatal error.

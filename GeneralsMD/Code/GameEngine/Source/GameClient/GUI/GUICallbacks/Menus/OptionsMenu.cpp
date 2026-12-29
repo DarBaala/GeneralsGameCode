@@ -276,23 +276,26 @@ static void setDefaults()
 	{
 		GadgetComboBoxSetSelectedPos(comboBoxDetail, (Int)TheGameLODManager->getRecommendedStaticLODLevel());
 	}
+	}
 
 	//-------------------------------------------------------------------------------------------------
 	// Resolution
-	//Find index of 800x600 mode.
+	// TheSuperHackers @tweak DarBaala 30/12/2026 The default is the size of the monitor and not 800 x 600 any more.
 	if ((TheGameLogic->isInGame() == FALSE || TheGameLogic->isInShellGame() == TRUE) && !TheGameSpyInfo) {
 		Int numResolutions = TheDisplay->getDisplayModeCount();
-		Int defaultResIndex=0;
+		Int defaultResIndex=-1;
+		Int desktopXRes,desktopYRes;
+		TheDisplay->getDesktopSize(&desktopXRes,&desktopYRes);
 		for( Int i = 0; i < numResolutions; ++i )
 		{	Int xres,yres,bitDepth;
 			TheDisplay->getDisplayModeDescription(i,&xres,&yres,&bitDepth);
-			if (xres == DEFAULT_DISPLAY_WIDTH && yres == DEFAULT_DISPLAY_HEIGHT)	//keep track of default mode in case we need it.
+			if (xres == desktopXRes && yres == desktopYRes)
 			{	defaultResIndex=i;
 				break;
 			}
 		}
-		GadgetComboBoxSetSelectedPos( comboBoxResolution, defaultResIndex );	//should be 800x600 (our lowest supported mode)
-	}
+		if (defaultResIndex >= 0)	// else the resolution stays as it is
+			GadgetComboBoxSetSelectedPos( comboBoxResolution, defaultResIndex );
 	}
 
 	//-------------------------------------------------------------------------------------------------
@@ -1240,7 +1243,7 @@ static OptionsSection s_section = SECTION_SCREEN;
 
 static const OptionsRow s_optionsRows[] =
 {
-	{ SECTION_SCREEN, &comboBoxResolution, MenuStyle::COMBO, MenuText::RESOLUTION, MenuText::COUNT, 380.0f },
+	{ SECTION_SCREEN, &comboBoxResolution, MenuStyle::COMBO, MenuText::RESOLUTION, MenuText::COUNT, 440.0f },
 	{ SECTION_SCREEN, &sliderGamma, MenuStyle::SLIDER, MenuText::BRIGHTNESS, MenuText::COUNT, 616.0f },
 	{ SECTION_SCREEN, &checkNewLight, MenuStyle::SWITCH, MenuText::NEW_LIGHT, MenuText::NEW_LIGHT_HINT, 0.0f },
 	{ SECTION_SCREEN, &checkShowFps, MenuStyle::SWITCH, MenuText::SHOW_FPS, MenuText::SHOW_FPS_HINT, 0.0f },
@@ -1816,20 +1819,9 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 	GadgetComboBoxSetSelectedPos(comboBoxAntiAliasing, pos);
 
-	// get resolution from saved preferences file
-	AsciiString selectedResolution = (*pref) ["Resolution"];
-	Int selectedXRes=DEFAULT_DISPLAY_WIDTH;
-	Int selectedYRes=DEFAULT_DISPLAY_HEIGHT;
 	Int selectedResIndex=-1;
-	if (!selectedResolution.isEmpty())
-	{
-		//try to parse 2 integers out of string
-		if (sscanf(selectedResolution.str(),"%d%d", &selectedXRes, &selectedYRes) != 2)
-		{
-			selectedXRes=DEFAULT_DISPLAY_WIDTH;
-			selectedYRes=DEFAULT_DISPLAY_HEIGHT;
-		}
-	}
+	Int desktopXRes,desktopYRes;
+	TheDisplay->getDesktopSize(&desktopXRes,&desktopYRes);
 
 	// populate resolution modes
 	GadgetComboBoxReset(comboBoxResolution);
@@ -1841,6 +1833,8 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	{	Int xres,yres,bitDepth;
 		TheDisplay->getDisplayModeDescription(i,&xres,&yres,&bitDepth);
 		str.format(L"%d x %d",xres,yres);
+		if (xres == desktopXRes && yres == desktopYRes)
+			str.concat(MenuText::get(MenuText::RESOLUTION_RECOMMENDED));
 		GadgetComboBoxAddEntry( comboBoxResolution, str, color);
 		// TheSuperHackers @bugfix xezon 12/06/2025 Now makes a selection with the active display resolution
 		// instead of the resolution read from the Option Preferences, because the active display resolution
