@@ -39,5 +39,6 @@ namespace FocusGuard
 	void setActive(HWND window, Bool active, DWORD otherThread);
 	/// The game itself starts a program that comes to the front (the setup of an update and the question of Windows before it):
 	/// TRUE before the start, the front is not taken back then; FALSE when it did not start.
-	void expectProgram(Bool expected);
+	/// milliseconds: for a program beside which the game goes on (the browser), after this time the guard works as before. 0: no end.
+	void expectProgram(Bool expected, UnsignedInt milliseconds = 0);
 }
