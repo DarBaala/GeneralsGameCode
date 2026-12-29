@@ -148,6 +148,9 @@ public:
 	/// TheSuperHackers @bugfix Is this one of the files the running mod brings? Such a file wins over a loose file in the game folder.
 	Bool isModFile(const Char *filename) const;
 
+	/// The archive that a file comes from, nullptr when it is in none.
+	ArchiveFile* getArchiveFile(const AsciiString& filename, FileInstance instance = 0) const;
+
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 
 	/// TheSuperHackers @feature The file names of all loaded archives, as they were opened (for FileCacheWarmer).
@@ -167,7 +170,6 @@ protected:
 		AsciiString lastToken; ///< Synonymous for file name if the search directory was a file path
 	};
 
-	ArchiveFile* getArchiveFile(const AsciiString& filename, FileInstance instance = 0) const;
 	ArchivedDirectoryInfoResult getArchivedDirectoryInfo(const Char* directory);
 
 	virtual void loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool overwrite = FALSE);	///< load the archive file's header information and apply it to the global archive directory tree.

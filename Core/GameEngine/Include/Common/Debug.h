@@ -42,6 +42,8 @@ class AsciiString;
 #endif
 
 DEBUG_EXTERN_C void ReleaseCrash(const char* reason);
+/// The same with words for the player instead of the general ones. The reason only goes into the records.
+DEBUG_EXTERN_C void ReleaseCrashWithMessage(const char* reason, const wchar_t* title, const wchar_t* message);
 DEBUG_EXTERN_C void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m);
 
 #define RELEASE_CRASH(m)				do { ReleaseCrash(m); } while (0)

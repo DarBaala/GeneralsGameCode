@@ -211,6 +211,11 @@ static void TriggerMiniDump()
 
 void ReleaseCrash(const char *reason)
 {
+	ReleaseCrashWithMessage(reason, nullptr, nullptr);
+}
+
+void ReleaseCrashWithMessage(const char *reason, const wchar_t *title, const wchar_t *message)
+{
 	CrashRecord::fatal(reason, "ReleaseCrash");
 	const DebugCrashHandler crashHandler = DebugGetCrashHandler();
 	if (crashHandler != nullptr)
@@ -274,6 +279,13 @@ void ReleaseCrash(const char *reason)
 		if (ApplicationHWnd) {
 			ShowWindow(ApplicationHWnd, SW_HIDE);
 		}
+	}
+
+	if (message != nullptr)
+	{
+		if (crashHandler == nullptr && !(TheGlobalData && TheGlobalData->m_headless))
+			::MessageBoxW(nullptr, message, title, MB_OK|MB_SYSTEMMODAL|MB_ICONERROR);
+		_exit(1);
 	}
 
 #if defined(RTS_DEBUG)

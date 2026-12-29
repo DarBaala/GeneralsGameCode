@@ -54,6 +54,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/FunctionLexicon.h
     Include/Common/GameAudio.h
     Include/Common/GameChoice.h
+    Include/Common/StartProblem.h
     Include/Common/GameCommon.h
     Include/Common/GameDefines.h
 #    Include/Common/GameEngine.h
@@ -618,6 +619,7 @@ set(GAMEENGINE_SRC
     Source/Common/FrameRateLimit.cpp
     Source/Common/FrameProfile.cpp
     Source/Common/GameChoice.cpp
+    Source/Common/StartProblem.cpp
     Source/Common/FrameShots.cpp
 #    Source/Common/GameEngine.cpp
 #    Source/Common/GameLOD.cpp

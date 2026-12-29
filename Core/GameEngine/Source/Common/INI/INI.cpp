@@ -40,6 +40,7 @@
 #include "Common/GameAudio.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
+#include "Common/StartProblem.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
@@ -220,6 +221,7 @@ UnsignedInt INI::loadFileDirectory( AsciiString fileDirName, INILoadType loadTyp
 	const Bool expectFileFound = (loadFlags & LoadFlags_ExpectFileFound) != 0;
 	if (expectFileFound && filesRead == 0)
 	{
+		StartProblem::noteMissingFile(iniDir.str());
 		throw INI_CANT_OPEN_FILE;
 	}
 
@@ -274,6 +276,7 @@ UnsignedInt INI::loadDirectory( AsciiString dirName, INILoadType loadType, Xfer 
 	const Bool expectFileFound = (loadFlags & LoadFlags_ExpectFileFound) != 0;
 	if (expectFileFound && filesRead == 0)
 	{
+		StartProblem::noteMissingFile(dirName.str());
 		throw INI_CANT_OPEN_FILE;
 	}
 
@@ -299,6 +302,7 @@ void INI::prepFile( AsciiString filename, INILoadType loadType )
 	{
 
 		DEBUG_CRASH(( "INI::load, cannot open file '%s'", filename.str() ));
+		StartProblem::noteMissingFile(filename.str());
 		throw INI_CANT_OPEN_FILE;
 
 	}
@@ -378,6 +382,7 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 {
 	setFPMode(); // so we have consistent Real values for GameLogic -MDC
 
+	StartProblem::forget();
 	s_xfer = pXfer;
 	prepFile(filename, loadType);
 
@@ -432,6 +437,7 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 	}
 	catch (...)
 	{
+		StartProblem::noteBadFile(m_filename.str());
 		unPrepFile();
 
 		// propagate the exception.
