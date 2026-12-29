@@ -322,6 +322,7 @@ void GameLogic::destroyAllObjectsImmediate()
 	processDestroyList();
 	DEBUG_ASSERTCRASH( m_objList == nullptr, ("destroyAllObjectsImmediate: Object list not cleared") );
 
+	m_objTable.clear();
 	m_objHash.clear();
 
 }
@@ -4077,7 +4078,17 @@ void GameLogic::addObjectToLookupTable( Object *obj )
 		return;
 
 	// add to lookup table
-	m_objHash[ obj->getID() ] = obj;
+	const size_t id = (size_t)obj->getID();
+	if (id < OBJ_TABLE_MAX)
+	{
+		if (id >= m_objTable.size())
+			m_objTable.resize(max((size_t)OBJ_HASH_SIZE, id + 1 + id / 2), nullptr);
+		m_objTable[id] = obj;
+	}
+	else
+	{
+		m_objHash[ obj->getID() ] = obj;
+	}
 
 }
 
@@ -4092,7 +4103,11 @@ void GameLogic::removeObjectFromLookupTable( Object *obj )
 		return;
 
 	// remove from lookup table
-	m_objHash.erase( obj->getID() );
+	const size_t id = (size_t)obj->getID();
+	if (id < m_objTable.size())
+		m_objTable[id] = nullptr;
+	else
+		m_objHash.erase( obj->getID() );
 
 }
 

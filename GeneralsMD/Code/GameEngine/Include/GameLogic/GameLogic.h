@@ -415,7 +415,9 @@ private:
 	WindowLayout *m_background;
 
 	Object* m_objList;																			///< All of the objects in the world.
-	ObjectPtrHash m_objHash;																///< Used for ObjectID lookups
+	enum { OBJ_TABLE_MAX = 1 << 22 };													///< Only a damaged save has higher ids
+	std::vector<Object *> m_objTable;												///< Object of every ObjectID below OBJ_TABLE_MAX, null when there is none
+	ObjectPtrHash m_objHash;																///< Objects with higher ids
 
 	// this is a vector, but is maintained as a priority queue.
 	// never modify it directly; please use the proper access methods.
@@ -523,6 +525,9 @@ inline Object* GameLogic::findObjectByID( ObjectID id )
 {
 	if( id == INVALID_ID )
 		return nullptr;
+
+	if ((size_t)id < OBJ_TABLE_MAX)
+		return (size_t)id < m_objTable.size() ? m_objTable[id] : nullptr;
 
 	ObjectPtrHash::iterator it = m_objHash.find(id);
 	if (it == m_objHash.end())
