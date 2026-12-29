@@ -312,6 +312,11 @@ public:
 	// Why the last Init or Set_Resolution failed, for the message the game shows: the first failure since
 	// Init was called (a missing DLL, no adapter, or the Direct3D call that failed). Empty when none.
 	static const char * Get_Failure_Reason();
+	// What the player can do about it. FAILURE_LATER: the device was there, so it may be a fault of the game.
+	enum FailureKind { FAILURE_CARD_TOO_OLD, FAILURE_NO_DEVICE, FAILURE_LATER };
+	static FailureKind Get_Failure_Kind();
+	// Test: the next Init fails like this.
+	static void Test_Fail_Init(FailureKind kind);
 	static void Shutdown();
 
 	static const char * Get_Adapter_Name();

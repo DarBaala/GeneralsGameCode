@@ -159,6 +159,9 @@ static void takeHitchCounters()
 
 #include "WinMain.h"
 #include "Common/CrashRecord.h"
+#include "Common/GameChoice.h"
+#include "Common/MatchLog.h"
+#include "GameClient/MenuText.h"
 
 
 // DEFINE AND ENUMS ///////////////////////////////////////////////////////////
@@ -792,21 +795,43 @@ void W3DDisplay::init2DScene()
 
 }
 
-// TheSuperHackers @feature Direct3D 12 is the default renderer and does not fall back to Direct3D 8 on its
-// own. When it cannot start, the game says why and how to get the old renderer, and ends with exit code 4
-// (no message box with -shotFrames, so unattended runs end by themselves).
+// TheSuperHackers @feature Direct3D 12 is the only renderer. When it cannot start, the game says what the player can do
+// (no message box in unattended runs). A graphics card without Direct3D 12 or with a broken driver is no crash: the game
+// then ends normally and the crash reporter stays quiet, the reason stands in the log. When the device was there and a
+// later step failed, it may be a fault of the game, so that stays a fatal error with a report.
 static void failDirect3D12Startup(const char *step)
 {
+	const DX12Device::FailureKind kind = DX12Device::Get_Failure_Kind();
 	const char *reason = DX12Device::Get_Failure_Reason();
-	AsciiString message;
-	message.format("Direct3D 12 could not be started: %s (%s).\n\n"
-		"Start the game with -dx8 to use the old Direct3D 8 renderer.",
-		(reason != nullptr && reason[0] != '\0') ? reason : "unknown reason", step);
-	CrashRecord::fatal(message.str(), "Direct3D 12 startup");
-	FrameShots::failStartup(message.str(), 4);
+	AsciiString details;
+	details.format("%s (%s)", (reason != nullptr && reason[0] != '\0') ? reason : "unknown reason", step);
+	const Bool report = kind == DX12Device::FAILURE_LATER;
+	if (report)
+		CrashRecord::fatal(details.str(), "Direct3D 12 startup");
+	MatchLog::event("Direct3D 12 did not start on '%s': %s", DX12Device::Get_Adapter_Name(), details.str());
+	printf("Direct3D 12 did not start on '%s': %s\n", DX12Device::Get_Adapter_Name(), details.str());
+	fflush(stdout);
+	if (!FrameShots::isUnattended())
+	{
+		const Bool russian = TheGameText != nullptr ? MenuText::isRussian() : GameChoice::isLastTextRussian();
+		wchar_t card[128] = L"";
+		wchar_t why[400] = L"";
+		MultiByteToWideChar(CP_ACP, 0, DX12Device::Get_Adapter_Name(), -1, card, ARRAY_SIZE(card));
+		MultiByteToWideChar(CP_ACP, 0, details.str(), -1, why, ARRAY_SIZE(why));
+		const wchar_t *const cardText = card[0] != L'\0' ? card : MenuText::get(MenuText::CARD_NOT_FOUND, russian);
+		UnicodeString message;
+		if (kind == DX12Device::FAILURE_CARD_TOO_OLD)
+			message.format(MenuText::get(MenuText::CARD_TOO_OLD, russian), cardText);
+		else
+			message.format(MenuText::get(MenuText::CARD_NOT_STARTED, russian), cardText, why);
+		MessageBoxW(nullptr, message.str(), L"Generals NMTEG", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+	}
 	WW3D::Shutdown();
 	WWMath::Shutdown();
-	ExitProcess(4);
+	if (report)
+		ExitProcess(4);
+	CrashRecord::finish(0);
+	ExitProcess(FrameShots::isUnattended() ? 4 : 0);
 }
 
 // W3DDisplay::init ===========================================================
@@ -912,6 +937,9 @@ void W3DDisplay::init()
 		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
 		FrameShots::setRemoveDeviceFunction(&DX12Device::Test_Remove_Device);
 		CrashRecord::setDisplayRestoreFunction(&DX8Wrapper::Restore_Display_Mode_After_Crash);
+		if (const char *test = FrameShots::getStartTest())
+			DX12Device::Test_Fail_Init(strcmp(test, "oldcard") == 0 ? DX12Device::FAILURE_CARD_TOO_OLD
+				: strcmp(test, "nodriver") == 0 ? DX12Device::FAILURE_NO_DEVICE : DX12Device::FAILURE_LATER);
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 		{
 			if (DX12Device::Is_Requested())

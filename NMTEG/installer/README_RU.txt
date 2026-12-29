@@ -5,6 +5,9 @@ https://t.me/generals_nmteg
 и не одобрена ею. Нужна купленная и установленная Zero Hour (Steam, EA App,
 Origin, The First Decade или диск). Файлов оригинальной игры в установщике нет.
 
+Нужны 64-битная Windows 10 или 11 и видеокарта с DirectX 12: NVIDIA GeForce
+GTX 600 и новее, AMD Radeon HD 7700 и новее, Intel HD Graphics 5500 и новее.
+
 Что ставится:
 - в папку NMTEG64 внутри папки игры: zh_nmteg64.exe (64-битная игра),
   Shaders.dat (готовые шейдеры, чтобы эффекты появлялись без рывка),

@@ -6,6 +6,10 @@ with or endorsed by Electronic Arts. A bought and installed Zero Hour is needed
 (Steam, EA App, Origin, The First Decade or disc). The setup holds no original
 game files.
 
+Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 are needed: NVIDIA
+GeForce GTX 600 or newer, AMD Radeon HD 7700 or newer, Intel HD Graphics 5500
+or newer.
+
 What is installed:
 - into the NMTEG64 folder inside the game folder: zh_nmteg64.exe (the 64-bit
   game), Shaders.dat (ready shaders, so that effects appear without a hitch),

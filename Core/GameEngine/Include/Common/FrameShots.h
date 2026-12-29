@@ -78,6 +78,9 @@ public:
 	/// -crashTest <kind>:<frame>: ends the game on purpose at that logic frame, to see what each kind of fatal error leaves behind.
 	/// Kinds: av, stack, purecall, invparam, terminate, abort, heap, fastfail, thread, throw, exit.
 	static void setCrashTest(const char *kindAndFrame);
+	static void setStartTest(const char *kind) { s_startTest = kind; } ///< -startTest oldcard|nodriver|later: Direct3D 12 does not start.
+	static const char *getStartTest() { return s_startTest; } ///< nullptr without -startTest.
+	static Bool isUnattended() { return s_enabled || s_lanTestSlot >= 0; } ///< Nobody may be there to close a dialog.
 	static void setRemoveDeviceFunction(void (*function)()); ///< for -crashTest gpu:<frame>
 	/// -soak <frames>[:<matches>]: a status line every 1800 frames (slowest frame, objects, players, memory). The match ends
 	/// at this frame or 300 frames after it is won; then the next command line skirmish starts in the same process, with the
@@ -134,6 +137,7 @@ private:
 	static Bool s_enabled;
 	static Int s_failureExitCode;
 	static Int s_lanTestSlot;
+	static const char *s_startTest;
 	static Int s_lanTestPlayers;
 	static Int s_lanTestNet;
 	static Int s_lanTestObserver;

@@ -3,6 +3,9 @@ https://t.me/generals_nmteg
 
 - A bought and installed Zero Hour is needed. The setup holds no original
   game files; the original generalszh.exe is not changed.
+- Windows 10 or 11 (64-bit) and a graphics card with DirectX 12 are needed:
+  NVIDIA GeForce GTX 600 or newer, AMD Radeon HD 7700 or newer, Intel HD
+  Graphics 5500 or newer.
 - Installed: the 64-bit game into the NMTEG64 folder, light HD textures,
   crash reports (sent only when you press the button) and the Russian
   localisation if it is not there yet.

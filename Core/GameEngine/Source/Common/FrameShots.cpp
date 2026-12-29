@@ -63,6 +63,7 @@
 Bool FrameShots::s_enabled = FALSE;
 Int FrameShots::s_failureExitCode = 0;
 Int FrameShots::s_lanTestSlot = -1;
+const char *FrameShots::s_startTest = nullptr;
 Int FrameShots::s_lanTestPlayers = 0;
 Int FrameShots::s_lanTestNet = 0;
 Int FrameShots::s_lanTestObserver = -1;

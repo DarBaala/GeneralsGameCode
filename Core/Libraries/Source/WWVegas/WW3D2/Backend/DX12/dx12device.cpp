@@ -601,6 +601,8 @@ void Read_Compiler_Identity(HMODULE compiler)
 
 // DX12Device::Get_Failure_Reason: the first failure since Init.
 char FailureReason[256] = "";
+DX12Device::FailureKind LastFailureKind = DX12Device::FAILURE_LATER;
+int TestFailInit = -1;	// DX12Device::Test_Fail_Init
 
 void Set_Failure_Reason(const char * format, ...)
 {
@@ -2423,6 +2425,10 @@ UINT64 Upload_Constants(const void * data, unsigned size, void * last, UINT64 & 
 bool Select_Adapter()
 {
 	bool found = false;
+	bool too_old = false;
+	SIZE_T refused_memory = 0;
+	HRESULT refused = S_OK;
+	AdapterName[0] = '\0';
 	ComPtr<IDXGIAdapter1> candidate;
 	for (UINT i = 0; Factory->EnumAdapters1(i, &candidate) != DXGI_ERROR_NOT_FOUND; ++i)
 	{
@@ -2435,8 +2441,26 @@ bool Select_Adapter()
 		{
 			continue;
 		}
-		if (FAILED(D3D12CreateDeviceFunc(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr)))
+		HRESULT hr = D3D12CreateDeviceFunc(candidate.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr);
+		if (TestFailInit == DX12Device::FAILURE_CARD_TOO_OLD)
 		{
+			hr = DXGI_ERROR_UNSUPPORTED;
+		}
+		else if (TestFailInit == DX12Device::FAILURE_NO_DEVICE)
+		{
+			hr = DXGI_ERROR_DEVICE_REMOVED;
+		}
+		if (FAILED(hr))
+		{
+			// The message names the biggest of the refused cards.
+			if (refused == S_OK || desc.DedicatedVideoMemory > refused_memory)
+			{
+				refused = hr;
+				refused_memory = desc.DedicatedVideoMemory;
+				too_old = hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOINTERFACE || hr == E_INVALIDARG;
+				WideCharToMultiByte(CP_ACP, 0, desc.Description, -1, AdapterName, sizeof(AdapterName), nullptr, nullptr);
+				AdapterName[sizeof(AdapterName) - 1] = '\0';
+			}
 			continue;
 		}
 		if (!found || desc.DedicatedVideoMemory > AdapterDesc.DedicatedVideoMemory)
@@ -2451,6 +2475,15 @@ bool Select_Adapter()
 	{
 		WideCharToMultiByte(CP_ACP, 0, AdapterDesc.Description, -1, AdapterName, sizeof(AdapterName), nullptr, nullptr);
 		AdapterName[sizeof(AdapterName) - 1] = '\0';
+	}
+	else if (refused == S_OK)
+	{
+		Set_Failure_Reason("no graphics card with a driver was found");
+	}
+	else
+	{
+		LastFailureKind = too_old ? DX12Device::FAILURE_CARD_TOO_OLD : DX12Device::FAILURE_NO_DEVICE;
+		Set_Failure_Reason("Direct3D 12 at feature level 11_0 was refused, 0x%08x", (unsigned)refused);
 	}
 	return found;
 }
@@ -3815,7 +3848,6 @@ bool Init_Device(HWND hwnd)
 
 	if (!Select_Adapter())
 	{
-		Set_Failure_Reason("no graphics adapter supports Direct3D 12 (feature level 11_0)");
 		WWDEBUG_SAY(("DX12: no hardware adapter supports Direct3D 12 at feature level 11_0"));
 		return false;
 	}
@@ -3828,6 +3860,12 @@ bool Init_Device(HWND hwnd)
 	if (FAILED(hr))
 	{
 		Log_Failure("D3D12CreateDevice", hr);
+		return false;
+	}
+	LastFailureKind = DX12Device::FAILURE_LATER;
+	if (TestFailInit == DX12Device::FAILURE_LATER)
+	{
+		Log_Failure("test", E_FAIL);
 		return false;
 	}
 
@@ -4427,6 +4465,7 @@ bool DX12Device::Init(void * hwnd)
 		return true;
 	}
 	FailureReason[0] = '\0';
+	LastFailureKind = FAILURE_LATER;
 	if (!hwnd)
 	{
 		Set_Failure_Reason("there is no game window");
@@ -4441,6 +4480,7 @@ bool DX12Device::Init(void * hwnd)
 		Open_Debug_Log();
 		Debug_Log("initializing Direct3D 12");
 	}
+	LastFailureKind = FAILURE_NO_DEVICE;
 	if (!Init_Device((HWND)hwnd))
 	{
 		WWDEBUG_SAY(("DX12: initialization failed"));
@@ -4518,6 +4558,16 @@ void DX12Device::Shutdown()
 const char * DX12Device::Get_Failure_Reason()
 {
 	return FailureReason;
+}
+
+DX12Device::FailureKind DX12Device::Get_Failure_Kind()
+{
+	return LastFailureKind;
+}
+
+void DX12Device::Test_Fail_Init(FailureKind kind)
+{
+	TestFailInit = kind;
 }
 
 bool DX12Device::Is_Removed()

@@ -1339,6 +1339,16 @@ Int parseCrashTest(char *args[], int num)
 	return 1;
 }
 
+Int parseStartTest(char *args[], int num)
+{
+	if (num > 1)
+	{
+		FrameShots::setStartTest(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRecoilTest(char *args[], int num)
 {
 	if (num > 1)
@@ -2097,6 +2107,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-spotSetup", parseSpotSetup },
 	{ "-recoilTest", parseRecoilTest },
 	{ "-crashTest", parseCrashTest },
+	{ "-startTest", parseStartTest },
 	{ "-soak", parseSoak },
 	{ "-skirmishSides", parseSkirmishSides },
 	{ "-spotTest", parseSpotTest },
