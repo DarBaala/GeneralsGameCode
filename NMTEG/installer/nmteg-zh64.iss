@@ -38,6 +38,10 @@
 #ifndef ReporterDir
   #define ReporterDir "C:\zh64\reporter"
 #endif
+#ifndef ShadersFile
+  ; ready shaders for the renderer, made by pack_shaders.py; the game works without this file
+  #define ShadersFile "C:\zh64\release\shaders\Shaders.dat"
+#endif
 #ifndef RoomsDir
   ; made by build.cmd: NMTEGRooms.exe, EOSSDK-Win64-Shipping.dll, NMTEGRooms.ini (product keys, never in git), EOS_THIRD_PARTY.txt
   #define RoomsDir "C:\zh64\release\rooms-pkg"
@@ -201,6 +205,8 @@ Source: "{#LookDir}\p-*.png"; Flags: dontcopy
 ; game: 64-bit exe under its own name, the original generalszh.exe stays as it is
 Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags: ignoreversion
 Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; DestName: "{#IconName}"; Flags: ignoreversion
+; ready shaders: no hitch when an effect is seen for the first time
+Source: "{#ShadersFile}"; DestDir: "{app}\{#GameSub}"; DestName: "Shaders.dat"; Flags: ignoreversion
 ; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
 Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion

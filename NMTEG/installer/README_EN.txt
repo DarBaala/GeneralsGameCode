@@ -8,7 +8,8 @@ game files.
 
 What is installed:
 - into the NMTEG64 folder inside the game folder: zh_nmteg64.exe (the 64-bit
-  game), the Visual C++ libraries it needs (msvcp140*.dll, vcruntime140*.dll)
+  game), Shaders.dat (ready shaders, so that effects appear without a hitch),
+  the Visual C++ libraries it needs (msvcp140*.dll, vcruntime140*.dll)
   and NMTEGReport.exe with NMTEGReport.ini - crash reports. After a crash the
   game offers to send a report to the author. Nothing is sent unless you press
   "Send";
