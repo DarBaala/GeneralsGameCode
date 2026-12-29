@@ -25,9 +25,9 @@ namespace FocusLogic
 {
 	typedef unsigned long long Time;
 
-	const Time EARLY_MS = 15000;		///< so long after the start, a return or a change of the display mode every program may be sent back
+	const Time EARLY_MS = 15000;		///< so long after the start, a return or a change of the display mode the shell may be sent back
 	const Time SETTLE_MS = 300;			///< a loss that ends by itself is left alone
-	const Time SYSTEM_WAIT_MS = 500;	///< for a program of Windows later on: it may be a question to the player
+	const Time ASKS_WAIT_MS = 500;		///< a program that may ask the player something gets the screen after this
 	const Time RETRY_MS = 500;			///< Windows may refuse at first and allow it after the next move of the mouse
 	const Time GIVE_UP_MS = 1500;		///< after the first try to get the front back
 	const Time OWN_CHANGE_MS = 3000;	///< a loss so soon after the change of the display mode comes from the change
@@ -57,14 +57,16 @@ namespace FocusLogic
 	struct View
 	{
 		bool player;		///< the player switched away: Alt, the Windows key, a click outside, the task manager ..
-		bool system;		///< the program in front belongs to Windows
+		bool asks;			///< the program in front may ask the player something, for example the firewall: never cover it
+		bool shell;			///< explorer.exe is in front; it gets the front when nobody else has it
 		bool minimized;		///< the window was minimized after the game came to the front
 	};
 
 	class Guard
 	{
 	public:
-		Guard() : m_waiting(false), m_early(false), m_own(false), m_gaveUp(false), m_lostAt(0), m_triedAt(0), m_tries(0), m_reason(NO_REASON) {}
+		Guard() : m_waiting(false), m_early(false), m_own(false), m_gaveUp(false), m_lostAt(0), m_triedAt(0), m_tries(0),
+			m_reason(NO_REASON) {}
 
 		/// The game lost the front. NOTHING: it keeps its window and its display mode, call step until isWaiting is false.
 		Action lost(Time now, const View &view, bool early, bool own)
@@ -73,12 +75,13 @@ namespace FocusLogic
 			m_own = own;
 			m_lostAt = now;
 			m_triedAt = 0;
+			m_asksSince = 0;
 			m_waiting = true;
 			if (view.player || view.minimized)
 				return step(now, view);
 			if (m_tries != 0 && now - m_firstTry >= TRIES_WINDOW_MS)
 				m_tries = 0;
-			return m_tries >= MAX_TRIES ? end(MINIMIZE, TOO_OFTEN) : NOTHING;
+			return m_tries >= MAX_TRIES ? end(MINIMIZE, TOO_OFTEN) : step(now, view);
 		}
 
 		Action step(Time now, const View &view)
@@ -89,6 +92,14 @@ namespace FocusLogic
 				return end(LEAVE, MINIMIZED_BY_OTHER);
 			if (view.player)
 				return end(MINIMIZE, PLAYER_SWITCHED);
+			if (view.asks || (view.shell && !m_early))
+			{
+				// also when it comes while the game waits for something else
+				if (m_asksSince == 0)
+					m_asksSince = now;
+				return now - m_asksSince >= ASKS_WAIT_MS ? end(MINIMIZE, WINDOWS_ASKS) : NOTHING;
+			}
+			m_asksSince = 0;
 			if (m_triedAt != 0)
 			{
 				if (now - m_triedAt >= (m_own ? OWN_GIVE_UP_MS : GIVE_UP_MS))
@@ -98,8 +109,6 @@ namespace FocusLogic
 				m_retriedAt = now;
 				return TAKE_BACK;
 			}
-			if (view.system && !m_early)
-				return now - m_lostAt >= SYSTEM_WAIT_MS ? end(MINIMIZE, WINDOWS_ASKS) : NOTHING;
 			if (now - m_lostAt < SETTLE_MS)
 				return NOTHING;
 			if (m_tries++ == 0)
@@ -141,6 +150,7 @@ namespace FocusLogic
 		Time m_lostAt;
 		Time m_triedAt;		///< 0 before the try of this loss
 		Time m_retriedAt = 0;
+		Time m_asksSince = 0;
 		Time m_firstTry = 0;
 		int m_tries;
 		Reason m_reason;

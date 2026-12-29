@@ -56,7 +56,7 @@ int main()
 		CHECK(d.takes == 3 && d.minimized == 1 && d.guard.getReason() == NOT_BACK);
 	}
 	{	// lost through the change of the display mode and refused: the picture stays for a click of the player
-		Desktop d; d.refuses = d.own = true; d.view.system = true; d.now += 60000; d.lose(); d.run(9000);
+		Desktop d; d.refuses = d.own = true; d.view.shell = true; d.now += 60000; d.lose(); d.run(9000);
 		CHECK(d.shown && d.minimized == 0); d.come(); d.run(60000); CHECK(d.active && d.shown && d.minimized == 0);
 		d.lose(); d.run(9000); d.view.player = true; d.run(100); CHECK(!d.shown && d.guard.getReason() == PLAYER_SWITCHED);
 		d.restore(); d.lose(); d.run(60000); CHECK(!d.shown && d.minimized == 2 && d.guard.getReason() == NOT_BACK);
@@ -75,10 +75,26 @@ int main()
 		for (int i = 0; i < 20; ++i) { d.now += 20000; d.lose(); d.run(700); }
 		CHECK(d.takes == 20 && d.minimized == 0);
 	}
-	{	// a program of Windows: sent back early, later it may be a question to the player
-		Desktop d; d.view.system = true; d.lose(); d.run(1000); CHECK(d.takes == 1 && d.active);
+	{	// the shell: sent back early, later it may be the wish of the player
+		Desktop d; d.view.shell = true; d.lose(); d.run(1000); CHECK(d.takes == 1 && d.active);
 		d.now += 60000; d.lose(); CHECK(d.shown); d.run(600);
 		CHECK(d.takes == 1 && !d.shown && d.guard.getReason() == WINDOWS_ASKS);
+	}
+	{	// a question of the firewall gets the screen: early, later and after a change of the display mode
+		for (int i = 0; i < 3; ++i)
+		{
+			Desktop d; d.now += i == 1 ? 60000 : 500; d.own = i == 2; d.view.asks = true; d.lose(); CHECK(d.shown); d.run(600);
+			CHECK(d.takes == 0 && !d.shown && d.guard.getReason() == WINDOWS_ASKS); d.run(60000); CHECK(d.takes == 0);
+		}
+	}
+	{	// it comes while the game still tries to get the front back from another program
+		Desktop d; d.refuses = d.own = true; d.lose(); d.run(2000); CHECK(d.shown && d.takes > 0);
+		const int before = d.takes; d.view.asks = true; d.run(700);
+		CHECK(d.takes == before && !d.shown && d.guard.getReason() == WINDOWS_ASKS);
+	}
+	{	// it is gone again at once: nothing stays from it
+		Desktop d; d.view.asks = true; d.lose(); d.run(300); d.view.asks = false; d.run(300);
+		CHECK(d.takes == 1 && d.active && d.shown);
 	}
 	{	// the watchdog minimized the window: it stays there
 		Desktop d; d.view.minimized = true; d.lose(); d.run(60000);

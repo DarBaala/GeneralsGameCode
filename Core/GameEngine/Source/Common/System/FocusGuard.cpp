@@ -49,11 +49,13 @@ namespace
 	Bool s_minimized = FALSE;		///< since the game came to the front
 	ULONGLONG s_activeSince = 0;
 	ULONGLONG s_switchKeyAt = 0;
+	Bool s_expected = FALSE;		///< see expectProgram
 
 	struct Program
 	{
 		DWORD process;
-		Bool system;
+		Bool system;	///< belongs to Windows
+		Bool shell;		///< explorer.exe
 		Bool player;	///< only the player opens this one
 		char name[128];
 	};
@@ -62,7 +64,7 @@ namespace
 	{
 		program.process = process;
 		program.system = process != 0;	// also when Windows does not tell the name
-		program.player = FALSE;
+		program.shell = program.player = FALSE;
 		strcpy_s(program.name, process != 0 ? "unknown" : "none");
 		HANDLE handle = process != 0 ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process) : nullptr;
 		if (handle == nullptr)
@@ -78,6 +80,7 @@ namespace
 			const WCHAR *name = slash != nullptr ? slash + 1 : path;
 			if (WideCharToMultiByte(CP_UTF8, 0, name, -1, program.name, sizeof(program.name), nullptr, nullptr) == 0)
 				strcpy_s(program.name, "unknown");
+			program.shell = program.system && _wcsicmp(name, L"explorer.exe") == 0;
 			static const WCHAR *const opened[] = { L"Taskmgr.exe", L"StartMenuExperienceHost.exe", L"SearchHost.exe", L"SearchApp.exe",
 				L"SearchUI.exe", L"LockApp.exe", L"LogonUI.exe", L"consent.exe", L"SnippingTool.exe", L"ScreenClippingHost.exe" };
 			for (size_t i = 0; i < ARRAY_SIZE(opened); ++i)
@@ -109,7 +112,7 @@ namespace
 		s_switchKeyAt = 0;
 	}
 
-	Bool didPlayerSwitch(HWND window)
+	Bool isSwitchPressed(HWND window)
 	{
 		if (s_switchKeyAt != 0 && GetTickCount64() - s_switchKeyAt < SWITCH_KEY_MS)
 			return TRUE;
@@ -124,12 +127,56 @@ namespace
 		return clicked && !IsIconic(window) && GetCursorPos(&cursor) && GetWindowRect(window, &area) && !PtInRect(&area, cursor);
 	}
 
-	FocusLogic::View look(HWND window, const Program &program)
+	Bool didPlayerSwitch(HWND window)
+	{
+		if (!isSwitchPressed(window))
+			return FALSE;
+		s_switchKeyAt = GetTickCount64();	// Windows tells of a key only once
+		return TRUE;
+	}
+
+	// A window the player can see. Windows keeps some programs open with a window that is cloaked.
+	Bool isSeen(HWND front)
+	{
+		RECT area;
+		if (front == nullptr || !IsWindowVisible(front) || IsIconic(front) || !GetWindowRect(front, &area) || IsRectEmpty(&area))
+			return FALSE;
+		typedef HRESULT (WINAPI *GetAttribute)(HWND, DWORD, void *, DWORD);
+		static const HMODULE library = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		static const GetAttribute getAttribute = library != nullptr
+			? (GetAttribute)GetProcAddress(library, "DwmGetWindowAttribute") : nullptr;
+		const DWORD CLOAKED = 14;	// DWMWA_CLOAKED
+		DWORD cloaked = 0;
+		return getAttribute == nullptr || FAILED(getAttribute(front, CLOAKED, &cloaked, sizeof(cloaked))) || cloaked == 0;
+	}
+
+	// A question behind the topmost window of the game would stay there, and the network waits for the answer to the firewall.
+	// So every program of Windows but the shell counts, and a standard dialog of any program. Only a loss through the change of
+	// the display mode is looked at more closely: Windows can pass the front to a program without a visible window then, and to
+	// give way to that would bring back the loop. A window that is seen gets the screen also then: the player can return from
+	// the task bar, but cannot answer a question that is hidden.
+	Bool mayAsk(const Program &program, bool own)
+	{
+		const HWND front = GetForegroundWindow();
+		WCHAR name[16] = L"";
+		if (front != nullptr)
+			GetClassNameW(front, name, ARRAY_SIZE(name));
+		if (wcscmp(name, L"#32770") == 0 && isSeen(front))
+			return TRUE;
+		return program.system && !program.shell && (!own || isSeen(front));
+	}
+
+	FocusLogic::View look(HWND window, const Program &program, bool own)
 	{
 		FocusLogic::View view;
-		view.player = didPlayerSwitch(window) || program.player || program.process == GetCurrentProcessId()
-			|| (TheGameEngine != nullptr && TheGameEngine->getQuitting());
-		view.system = program.system != FALSE;
+		// The message of a loss can be older than the return, when the main thread was busy.
+		const Bool isBack = GetForegroundWindow() == window;
+		const Bool isLeaving = s_expected || (TheGameEngine != nullptr && TheGameEngine->getQuitting());
+		view.player = didPlayerSwitch(window) || isLeaving || program.player || program.process == GetCurrentProcessId();
+		view.asks = mayAsk(program, own) != FALSE;
+		view.shell = program.shell != FALSE;
+		if (isBack && !isLeaving)
+			view.player = view.asks = view.shell = false;
 		view.minimized = s_minimized && IsIconic(window);
 		return view;
 	}
@@ -163,7 +210,8 @@ namespace
 				ShowWindow(window, SW_RESTORE);
 			const BOOL allowed = SetForegroundWindow(window);
 			if (s_guard.isFirstTry())
-				MatchLog::event("focus: %s is in front, the game takes the front back, try %d%s", program.name, s_guard.getTries(), allowed ? "" : ", refused by Windows");
+				MatchLog::event("focus: %s is in front, the game takes the front back, try %d%s", program.name, s_guard.getTries(),
+					allowed ? "" : ", refused by Windows");
 		}
 		else if (action == FocusLogic::MINIMIZE || action == FocusLogic::LEAVE)
 		{
@@ -189,8 +237,9 @@ void FocusGuard::start(HWND window, Int showCommand)
 	DEVMODE desktop = {};
 	desktop.dmSize = sizeof(desktop);
 	EnumDisplaySettings(nullptr, ENUM_CURRENT_SETTINGS, &desktop);
-	MatchLog::event("focus: start, desktop %ux%u at %u Hz, %s is in front%s, show command %d%s", desktop.dmPelsWidth, desktop.dmPelsHeight,
-		desktop.dmDisplayFrequency, program.name, program.process == GetCurrentProcessId() ? " (the game)" : "", showCommand, IsIconic(window) ? ", the window is minimized" : "");
+	MatchLog::event("focus: start, desktop %ux%u at %u Hz, %s is in front%s, show command %d%s", desktop.dmPelsWidth,
+		desktop.dmPelsHeight, desktop.dmDisplayFrequency, program.name, program.process == GetCurrentProcessId() ? " (the game)" : "",
+		showCommand, IsIconic(window) ? ", the window is minimized" : "");
 }
 
 Bool FocusGuard::onMessage(HWND window, UINT message, WPARAM wParam)
@@ -244,7 +293,7 @@ Bool FocusGuard::onMessage(HWND window, UINT message, WPARAM wParam)
 				}
 				Program program;
 				getProgramInFront(program);
-				act(window, s_guard.step(GetTickCount64(), look(window, program)), program);
+				act(window, s_guard.step(GetTickCount64(), look(window, program, s_guard.isOwnChange())), program);
 				return TRUE;
 			}
 			break;
@@ -264,7 +313,8 @@ void FocusGuard::setActive(HWND window, Bool active, DWORD otherThread)
 	if (active)
 	{
 		if (s_guard.isWaiting())
-			MatchLog::event("focus: the game is in front again after %u ms%s", (UnsignedInt)(now - s_guard.getLostAt()), s_guard.hasTried() ? "" : ", by itself");
+			MatchLog::event("focus: the game is in front again after %u ms%s", (UnsignedInt)(now - s_guard.getLostAt()),
+				s_guard.hasTried() ? "" : ", by itself");
 		else
 			MatchLog::event("focus: the game comes to the front");
 		KillTimer(window, TIMER_STEP);
@@ -290,12 +340,18 @@ void FocusGuard::setActive(HWND window, Bool active, DWORD otherThread)
 	const bool early = s_loopSince == 0 || now - max(s_activeSince, modeSince) < FocusLogic::EARLY_MS;
 	// The change of the start is followed by loading, its messages come with the first ones of the loop.
 	const bool own = modeSince != 0 && (s_loopSince == 0 || now - max(s_loopSince, modeSince) < FocusLogic::OWN_CHANGE_MS);
-	const FocusLogic::Action action = s_guard.lost(now, look(window, program), early, own);
+	const FocusLogic::Action action = s_guard.lost(now, look(window, program, own), early, own);
 	if (s_guard.isWaiting())
 	{
-		MatchLog::event("focus: lost to %s without the player, %u ms after the game came to the front, %u ms after the display mode%s%s", program.name,
-			(UnsignedInt)(now - s_activeSince), modeSince != 0 ? (UnsignedInt)(now - modeSince) : 0, modeSince != 0 ? "" : " (never set)", own ? ", caused by its change" : "");
+		MatchLog::event("focus: lost to %s without the player, %u ms after the game came to the front, %u ms after the display mode%s%s",
+			program.name, (UnsignedInt)(now - s_activeSince), modeSince != 0 ? (UnsignedInt)(now - modeSince) : 0,
+			modeSince != 0 ? "" : " (never set)", own ? ", caused by its change" : "");
 		SetTimer(window, TIMER_STEP, STEP_MS, nullptr);
 	}
 	act(window, action, program);
+}
+
+void FocusGuard::expectProgram(Bool expected)
+{
+	s_expected = expected;
 }

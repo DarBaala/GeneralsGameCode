@@ -22,6 +22,7 @@
 #include "GameClient/UpdateLogic.h"
 
 #include "Common/CommandLine.h"
+#include "Common/FocusGuard.h"
 #include "Common/GameChoice.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
@@ -759,6 +760,8 @@ namespace
 		run.nShow = SW_SHOWNORMAL;
 		if (s_useLight && !writeTriedLight(s_info.version))
 			MatchLog::event("update: the mark of the light setup could not be written, error %u", GetLastError());
+		// The question of Windows and the setup need the screen. The game quits right after the start, that counts as well then.
+		FocusGuard::expectProgram(TRUE);
 		if (ShellExecuteExW(&run))
 		{
 			MatchLog::event("update: the %s setup of %s was started%s, the game ends", s_useLight ? "light" : "full", s_info.version, needsAdmin ? " as administrator" : "");
@@ -766,6 +769,7 @@ namespace
 			return;
 		}
 		const DWORD error = GetLastError();
+		FocusGuard::expectProgram(FALSE);
 		if (s_useLight)
 			writeTriedLight(nullptr);
 		MatchLog::event("update: the setup did not start, error %u", error);

@@ -22,9 +22,10 @@
 // another program. It did that at every loss of the front, also when a program only took it for a moment or when Windows
 // passed it on during a change of the display mode: the game went to the task bar by itself, and again after each return.
 // Now the game goes away at once only when the player switched. Otherwise it keeps its picture for a moment and takes the front
-// back, at most a few times; a program that insists gets it. The change of the display mode itself comes after the activation
-// and not inside its message, and the front that is lost through it does not lead to another change. The rules are in FocusLogic.h. Each loss leaves a line in the
-// log of the run with its kind and the file name of the program in front (no path, no window title).
+// back, at most a few times; a program that insists gets it, and so does every program that may ask the player something.
+// The change of the display mode itself comes after the activation and not inside its message, and the front that is lost
+// through it does not lead to another change. The rules are in FocusLogic.h. Each loss leaves a line in the log of the run
+// with its kind and the file name of the program in front (no path, no window title).
 
 #pragma once
 
@@ -36,4 +37,7 @@ namespace FocusGuard
 	Bool onMessage(HWND window, UINT message, WPARAM wParam);
 	/// WM_ACTIVATEAPP; otherThread is the thread of the other program that comes with it.
 	void setActive(HWND window, Bool active, DWORD otherThread);
+	/// The game itself starts a program that comes to the front (the setup of an update and the question of Windows before it):
+	/// TRUE before the start, the front is not taken back then; FALSE when it did not start.
+	void expectProgram(Bool expected);
 }
