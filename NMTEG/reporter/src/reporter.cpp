@@ -7,6 +7,7 @@
 //   -noui: write the report, no window.  -lang ru|en.
 //   Test build only (NMTEG_TEST): the window only on an own hidden desktop (exit 40 on "Default"), no Explorer,
 //   no clipboard; -show <report dir>, -dpi N, -handtest <file>, -sendtest, -url http://127.0.0.1:..., -simdiskfull 1|2.
+//   Its fallback folders are "local" and "temp" next to its exe, never the ones of the player, where real reports lie.
 //   Release: one report window at a time on the PC; another crash while it is open or within 2 minutes -> report written quietly.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -154,6 +155,18 @@ static bool fileExists(const ws &p) { DWORD a = GetFileAttributesW(p.c_str()); r
 static ULONGLONG fileSize(const ws &p) { WIN32_FILE_ATTRIBUTE_DATA a; if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a)) return 0; return ((ULONGLONG)a.nFileSizeHigh << 32) | a.nFileSizeLow; }
 static ULONGLONG fileTime(const ws &p) { WIN32_FILE_ATTRIBUTE_DATA a; if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a)) return 0; return ((ULONGLONG)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime; }
 static bool makeDirs(const ws &p) { int r = SHCreateDirectoryExW(nullptr, p.c_str(), nullptr); return r == ERROR_SUCCESS || r == ERROR_ALREADY_EXISTS || r == ERROR_FILE_EXISTS; }
+// %LOCALAPPDATA%\NMTEGReport and %TEMP%\NMTEGReport: for reports when CrashDumps cannot be written, and the time of the last window
+static ws fallbackDir(bool temp) {
+    wchar_t b[MAX_PATH] = L"";
+#ifdef NMTEG_TEST
+    GetModuleFileNameW(nullptr, b, MAX_PATH); return dirName(b) + (temp ? L"temp\\" : L"local\\");
+#else
+    if (temp) return GetTempPathW(MAX_PATH, b) ? addSlash(b) + L"NMTEGReport\\" : ws();
+    PWSTR la = nullptr; ws r;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la))) { r = addSlash(la) + L"NMTEGReport\\"; CoTaskMemFree(la); }
+    return r;
+#endif
+}
 static ws sizeText(ULONGLONG b) { return b >= 1048576 ? fmt(L"%.1f MB", b / 1048576.0) : fmt(L"%.0f KB", b / 1024.0 + 0.5); }
 
 // ------------------------------------------------------------------------------------------------------------- hashing
@@ -399,9 +412,7 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     FILETIME nowF; GetSystemTimeAsFileTime(&nowF); SYSTEMTIME lt; GetLocalTime(&lt);
     r.name = fmt(L"Report-%04d%02d%02d-%02d%02d%02d-pid%u", lt.wYear, lt.wMonth, lt.wDay, lt.wHour, lt.wMinute, lt.wSecond, g.pid);
     // where to write: CrashDumps, else %LOCALAPPDATA%\NMTEGReport, else %TEMP%
-    wchar_t tmp[MAX_PATH]; ws cands[3]; cands[0] = dumpDir;
-    PWSTR la = nullptr; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la))) { cands[1] = addSlash(la) + L"NMTEGReport\\"; CoTaskMemFree(la); }
-    if (GetTempPathW(MAX_PATH, tmp)) cands[2] = addSlash(tmp) + L"NMTEGReport\\";
+    const ws cands[3] = {dumpDir, fallbackDir(false), fallbackDir(true)};
     for (int i = 0; i < 3; i++) {
         if (cands[i].empty()) continue;
         ws d = cands[i] + r.name + L"\\";
@@ -759,15 +770,7 @@ static LRESULT CALLBACK MainProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, m, wp, lp);
 }
 // At most one report window on the PC, and none within 2 minutes after the last one: then the report is written quietly.
-static ws windowStateFile() {
-    PWSTR la = nullptr; ws r;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &la))) { r = addSlash(la) + L"NMTEGReport\\"; CoTaskMemFree(la); }
-#ifdef NMTEG_TEST
-    return r + L"last_window_test.txt";
-#else
-    return r + L"last_window.txt";
-#endif
-}
+static ws windowStateFile() { return fallbackDir(false) + L"last_window.txt"; }
 static void touchWindowState() { ws f = windowStateFile(); makeDirs(dirName(f)); FILETIME n; GetSystemTimeAsFileTime(&n); ULONGLONG v = ft64(n); writeFile(f, &v, sizeof(v)); }
 static bool windowRecently() {
     std::vector<BYTE> d; if (!readFile(windowStateFile(), d) || d.size() != 8) return false;

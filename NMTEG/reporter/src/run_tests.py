@@ -1,8 +1,12 @@
-"""Tests of NMTEGReport (test build) with dummy.exe. Everything stays under D:\\zh64\\reporter\\test.
+"""Tests of NMTEGReport (test build) with dummy.exe. Everything stays in one folder: NMTEG_REPORTER_TEST, or "test" next to src.
+   It holds NMTEGReport_test.exe, dummy.exe and deskrun.exe (build_tests.bat). The test build keeps its fallback reports there too
+   (test\\local), so no test comes near %LOCALAPPDATA%\\NMTEGReport with the real reports of the player.
    EVERY start goes through deskrun.exe: own hidden desktop, the visible "Default" desktop is watched (violation = stop).
    python -I run_tests.py [one]  ->  results.md   ("one": only the av case, to prove nothing reaches "Default")"""
 import os, sys, subprocess, time, shutil, glob, json, threading, http.server, zipfile
-T = r'D:\zh64\reporter\test'
+T = os.environ.get('NMTEG_REPORTER_TEST') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'test')
+LOCAL = os.path.join(T, 'local')    # the fallback folder of the test build
+STOPS = [os.path.join(T, 'STOP'), r'C:\zh64\WINDOW_RUN']
 REP = os.path.join(T, 'NMTEGReport_test.exe'); DUM = os.path.join(T, 'dummy.exe')
 UD = os.path.join(T, 'ud')
 NOWIN = 0x08000000  # CREATE_NO_WINDOW
@@ -11,10 +15,8 @@ rows = []; violations = []
 
 def desk(cmd, opts=(), timeout=120, pid_cb=None):
     """runs cmd (list) via deskrun; returns (dummy exit, [reporter exits], output)"""
-    if os.path.exists(r'D:\zh64\reporter\STOP'):
-        sys.exit('STOP file present')
-    if os.path.exists(r'D:\zh64\WINDOW_RUN'):
-        sys.exit('WINDOW_RUN appeared: stopping (the user has the screen)')
+    if any(os.path.exists(s) for s in STOPS) or running('zh_nmteg64.exe'):
+        sys.exit('stopping: a STOP or WINDOW_RUN file is there, or the game runs')
     line = subprocess.list2cmdline([DESK] + list(opts) + ['-timeout', str(timeout * 1000), '--'] + cmd)
     p = subprocess.Popen(line, stdout=subprocess.PIPE, text=True, creationflags=NOWIN | 0x4000)  # BELOW_NORMAL
     out = ''
@@ -30,9 +32,19 @@ def desk(cmd, opts=(), timeout=120, pid_cb=None):
     reps = [int(x) for x in f['reporter_exit'].split(',')] if f['reporter_exit'] != '-' else []
     return int(f['exit']), reps, out
 
+def running(exe):
+    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq ' + exe, '/FO', 'CSV', '/NH'], capture_output=True, text=True, errors='replace', creationflags=NOWIN).stdout
+    return out.lower().count(exe.lower())
+
 def reporters_running():
-    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq NMTEGReport_test.exe', '/FO', 'CSV', '/NH'], capture_output=True, text=True, creationflags=NOWIN).stdout
-    return out.count('NMTEGReport_test.exe')
+    return running('NMTEGReport_test.exe')
+
+def fallback_reports():
+    return [a for a in glob.glob(os.path.join(LOCAL, 'Report-*')) if os.path.isdir(a)]
+
+def clear_fallback():
+    """the reports in the test folder only"""
+    for a in glob.glob(os.path.join(LOCAL, 'Report-*')): (shutil.rmtree if os.path.isdir(a) else os.remove)(a)
 
 def wait_reporters(limit=40):
     t0 = time.time()
@@ -196,19 +208,17 @@ def main():
     # 2. reporter's own problems
     d = fresh('noperm')   # CrashDumps without write permission -> fallback folder
     subprocess.run(['icacls', d + 'CrashDumps', '/deny', '*S-1-1-0:(OI)(CI)(W,AD,WD)', '/Q'], capture_output=True, creationflags=NOWIN)
-    before = set(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*')))
+    clear_fallback()
     rc = run_dummy(d, 'av'); wait_reporters()
-    after = set(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*'))) - before
     subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN)
-    fb = [a for a in after if os.path.isdir(a)]
-    rows.append(('noperm', 'av', '0x%08X' % (rc & 0xFFFFFFFF), code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb else 'ОШИБКА', 'нет прав на CrashDumps: отчёт в %LOCALAPPDATA%\\NMTEGReport'))
-    for a in after: shutil.rmtree(a, ignore_errors=True)
-    for z in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*.zip')): os.remove(z)
+    fb = fallback_reports()
+    rows.append(('noperm', 'av', '0x%08X' % (rc & 0xFFFFFFFF), code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb else 'ОШИБКА', 'нет прав на CrashDumps: отчёт в запасной папке'))
+    clear_fallback()
     d, r = case('diskfull1', 'av', False, extra=['-simdiskfull', '1'], note='')
     rows.pop()
-    fb = [a for a in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\Report-*')) if os.path.isdir(a)]
+    fb = fallback_reports()
     rows.append(('diskfull1', 'av', '', code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb and not r else 'ОШИБКА', 'диск с CrashDumps полон (имитация): запасная папка'))
-    for a in glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\NMTEGReport\*')): (shutil.rmtree if os.path.isdir(a) else os.remove)(a)
+    clear_fallback()
     # disk full everywhere: launcher mode gives the reporter exit code (12 = report in memory only, window would still show it)
     d = fresh('diskfull2')
     rc = desk([REP, '-userdata', d, '-noui', '-simdiskfull', '2', '-launch', DUM, 'av'])[0]
