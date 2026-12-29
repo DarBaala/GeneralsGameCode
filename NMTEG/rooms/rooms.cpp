@@ -55,6 +55,9 @@ static bool o_missJoin = false, o_dropFirstTry = false; // test only: planted fa
 static vector<int> o_testRoom; static int o_testRoomMe = 0; // test only: a room of helpers on these loopback ports, without Epic and without any sign-in
 static double o_epicAt = 0, o_epicFor = 0; // test only, in such a room: Epic's services are out while the links stay
 static int o_max = 8;
+static bool o_testMark = false; // test only: open rooms of a test stand apart, a player never sees them; every other test switch turns it on too
+static int o_testList = -1;     // test only: "list" answers with this many made up rooms, without Epic
+static bool o_openRelay = false; // test only: open rooms only over Epic's relay, for all members
 
 // log file: only with --log; never addresses, user ids, room codes or secrets
 static FILE* g_log = nullptr;
@@ -100,6 +103,7 @@ static void say(const char* fmt, ...)
 	if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), b, n, &w, nullptr) || w != (DWORD)n) g_running = false;
 	b[n - 1] = 0;
 	if (strncmp(b, "room ", 5) == 0) LOG("> room ...");
+	else if (strncmp(b, "list\troom", 9) == 0) return; // names of other players
 	else LOG("> %s", b);
 }
 
@@ -260,8 +264,59 @@ static uint16_t myMask() { uint16_t m = 0; for (int n = 1; n <= 8; n++) if (n !=
 static int numOf(const string& id) { if (id.empty()) return 0; for (int n = 1; n <= 8; n++) if (g_tab[n] == id) return n; return 0; }
 static bool amOwner() { return !g_owner.empty() && g_owner == g_meStr; }
 
+// Open rooms: everybody finds them with "list". What the room shows comes from the game of the owner ("info").
+static bool g_open = false;
+static const char* const INFO_KEYS[] = { "pl", "sl", "gm", "mc", "mp", "hn", "tt" }; // players, places, game (1, 2), number of the map, name of the map, player name of the owner, title
+static const int INFO_COUNT = 7;
+static string g_info[INFO_COUNT]; static bool g_infoSet = false, g_infoDirty = false;
+static set<string> g_banned;          // owner of an open room: marks of the players it removed
+static bool g_relayOn = false;
+static string markOf(const string& id) // not the id itself: enough to know the player again
+{
+	unsigned h = 2166136261u; for (unsigned char c : id) { h ^= c; h *= 16777619u; }
+	char b[12]; snprintf(b, sizeof b, "%08x", h); return b;
+}
+static void setRelay(bool on) // counts for the links made from now on; one side is enough
+{
+	on = on || o_relay;
+	if (!N || on == g_relayOn) return;
+	g_relayOn = on;
+	EOS_P2P_SetRelayControlOptions r = {}; r.ApiVersion = EOS_P2P_SETRELAYCONTROL_API_LATEST; r.RelayControl = on ? EOS_ERelayControl::EOS_RC_ForceRelays : EOS_ERelayControl::EOS_RC_AllowRelays;
+	LOG("links %s: %s", on ? "only over the relay" : "direct where possible", rs(EOS_P2P_SetRelayControl(N, &r)));
+}
+// Text of another player: valid UTF-8 of the usual letters and signs, no controls, no marks that change the direction or pile up.
+static string cleanText(const string& s, size_t maxChars)
+{
+	string r; size_t chars = 0; bool space = true;
+	for (size_t i = 0; i < s.size() && chars < maxChars;) {
+		unsigned char c = s[i]; int len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+		if (!len || i + len > s.size()) { i++; continue; }
+		unsigned u = len == 1 ? c : c & (0xFF >> (len + 1)); bool ok = true;
+		for (int k = 1; k < len; k++) { if ((s[i + k] & 0xC0) != 0x80) ok = false; u = (u << 6) | (s[i + k] & 0x3F); }
+		if (!ok) { i++; continue; }
+		const string one = s.substr(i, len); i += len;
+		if ((len == 2 && u < 0x80) || (len == 3 && u < 0x800) || len == 4) continue; // longer than needed, or no letter of our font
+		if (u < 32 || (u >= 0x7F && u < 0xA0) || u == 0xAD || (u >= 0x300 && u < 0x370) || (u >= 0x483 && u < 0x48A) || (u >= 0x590 && u < 0x900) ||
+			(u >= 0x1AB0 && u < 0x1B00) || (u >= 0x1DC0 && u < 0x1E00) || (u >= 0x200B && u < 0x2010) || (u >= 0x2028 && u < 0x2030) || (u >= 0x205F && u < 0x2070) ||
+			(u >= 0x20D0 && u < 0x2100) || (u >= 0xD800 && u < 0xF900) || u >= 0xFB1D) continue;
+		const bool sp = u == ' ' || u == 0xA0 || (u >= 0x2000 && u < 0x200B) || u == 0x3000;
+		if (sp && space) continue;
+		space = sp; r += sp ? string(" ") : one; chars++;
+	}
+	while (!r.empty() && r.back() == ' ') r.pop_back();
+	return r;
+}
+static string cleanNumber(const string& s, int lo, int hi) { int v = atoi(s.c_str()); return to_string(max(lo, min(hi, v))); }
+static void cleanInfo(string v[INFO_COUNT])
+{
+	v[1] = cleanNumber(v[1], 1, 8); v[0] = cleanNumber(v[0], 0, 8); v[2] = v[2] == "2" ? "2" : "1";
+	if (v[3].size() != 8 || v[3].find_first_not_of("0123456789ABCDEF") != string::npos) v[3] = "00000000";
+	v[4] = cleanText(v[4], 40); v[5] = cleanText(v[5], 12); v[6] = cleanText(v[6], 28);
+}
+
 static void resetRoom()
 {
+	g_open = false; g_infoSet = g_infoDirty = false; g_banned.clear(); setRelay(false);
 	g_st = St::Idle; g_op = Op::None; g_gen++;
 	g_lobbyId.clear(); g_code.clear(); g_roomSent = false; g_myNum = g_ownerNum = 0;
 	for (int n = 0; n <= 8; n++) { g_tab[n].clear(); g_peer[n] = Peer(); g_peerSession[n].clear(); g_memberMask[n] = 0; }
@@ -269,7 +324,7 @@ static void resetRoom()
 	g_leftAt.clear(); g_memberChangeAt = 0; g_hiddenMember.clear(); g_hiddenOver = false; g_dropTryPeer = 0;
 	g_joinChecked = false; g_numberRetried = false;
 	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
-	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
+	g_lobbyDirty = false; g_wasOwner = false; g_updBusy = g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear(); // the answer to an update of the old room is ignored (g_gen), so it cannot end "busy"
 	g_lost = false; g_lostClosed = false; g_linkedAt = 0; g_lostTold = false;
 	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
 	if (N && g_me) { EOS_P2P_CloseConnectionsOptions o = {}; o.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST; o.LocalUserId = g_me; o.SocketId = &g_sock; EOS_P2P_CloseConnections(N, &o); }
@@ -303,14 +358,18 @@ static void transportSend(const string& to, uint8_t channel, const uint8_t* data
 	EOS_P2P_SendPacket(N, &s);
 }
 
+static void sayConn(int n)
+{
+	const int c = g_peer[n].conn;
+	if (c) say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
+}
 static void setConn(int n, int c)
 {
 	if (n < 1 || n > 8 || n == g_myNum || g_peer[n].conn == c) return;
 	if (c == 3 && g_peer[n].conn == 0) return;
 	g_peer[n].conn = c;
 	if (c == 1 || c == 2) g_peer[n].lastKind = c;
-	if (!g_roomSent) return;
-	say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
+	if (g_roomSent) sayConn(n);
 }
 
 // game data to player n: direct links get it at once; relayed links are paced, with a queue
@@ -585,6 +644,7 @@ static void EOS_CALL onUpdate(const EOS_Lobby_UpdateLobbyCallbackInfo* d)
 		double wait = min(30.0, 1.0 * (1 << min(g_updFails, 5)));
 		if (d->ResultCode == EOS_EResult::EOS_TooManyRequests) wait = max(wait, 5.0);
 		LOG("room update: %s, again in %.0f s", rs(d->ResultCode), wait);
+		if (g_open && amOwner()) g_infoDirty = true;
 		g_updRetryAt = now() + wait; g_updDirty = false;
 		return;
 	}
@@ -629,6 +689,7 @@ static void pushUpdate()
 		if (lockNow != g_lockAttr) change = true;
 		if (verMissing || g_needVer) change = true;
 		if (pmNow != presentHex()) change = true;
+		if (g_infoDirty) change = true;
 	}
 	bool tpChange = o_testTransport && myTp != to_string(g_testPort);
 	bool sesChange = mySes != g_session;
@@ -643,6 +704,12 @@ static void pushUpdate()
 		addAttr(M, "lock", g_lockAttr ? "1" : "0", false);
 		addAttr(M, "pm", presentHex(), false);
 		for (int n = 1; n <= 8; n++) { char k[4] = { 'n', char('0' + n), 0 }; addAttr(M, k, g_tab[n].empty() ? "-" : g_tab[n], false); }
+		if (g_open) {
+			addAttr(M, "op", o_openRelay ? "r" : "d", false);
+			if (g_infoSet) for (int k = 0; k < INFO_COUNT; k++) addAttr(M, INFO_KEYS[k], g_info[k].empty() ? "-" : g_info[k], false);
+			string b; for (const string& m : g_banned) b += m + ","; addAttr(M, "bn", b.empty() ? "-" : b, false);
+			g_infoDirty = false;
+		}
 		g_needVer = false;
 	}
 	if (tpChange) addAttr(M, "tp", to_string(g_testPort), true);
@@ -703,13 +770,16 @@ static void refresh()
 	string lobbyVer = attrStr(D, "ver"), lobbyRel = attrStr(D, "rel");
 	if (lobbyRel.size() > 12 || lobbyRel.find_first_not_of("0123456789.") != string::npos) lobbyRel.clear();
 	bool lobbyLock = attrStr(D, "lock") == "1";
+	string lobbyOpen = attrStr(D, "op"); bool banned = attrStr(D, "bn").find(markOf(g_meStr)) != string::npos;
 	EOS_LobbyDetails_Release(D);
+	if (!iOwn && !lobbyOpen.empty()) { g_open = true; setRelay(lobbyOpen == "r"); } // "d": direct where possible, as in a closed room
 	if (!mem.count(g_meStr)) return; // not (yet) in the member list
 	if (g_st == St::WaitNumber && !g_joinChecked && !g_lost) { // checks a search did before joining
 		if (lobbyVer.empty()) return; // the owner has not written it yet
 		bool known = false; for (int n = 1; n <= 8; n++) if (lobbyTab[n] == g_meStr) known = true;
 		g_searchLockSeen = lobbyLock;
 		if (lobbyVer != g_version) { fail("version", lobbyRel.empty() ? "-" : lobbyRel.c_str()); startLeave(false); return; }
+		if (banned) { fail("removed", "the owner removed this player"); startLeave(false); return; }
 		if (lobbyLock && !known) { fail("locked", "a match is running"); startLeave(false); return; }
 		g_joinChecked = true;
 	}
@@ -729,6 +799,7 @@ static void refresh()
 			LOG("this player owns the room");
 		}
 		for (const string& m : g_members) {
+			if (g_open && m != g_meStr && g_banned.count(markOf(m))) { kick(m, "removed by the player"); continue; }
 			if (numOf(m)) continue;
 			if (g_lockAttr) { kick(m, "locked"); continue; }
 			if (ver[m] != g_version) continue; // not checked in yet, or another version (it leaves by itself)
@@ -768,6 +839,7 @@ static void refresh()
 	if (!g_roomSent) {
 		if (!own) return;
 		g_roomSent = true; g_ownerNum = own;
+		if (g_open) say("kind open"); // before the room, so that the game knows it from the start
 		say("room %s %d %d", g_code.c_str(), my, own);
 		LOG("in the room as number %d, owner %d", my, own);
 	} else if (own && own != g_ownerNum) {
@@ -776,7 +848,7 @@ static void refresh()
 	for (int n = 1; n <= 8; n++) {
 		if (n == my) continue;
 		bool in = !g_tab[n].empty() && g_members.count(g_tab[n]);
-		if (in && !g_peer[n].joined) { g_peer[n].joined = true; say("peer %d joined", n); }
+		if (in && !g_peer[n].joined) { g_peer[n].joined = true; say("peer %d joined", n); sayConn(n); } // the first keepalive may come before "room": the game was never told of that link
 		else if (!in && g_peer[n].joined) {
 			g_peer[n].joined = false; say("peer %d left", n);
 			if (!g_lockAttr && !g_wantLock) { g_peer[n].conn = 0; g_peer[n].accepted = false; }
@@ -793,7 +865,7 @@ static void EOS_CALL onMemberStatus(const EOS_Lobby_LobbyMemberStatusReceivedCal
 	if (!d->LobbyId || g_lobbyId != d->LobbyId) return;
 	g_lobbyDirty = true;
 	string who = idStr(d->TargetUserId);
-	if (d->CurrentStatus == EOS_ELobbyMemberStatus::EOS_LMS_JOINED) g_leftAt.erase(who);
+	if (d->CurrentStatus == EOS_ELobbyMemberStatus::EOS_LMS_JOINED) { g_leftAt.erase(who); g_kicked.erase(who); }
 	else if (d->CurrentStatus != EOS_ELobbyMemberStatus::EOS_LMS_PROMOTED) { g_leftAt[who] = now(); if (who == g_hiddenMember) g_hiddenOver = true; }
 	if (who != g_meStr) {
 		int n = numOf(who);
@@ -821,19 +893,23 @@ static string newCode()
 	for (int i = 0; i < CODE_LEN; i++) { unsigned r = 0; rand_s(&r); c += ALPHABET[r % (sizeof ALPHABET - 1)]; }
 	return c;
 }
+static const char* openBucket() { return o_testMark ? "nmo-test" : "nmo"; }
 static void createLobby(const string& id)
 {
 	EOS_Lobby_CreateLobbyOptions o = {};
 	o.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST; o.LocalUserId = g_me; o.MaxLobbyMembers = (uint32_t)o_max;
-	o.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE; // not listed in searches o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
-	o.BucketId = "nm"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_TRUE;
+	o.PermissionLevel = g_open ? EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED : EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE; // the second one is not listed in searches
+	o.bPresenceEnabled = EOS_FALSE; o.bAllowInvites = EOS_FALSE;
+	o.BucketId = g_open ? openBucket() : "nm"; o.bDisableHostMigration = EOS_FALSE; o.bEnableRTCRoom = EOS_FALSE; o.LobbyId = id.c_str(); o.bEnableJoinById = EOS_TRUE;
 	o.bRejoinAfterKickRequiresInvite = EOS_FALSE;
 	g_lobbyId = id;
 	EOS_Lobby_CreateLobby(L, &o, (void*)(intptr_t)g_gen, onCreate);
 }
+static bool g_wantOpen = false;
 static void startCreate()
 {
-	g_st = St::Creating; g_createTries++;
+	g_st = St::Creating; g_createTries++; g_open = g_wantOpen;
+	if (g_open) setRelay(o_openRelay);
 	g_code = newCode();
 	LOG("creating a room, try %d", g_createTries);
 	createLobby(g_code);
@@ -1145,7 +1221,7 @@ static void afterLogin(EOS_ProductUserId u)
 				q.IncomingPacketQueueMaxSizeBytes = 8ull << 20; q.OutgoingPacketQueueMaxSizeBytes = 8ull << 20; // a resync burst must fit
 				EOS_P2P_SetPacketQueueSize(N, &q);
 			}
-			if (o_relay) { EOS_P2P_SetRelayControlOptions r = {}; r.ApiVersion = EOS_P2P_SETRELAYCONTROL_API_LATEST; r.RelayControl = EOS_ERelayControl::EOS_RC_ForceRelays; EOS_P2P_SetRelayControl(N, &r); }
+			setRelay(false); // --relay turns it on
 			EOS_P2P_AddNotifyPeerConnectionRequestOptions a1 = {}; a1.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST; a1.LocalUserId = g_me; a1.SocketId = &g_sock;
 			EOS_P2P_AddNotifyPeerConnectionRequest(N, &a1, nullptr, onP2PRequest);
 			EOS_P2P_AddNotifyPeerConnectionEstablishedOptions a2 = {}; a2.ApiVersion = EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST; a2.LocalUserId = g_me; a2.SocketId = &g_sock;
@@ -1213,8 +1289,97 @@ static void testSearch(const string& code, bool byId)
 	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
 	EOS_LobbySearch_Find(h, &fo, h, onTestSearch);
 }
+// ---------------------------------------------------------------- the list of open rooms
+// Answer: "list\troom\t<code>\t<state>\t<release>\t<players>\t<places>\t<game>\t<map number>\t<map>\t<owner>\t<title>" for each room, then
+// "list\tend\t<count>" or "list\terror\tnetwork". State: 0 = can be joined, 1 = the other game of the same release, 2 = another version.
+static bool g_listWant = false, g_listBusy = false; static double g_listAsked = 0, g_listAt = -100;
+static const double LIST_PAUSE = 2.5; // Epic allows 30 searches per minute and player
+static bool sayRoom(const string& code, const string& ver, const string& rel, string v[INFO_COUNT])
+{
+	if (code.size() != CODE_LEN) return false; for (char ch : code) if (!ch || !strchr(ALPHABET, ch)) return false;
+	cleanInfo(v);
+	const bool relOk = rel.size() <= 12 && rel.find_first_not_of("0123456789.") == string::npos;
+	const int state = ver == g_version ? 0 : relOk && !rel.empty() && rel == g_release && g_info[2] != v[2] ? 1 : 2;
+	say("list\troom\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", code.c_str(), state, relOk && !rel.empty() ? rel.c_str() : "-", v[0].c_str(), v[1].c_str(), v[2].c_str(), v[3].c_str(),
+		v[4].empty() ? "-" : v[4].c_str(), v[5].empty() ? "-" : v[5].c_str(), v[6].empty() ? "-" : v[6].c_str());
+	return true;
+}
+static void listFailed(EOS_EResult r) { LOG("list of rooms: %s", rs(r)); say("list\terror\tnetwork"); }
+static void EOS_CALL onList(const EOS_LobbySearch_FindCallbackInfo* d)
+{
+	EOS_HLobbySearch h = (EOS_HLobbySearch)d->ClientData;
+	g_listBusy = false;
+	if (d->ResultCode != EOS_EResult::EOS_Success && d->ResultCode != EOS_EResult::EOS_NotFound) { EOS_LobbySearch_Release(h); listFailed(d->ResultCode); return; }
+	EOS_LobbySearch_GetSearchResultCountOptions co = {}; co.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
+	const uint32_t n = EOS_LobbySearch_GetSearchResultCount(h, &co); int said = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		EOS_LobbySearch_CopySearchResultByIndexOptions ro = {}; ro.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST; ro.LobbyIndex = i;
+		EOS_HLobbyDetails D = nullptr; if (EOS_LobbySearch_CopySearchResultByIndex(h, &ro, &D) != EOS_EResult::EOS_Success || !D) continue;
+		EOS_LobbyDetails_CopyInfoOptions io = {}; io.ApiVersion = EOS_LOBBYDETAILS_COPYINFO_API_LATEST; EOS_LobbyDetails_Info* info = nullptr; string code;
+		if (EOS_LobbyDetails_CopyInfo(D, &io, &info) == EOS_EResult::EOS_Success && info) { if (info->LobbyId) code = info->LobbyId; EOS_LobbyDetails_Info_Release(info); }
+		string v[INFO_COUNT]; for (int k = 0; k < INFO_COUNT; k++) { v[k] = attrStr(D, INFO_KEYS[k]); if (v[k] == "-") v[k].clear(); }
+		const string ver = attrStr(D, "ver"), rel = attrStr(D, "rel"), bn = attrStr(D, "bn"), lock = attrStr(D, "lock");
+		EOS_LobbyDetails_Release(D);
+		if (ver.empty() || v[1].empty() || lock != "0" || bn.find(markOf(g_meStr)) != string::npos) continue; // not set up yet, a match runs, or this player was removed there
+		if (sayRoom(code, ver, rel, v)) said++;
+	}
+	EOS_LobbySearch_Release(h);
+	say("list\tend\t%d", said);
+}
+static void searchOpenRooms()
+{
+	EOS_Lobby_CreateLobbySearchOptions co = {}; co.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST; co.MaxResults = 100;
+	EOS_HLobbySearch h = nullptr; EOS_EResult r = EOS_Lobby_CreateLobbySearch(L, &co, &h);
+	if (r != EOS_EResult::EOS_Success) { listFailed(r); return; }
+	const char* const want[2][2] = { { EOS_LOBBY_SEARCH_BUCKET_ID, openBucket() }, { "lock", "0" } };
+	for (auto& w : want) {
+		EOS_Lobby_AttributeData ad = {}; ad.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST; ad.Key = w[0]; ad.Value.AsUtf8 = w[1]; ad.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+		EOS_LobbySearch_SetParameterOptions o = {}; o.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST; o.Parameter = &ad; o.ComparisonOp = EOS_EComparisonOp::EOS_CO_EQUAL;
+		EOS_LobbySearch_SetParameter(h, &o);
+	}
+	EOS_LobbySearch_FindOptions fo = {}; fo.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST; fo.LocalUserId = g_me;
+	g_listBusy = true;
+	EOS_LobbySearch_Find(h, &fo, h, onList);
+}
+static void testList() // --test-list: rooms of every kind, also with texts nobody should send
+{
+	const char* titles[] = { "", "\xD0\x91\xD0\xB5\xD0\xB7 \xD1\x80\xD0\xB0\xD1\x88\xD0\xB0 20 \xD0\xBC\xD0\xB8\xD0\xBD\xD1\x83\xD1\x82", "2x2", "\xE2\x80\xAE" "abc\x01\x02\tdef\n%s%n", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Z\xCC\x81\xCC\x81\xCC\x81\xCC\x81" "algo \xF0\x9F\x98\x80\xFF\xC0" };
+	const char* names[] = { "Sergey", "\xD0\x98\xD0\xB3\xD1\x80\xD0\xBE\xD0\xBA", "Tank_77", "  x  " };
+	const char* maps[] = { "Twilight Flame", "Tournament Desert", "Defcon 6", "\xD0\x9E\xD1\x87\xD0\xB5\xD0\xBD\xD1\x8C \xD0\xB4\xD0\xBB\xD0\xB8\xD0\xBD\xD0\xBD\xD0\xBE\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xBA\xD0\xB0\xD1\x80\xD1\x82\xD1\x8B \xD0\xB4\xD0\xBB\xD1\x8F \xD0\xB4\xD1\x80\xD1\x83\xD0\xB7\xD0\xB5\xD0\xB9" };
+	for (int i = 0; i < o_testList; i++) {
+		string code = "TEST22"; code[4] = ALPHABET[i / 31 % 31]; code[5] = ALPHABET[i % 31];
+		const int places = i % 3 == 0 ? 4 : i % 3 == 1 ? 2 : 8, kind = i % 7 == 3 ? 1 : i % 11 == 5 ? 2 : 0;
+		string v[INFO_COUNT] = { to_string(i % 5 == 4 ? places : 1 + i % (places > 2 ? 3 : 1)), to_string(places), kind == 1 ? (g_info[2] == "2" ? "1" : "2") : g_info[2], "00000000", maps[i % 4], names[i % 4], titles[i % 6] };
+		sayRoom(code, kind ? "other" : g_version, kind == 2 ? "1.0" : g_release, v);
+	}
+	say("list\tend\t%d", o_testList);
+}
+static void tickList()
+{
+	if (!g_listWant || g_listBusy || now() - g_listAt < LIST_PAUSE) return;
+	if (o_testList >= 0) { g_listWant = false; g_listAt = now(); testList(); return; }
+	if (!g_loggedIn) { // signing in takes a moment; without a network the answer comes after 15 s
+		if (P && now() - g_listAsked < 15) { if (!g_loginBusy && now() > g_nextRelogin) startLogin(); return; }
+		g_listWant = false; listFailed(EOS_EResult::EOS_NoConnection); return;
+	}
+	g_listWant = false; g_listAt = now(); searchOpenRooms();
+}
+
+static vector<string> tabWords(const string& s)
+{
+	vector<string> v(1); for (char c : s) if (c == '\t') v.push_back(string()); else v.back() += c; return v;
+}
 static void command(const string& line)
 {
+	if (line.compare(0, 5, "info\t") == 0) { // from the game of the owner: players, places, game, map number, map, player name, title
+		vector<string> t = tabWords(line); if (t.size() != 1 + INFO_COUNT) return;
+		string v[INFO_COUNT]; for (int k = 0; k < INFO_COUNT; k++) v[k] = t[k + 1];
+		cleanInfo(v);
+		bool same = g_infoSet; for (int k = 0; k < INFO_COUNT; k++) { if (g_info[k] != v[k]) same = false; g_info[k] = v[k]; }
+		g_infoSet = true;
+		if (!same) { g_infoDirty = true; if (g_open && amOwner() && g_st == St::InRoom) pushUpdate(); }
+		return;
+	}
 	vector<string> w = words(line);
 	if (w.empty()) return;
 	const string& c = w[0];
@@ -1240,7 +1405,22 @@ static void command(const string& line)
 	}
 	if (!g_helloDone) return;
 	if (c == "myport") { int p = w.size() > 1 ? atoi(w[1].c_str()) : 0; if (p > 0 && p <= 65535) setGamePort(p); return; }
-	if (c == "create") { requestOp(Op::Create); return; }
+	if (c == "create") { g_wantOpen = w.size() > 1 && w[1] == "open"; requestOp(Op::Create); return; }
+	if (c == "list") { // list <1|2>: the game this copy runs
+		if (!g_infoSet) g_info[2] = w.size() > 1 && w[1] == "2" ? "2" : "1";
+		if (!g_listWant) g_listAsked = now();
+		g_listWant = true; tickList(); return;
+	}
+	if (c == "kick") {
+		const int n = w.size() > 1 ? atoi(w[1].c_str()) : 0;
+		if (!g_open || !amOwner() || g_st != St::InRoom || n < 1 || n > 8 || n == g_myNum || g_tab[n].empty()) return;
+		const string id = g_tab[n];
+		LOG("number %d is removed by the player", n);
+		closePeer(n); g_banned.insert(markOf(id)); g_tab[n].clear(); g_infoDirty = true;
+		if (g_members.count(id)) kick(id, "removed by the player");
+		pushUpdate(); g_lobbyDirty = true;
+		return;
+	}
 	if (c == "join") {
 		string code = w.size() > 1 ? w[1] : string();
 		for (char& ch : code) ch = (char)toupper((unsigned char)ch);
@@ -1287,6 +1467,7 @@ static void timers()
 		if (!s_out && testEpicOut()) { s_out = true; LOG("test: Epic is out"); if (g_st == St::InRoom) startRejoin(); }
 	}
 	tickRejoin();
+	tickList();
 	tickAddresses();
 	for (int n = 1; n <= 8; n++) {
 		Peer& p = g_peer[n];
@@ -1408,8 +1589,12 @@ int main(int argc, char** argv)
 		else if (a == "--test-miss-join") o_missJoin = true;
 		else if (a == "--test-drop-first-try") o_dropFirstTry = true;
 		else if (a == "--test-search") o_testSearch = true;
+		else if (a == "--test-mark") o_testMark = true;
+		else if (a == "--test-list" && more) o_testList = max(0, min(200, atoi(args[++i].c_str())));
+		else if (a == "--open-relay") o_openRelay = true;
 		else if (a == "--max" && more) o_max = max(2, min(8, atoi(args[++i].c_str())));
 	}
+	if (testIdentity() || o_testTransport || o_testSearch) o_testMark = true; // rooms of a test never stand in the list of the players
 	if (!o_log.empty()) g_log = _fsopen(o_log.c_str(), "a", _SH_DENYNO); // others may read it while it runs
 	LOG("NMTEGRooms start%s%s", o_testTransport ? ", test transport" : "", o_identityNew ? ", new identity" : "");
 

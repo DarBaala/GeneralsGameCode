@@ -1344,9 +1344,12 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 							  if( myGame->getLANSlot(i)->getState() == SLOT_PLAYER )
 							  {
 								  UnicodeString name = myGame->getPlayerName(i);
+								  const Int roomNumber = RoomLink::numberOf(myGame->getIP(i));
 								  myGame->getLANSlot(i)->setState(SlotState(pos));
 								  myGame->resetAccepted();
 								  TheLAN->OnPlayerLeave(name);
+								  // TheSuperHackers @feature DarBaala 29/12/2026 Out of an open room for good, else a stranger comes back at once.
+								  RoomLink::kick(roomNumber);
 							  }
 							  else if( myGame->getLANSlot(i)->getState() != pos )
 							  {
