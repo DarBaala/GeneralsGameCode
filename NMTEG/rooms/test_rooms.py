@@ -198,7 +198,7 @@ def test_main(out):
         code = m.group(1)
         CODES.append(code)
         check("code alphabet", all(c in "23456789ABCDEFGHJKMNPQRSTUVWXYZ" for c in code))
-        ns = subprocess.run(["netstat", "-ano", "-p", "UDP"], capture_output=True, text=True,
+        ns = subprocess.run(["netstat", "-ano", "-p", "UDP"], capture_output=True, text=True, errors="replace",
                             creationflags=CREATE_NO_WINDOW).stdout
         open_ports = [l for l in ns.splitlines() if l.split()[-1:] == [str(A.p.pid)] and "127.0.0.1:" not in l]
         check("helper opens no network port (test transport)", not open_ports, "%d" % len(open_ports))
@@ -342,6 +342,115 @@ def test_main(out):
     finally:
         for h in hs:
             h.stop()
+
+
+def rooms_of(h, wait=20):
+    """Asks for the list of open rooms. Returns {code: fields} or None on an error."""
+    while not h.lines.empty():
+        h.lines.get()
+    h.send("list 1")
+    found, end = {}, time.time() + wait
+    while time.time() < end:
+        try:
+            line = h.lines.get(timeout=max(0.01, end - time.time()))
+        except queue.Empty:
+            return None
+        if line is None:
+            return None
+        t = line.split("\t")
+        if t[:2] == ["list", "room"]:
+            found[t[2]] = t[3:]
+        elif t[:2] == ["list", "end"]:
+            return found
+        elif t[:2] == ["list", "error"]:
+            return None
+    return None
+
+
+def until(h, code, want, wait):
+    """Asks until the room is in the list (or gone). Returns the seconds, None when it never came to that."""
+    t = time.time()
+    while time.time() - t < wait:
+        r = rooms_of(h)
+        if r is not None and (code in r) == want:
+            return time.time() - t
+        time.sleep(1)
+    return None
+
+
+def test_open(out):
+    """Open rooms with real Epic lobbies; every test helper marks its rooms, so players never see them."""
+    tt = ["--test-transport"]
+    A, B, C = (Helper(n, tt + ident(out, n), out) for n in ("oA", "oB", "oC"))
+    D = Helper("oD", tt + ident(out, "oD"), out)
+    E = Helper("oE", tt + ident(out, "oE"), out)
+    hs = [A, B, C, D, E]
+    info = "info\t1\t4\t1\t0123ABCD\tTwilight Flame\tSergey\tBez rasha"
+    try:
+        for h in (A, B, C):
+            h.hello()
+        D.hello("otherversion 2.6.0")
+        E.hello("othergame 2.7.0")
+        A.send("create open"); m = A.expect(r"room (\w{6}) 1 1$"); code = m.group(1) if m else ""
+        check("open: room created", m)
+        C.send("create"); m = C.expect(r"room (\w{6}) 1 1$"); closed = m.group(1) if m else ""
+        r = rooms_of(B)
+        check("open: not listed before the game told what it plays", r is not None and code not in r, str(r))
+        A.send(info)
+        t = until(B, code, True, 20)
+        check("open: the room is in the list of another player", t is not None, "after %.1f s" % (t or -1))
+        r = rooms_of(B) or {}
+        check("open: what the list tells", r.get(code) == ["0", "2.7.0", "1", "4", "1", "0123ABCD", "Twilight Flame", "Sergey", "Bez rasha"], str(r.get(code)))
+        check("open: the closed room is not in the list", closed and closed not in r)
+        r = rooms_of(D) or {}
+        check("open: another version is marked", r.get(code, [""])[0] == "2", str(r.get(code)))
+        E.send("list 2"); E.expect("list\tend", 20)
+        lines = [l for _, l in E.all if l.startswith("list\troom\t" + code)]
+        check("open: the other game of the same release is marked", lines and lines[-1].split("\t")[3] == "1", str(lines[-1:]))
+        B.send("join " + code)
+        check("open: joined from the list", B.expect(r"room %s 2 1$" % code))
+        check("open: the game is told that the room is open", B.seen("kind open$") and A.seen("kind open$") and not C.seen("kind open$"))
+        A.expect(r"mesh ok", 10)
+        echo(B, A, 2, 1, 900, "open: data works")
+        A.send(info.replace("info\t1", "info\t2"))
+        time.sleep(3); r = rooms_of(E) or {}
+        check("open: the number of players follows", r.get(code, ["", "", ""])[2] == "2", str(r.get(code)))
+        A.send("kick 2")
+        check("open: the removed player is told", B.expect(r"closed kicked$", 15))
+        check("open: the owner sees it", A.expect(r"peer 2 left$", 5) or A.seen(r"peer 2 left$"))
+        time.sleep(2); r = rooms_of(B)
+        check("open: the removed player does not see the room any more", r is not None and code not in r)
+        B.send("join " + code)
+        m = B.expect(r"error (\w+)", 30)
+        check("open: and cannot come back by the code", m and m.group(1) == "removed", m.group(1) if m else "nothing")
+        C.send("leave"); C.expect(r"closed left$", 10)
+        C.send("join " + code)
+        check("open: another player gets the free number", C.expect(r"room %s 2 1$" % code))
+        A.send("lock"); t = until(B, code, False, 15)
+        E_ = until(E, code, False, 15)
+        check("open: not listed while a match runs", E_ is not None, "%.1f s" % (E_ or -1))
+        A.send("unlock"); t = until(E, code, True, 15)
+        check("open: listed again after the match", t is not None, "%.1f s" % (t or -1))
+        C.send("leave"); C.expect(r"closed left$", 10)
+        A.send("leave"); A.expect(r"closed left$", 10); t = until(E, code, False, 20)
+        check("open: gone after the owner left", t is not None, "%.1f s" % (t or -1))
+        A.send("create open"); m = A.expect(r"room (\w{6}) 1 1$"); code = m.group(1) if m else ""
+        A.send(info); until(E, code, True, 20)
+        A.kill(); t = until(E, code, False, 150)
+        check("open: gone after the owner crashed", t is not None, "%.1f s" % (t or -1))
+        C.send("create"); m = C.expect(r"room (\w{6}) 1 1$"); closed = m.group(1) if m else ""
+        C.send(info); C.send("kick 2"); time.sleep(2); r = rooms_of(E)
+        check("open: a closed room with info stays closed", m and r is not None and closed not in r)
+    finally:
+        for h in hs:
+            h.stop()
+    L = Helper("oL", ["--test-list", "60"] + tt + ident(out, "oL"), out)
+    try:
+        L.hello(); r = rooms_of(L) or {}
+        bad = [v for v in r.values() if any(ord(c) < 32 or 0x202A <= ord(c) <= 0x202E or 0x300 <= ord(c) < 0x370 or len(f) > 40 for f in v for c in f)]
+        check("open: 60 made up rooms, no harmful text", len(r) == 60 and not bad, "%d, %s" % (len(r), bad[:2]))
+    finally:
+        L.stop()
 
 
 def suspend(pid, on):
@@ -843,7 +952,7 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", default="")  # not needed for epicout
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, open (list of open rooms), owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ap.add_argument("--repeats", type=int, default=10)
     ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry; epicout: only match, nolink or nomatch")
@@ -856,6 +965,8 @@ if __name__ == "__main__":
         test_main(ARGS.out)
     if ARGS.only in ("", "offline"):
         test_offline(ARGS.out)
+    if ARGS.only == "open":
+        test_open(ARGS.out)
     if ARGS.only == "owner":
         test_owner_lost(ARGS.out)
     if ARGS.only == "epicout":
