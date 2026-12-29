@@ -89,6 +89,12 @@ public:
 	// The normal terrain draw size covers the view up to about this height, and LOW_ANGLE_DRAW_WIDTH up to twice of it.
 	static constexpr const Real NormalTerrainMaxHeight = 350.0f;
 
+	// TheSuperHackers @feature DarBaala 29/12/2026 The player can choose this limit (CameraZoomOut in Options.ini), in percent
+	// of the highest camera of the original Zero Hour. Without the choice the scales above count.
+	static constexpr const Real OriginalMaxHeight = 310.0f;
+	enum { UserZoomOutPercentMin = 100, UserZoomOutPercentMax = 300 };
+	static Real getDefaultUserZoomOutPercent(); ///< The limit without the choice of the player
+
 	/// Add an impulse force to shake the camera
 	enum CameraShakeType
 	{
@@ -216,6 +222,7 @@ public:
 	virtual void setHeightAboveGround(Real z);
 	virtual void zoom( Real height ); ///< Zoom in/out, closer to the ground, limit to min, or farther away from the ground, limit to max
 	Real getUserMaxHeightAboveGround() const; ///< The highest height above ground that the user can zoom out to
+	Real getDefaultUserMaxHeightAboveGround() const; ///< The same without the choice of the player
 	virtual void dragBy( const ICoord2D *from, const ICoord2D *to ) {} ///< Shift the view so that the ground at one screen point comes to the other
 	virtual void setZoomToDefault() { m_zoom  = 1.0f; } ///< Set zoom to default value
 	virtual void setOkToAdjustHeight( Bool val ) { m_okToAdjustHeight = val; }	///< Set this to adjust camera height

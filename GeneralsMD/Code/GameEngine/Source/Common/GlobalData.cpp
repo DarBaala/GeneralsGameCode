@@ -640,6 +640,7 @@ GlobalData::GlobalData()
 	m_renderFpsLimit = -1;
 	m_cameraWASD = FALSE;
 	m_cameraDrag = FALSE;
+	m_cameraZoomOutPercent = 0;
 	m_showFps = FALSE;
 	m_newBattlePanel = TRUE;
 	m_newLight = TRUE;
@@ -1287,6 +1288,9 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	// TheSuperHackers @feature Optional CameraDrag key of Options.ini.
 	TheWritableGlobalData->m_cameraDrag = optionPref.getCameraDrag();
+
+	// TheSuperHackers @feature Optional CameraZoomOut key of Options.ini.
+	TheWritableGlobalData->m_cameraZoomOutPercent = optionPref.getCameraZoomOutPercent();
 
 	// TheSuperHackers @feature Optional ShowFps key of Options.ini.
 	TheWritableGlobalData->m_showFps = optionPref.getShowFps();

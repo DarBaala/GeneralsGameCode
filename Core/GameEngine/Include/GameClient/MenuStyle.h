@@ -198,6 +198,7 @@ namespace MenuStyle
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);
+	GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int maxValue);
 	/// Changes the hint of a dressed window.
 	void setHint(GameWindow *window, const UnicodeString &hint);
 	/// Hides everything in the window.
