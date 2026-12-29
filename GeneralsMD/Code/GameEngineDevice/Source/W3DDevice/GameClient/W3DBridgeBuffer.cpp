@@ -698,6 +698,10 @@ void W3DBridgeBuffer::loadBridgesInVertexAndIndexBuffers(RefRenderObjListIterato
 	}
 	m_curNumBridgeVertices = 0;
 	m_curNumBridgeIndices = 0;
+	// updateCenter comes here in every update as long as there is nothing to draw.
+	if (m_numBridges == 0) {
+		return;
+	}
 	VertexFormatXYZNDUV1 *vb;
 	UnsignedShort *ib;
 	// Lock the buffers.
