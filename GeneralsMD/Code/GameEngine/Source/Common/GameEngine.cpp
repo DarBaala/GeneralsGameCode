@@ -71,6 +71,7 @@
 #include "Common/XferCRC.h"
 #include "Common/GameLOD.h"
 #include "Common/Registry.h"
+#include "Common/GameChoice.h"
 #include "Common/GameCommon.h"	// FOR THE ALLOW_DEBUG_CHEATS_IN_RELEASE #define
 
 #include "GameLogic/Armor.h"
@@ -439,6 +440,13 @@ void GameEngine::init()
 				ExitProcess(0);
 			}
 		}
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 The chosen Contra also brings its own GameData.ini. Its archives are known
+		// here already, and GameData.ini is the first file that is read. The original Contra lies in the game folder and counts
+		// from the start, too. A mod of the command line is still loaded below.
+		const AsciiString chosenModDir = GameChoice::isContra() ? TheGlobalData->m_modDir : AsciiString::TheEmptyString;
+		if (chosenModDir.isNotEmpty())
+			TheArchiveFileSystem->loadMods();
+
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
 
@@ -459,7 +467,8 @@ void GameEngine::init()
 		// special-case: parse command-line parameters after loading global data
 		CommandLine::parseCommandLineForEngineInit();
 
-		TheArchiveFileSystem->loadMods();
+		if (chosenModDir.isEmpty() || TheGlobalData->m_modBIG.isNotEmpty() || TheGlobalData->m_modDir.compareNoCase(chosenModDir) != 0)
+			TheArchiveFileSystem->loadMods();
 
 		// doesn't require resets so just create a single instance here.
 		TheGameLODManager = MSGNEW("GameEngineSubsystem") GameLODManager;

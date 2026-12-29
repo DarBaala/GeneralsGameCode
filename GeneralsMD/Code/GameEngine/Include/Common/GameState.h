@@ -181,6 +181,7 @@ public:
 	Bool doesSaveGameExist( AsciiString filename );							///< does the save file exist
 	void populateSaveGameListbox( GameWindow *listbox, SaveLoadLayoutType layoutType );	///< populate listbox with available save games
 	void getSaveGameInfoFromFile( AsciiString filename, SaveGameInfo *saveGameInfo );		///< get save game info from file
+	Bool isSaveOfOldContraRules( const AsciiString& filename );		///< a Contra match saved before Contra's own GameData.ini counted, it cannot be loaded
 
 	void friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which );		///< This should only be called to DeepCRC sanity checking
 	void friend_runPostProcessLoad() { gameStatePostProcessLoad(); }	///< TheSuperHackers @feature For the spot repair, which loads parts of a save into the running match
