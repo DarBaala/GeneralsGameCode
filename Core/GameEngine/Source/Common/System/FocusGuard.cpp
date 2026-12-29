@@ -113,6 +113,15 @@ namespace
 		s_switchKeyAt = 0;
 	}
 
+	// The clicks until now were for the game. A change of the display mode begins with a click on a button, and until the window
+	// has its new size the cursor can be outside of it: that is no click on another monitor.
+	void forgetClicks()
+	{
+		wasPressed(VK_LBUTTON);
+		wasPressed(VK_RBUTTON);
+		wasPressed(VK_MBUTTON);
+	}
+
 	Bool isSwitchPressed(HWND window)
 	{
 		if (s_switchKeyAt != 0 && GetTickCount64() - s_switchKeyAt < SWITCH_KEY_MS)
@@ -348,6 +357,8 @@ void FocusGuard::setActive(HWND window, Bool active, DWORD otherThread)
 	const bool early = s_loopSince == 0 || now - max(s_activeSince, modeSince) < FocusLogic::EARLY_MS;
 	// The change of the start is followed by loading, its messages come with the first ones of the loop.
 	const bool own = modeSince != 0 && (s_loopSince == 0 || now - max(s_loopSince, modeSince) < FocusLogic::OWN_CHANGE_MS);
+	if (own)
+		forgetClicks();
 	const FocusLogic::Action action = s_guard.lost(now, look(window, program, own), early, own);
 	if (s_guard.isWaiting())
 	{

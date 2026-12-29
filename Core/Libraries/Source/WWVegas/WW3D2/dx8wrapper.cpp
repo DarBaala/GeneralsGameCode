@@ -753,7 +753,7 @@ static bool _DisplayModeChanged = false;
 static int _WantedDisplayWidth = 0;		// 0 when the game wants the desktop mode
 static int _WantedDisplayHeight = 0;
 static int _DisplayModeAppActive = -1;	// -1 before the first activation message, then 0 or 1
-static unsigned long long _DisplayModeChangeTime = 0;	// GetTickCount64 of the last change to a mode of the game: its begin, then its end
+static unsigned long long _DisplayModeChangeTime = 0;	// GetTickCount64 of the last change that the game wanted: its begin, then its end
 static DEVMODE _DisplayModeAsked = { 0 };	// the last change, for the log
 static long _DisplayModeResult = 0;
 
@@ -797,7 +797,13 @@ static DWORD Find_Refresh_Rate(const char *device, int width, int height)
 
 static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 {
-	Restore_Desktop_Display_Mode();
+	// TheSuperHackers @bugfix DarBaala 30/12/2026 The way back to the mode of the desktop is a change by the game as well, and
+	// Windows can pass the front to another program through it. FocusGuard took that for the wish of the player.
+	if (_DisplayModeChanged) {
+		_DisplayModeChangeTime = ::GetTickCount64();
+		Restore_Desktop_Display_Mode();
+		_DisplayModeChangeTime = ::GetTickCount64();
+	}
 	_WantedDisplayWidth = 0;
 	_WantedDisplayHeight = 0;
 
@@ -905,6 +911,10 @@ unsigned long long DX8Wrapper_Get_Display_Mode_Change_Time()
 
 void DX8Wrapper_Describe_Display_Mode(char *text, size_t size)
 {
+	if (_WantedDisplayWidth == 0) {
+		snprintf(text, size, "that of the desktop");
+		return;
+	}
 	snprintf(text, size, "%ux%u at %u Hz, result %ld", _DisplayModeAsked.dmPelsWidth, _DisplayModeAsked.dmPelsHeight,
 		_DisplayModeAsked.dmDisplayFrequency, _DisplayModeResult);
 }
