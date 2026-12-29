@@ -42,6 +42,8 @@
 #include "WWLib/always.h"
 #include "WWMath/vector3.h"
 
+#include <string.h>
+
 
 class Matrix3D;
 class LightClass;
@@ -71,6 +73,10 @@ public:
 
 	LightEnvironmentClass();
 	~LightEnvironmentClass();
+
+	// Every drawn mesh copies its light environment, so copy it as one block instead of number by number.
+	LightEnvironmentClass(const LightEnvironmentClass & that)						{ memcpy((void *)this,&that,sizeof(*this)); }
+	LightEnvironmentClass & operator=(const LightEnvironmentClass & that)		{ if (this != &that) memcpy((void *)this,&that,sizeof(*this)); return *this; }
 
 	/*
 	** Usage (starting from scratch each frame):
