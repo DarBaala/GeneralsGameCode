@@ -571,6 +571,19 @@ namespace
 		return 0;
 	}
 
+	/// Tells the reporter about the normal end without the disk: Windows can refuse writing the record (ransomware protection,
+	/// full disk). The reporter makes the event; an older one has none, then only the record counts.
+	void tellReporterNormalEnd()
+	{
+		WCHAR name[48];
+		swprintf_s(name, L"Local\\NMTEGReport_End_%lu", GetCurrentProcessId());
+		HANDLE ended = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+		if (ended == nullptr)
+			return;
+		SetEvent(ended);
+		CloseHandle(ended);
+	}
+
 	void stopWatchdog()
 	{
 		if (s_watchdogThread == nullptr)
@@ -793,6 +806,8 @@ void finish(int exitCode, const char *endReason)
 	writeRecord(true);
 	s_open = false;
 	unlockRecord();
+	if (s_fatal == 0)
+		tellReporterNormalEnd();
 	stopWatchdog();
 }
 

@@ -71,15 +71,15 @@ def code_line(p):
             return l.split(':', 1)[1].strip()[:60]
     return '?'
 
-def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=(), logs=()):
+def run_dummy(d, mode, extra=(), kill_after=None, ui=False, opts=(), logs=(), rep=None):
     o = list(opts) + (['-killroot', str(int(kill_after * 1000))] if kill_after else [])
-    rc, reps, out = desk([DUM, mode, '-userdata', d] + list(logs) + ['-rep', REP] + ([] if ui else ['-noui']) + list(extra), o)
+    rc, reps, out = desk([DUM, mode, '-userdata', d] + list(logs) + ['-rep', rep or REP] + ([] if ui else ['-noui']) + list(extra), o)
     run_dummy.last = (reps, out)
     return rc
 
-def case(name, mode, expect_report, kill_after=None, extra=(), note=''):
+def case(name, mode, expect_report, kill_after=None, extra=(), note='', logs=(), rep=None):
     d = fresh(name); t0 = time.time()
-    rc = run_dummy(d, mode, extra, kill_after)
+    rc = run_dummy(d, mode, extra, kill_after, logs=logs, rep=rep)
     r = reports(d)
     zips = glob.glob(d + 'CrashDumps\\Report-*.zip')
     ok = (len(r) == 1 and len(zips) == 1) if expect_report else (len(r) == 0)
@@ -158,6 +158,22 @@ def noperm_cases():
     rows.append(('noperm_later', 'exit0', '0x%08X' % rc[0], 'код репортёра %s' % reps, 'да' if fb else 'нет', 'OK' if len(fb) == 1 and 'window=none' not in out else 'ОШИБКА',
                  'запись без отметки, потом прав не стало: окно и отчёт'))
     clear_fallback()
+
+def end_cases():
+    """the event of the normal end: a game that sets it and one that does not know it, both with this reporter and with an older one"""
+    end = ['-end']
+    case('end_event', 'exit0', False, logs=end, note='код 0, событие есть, запись без отметки: ни окна, ни отчёта')
+    case('end_code3', 'exit3', True, logs=end, note='событие есть, но код 3: отчёт')
+    case('end_av', 'av', True, logs=end, note='событие есть, потом вылет: отчёт')
+    case('end_clean', 'clean', False, logs=end, note='событие и отметка: ни окна, ни отчёта')
+    d = fresh('end_noperm'); clear_fallback(); deny(d); log = os.path.join(T, 'log_end.txt'); open(log, 'w', newline='').write('10:00:01.000 f1 match token made\r\n')
+    rc = run_dummy(d, 'clean', ui=True, extra=['-norule'], opts=['-click', 'close'], logs=end + ['-log', log]); reps, out = run_dummy.last; allow(d)
+    rows.append(('end_noperm', 'clean', '0x%08X' % (rc & 0xFFFFFFFF), 'код репортёра %s' % reps, 'да' if fallback_reports() else 'нет', 'OK' if reps == [0] and 'window=none' in out and not fallback_reports() else 'ОШИБКА', 'событие есть, нет прав на запись: ни окна, ни отчёта'))
+    clear_fallback()
+    old = os.path.join(T, 'NMTEGReport_old.exe')    # a reporter from before the event, put there by hand
+    if os.path.exists(old):
+        case('end_oldrep', 'clean', False, logs=end, rep=old, note='прежний репортёр, новая игра, обычный выход: ничего')
+        case('end_oldrep_av', 'av', True, logs=end, rep=old, note='прежний репортёр, новая игра, вылет: отчёт')
 
 def clean_lines(lines, cut=False):
     """the lines as the reporter puts them into a report, one for one"""
@@ -361,6 +377,8 @@ def main():
     if 'noperm' in sys.argv:
         for name, mode in (('nomark', 'exit0'), ('norecord', 'norecord')): case(name, mode, True)
         noperm_cases(); write_results(); return
+    if 'end' in sys.argv:
+        end_cases(); write_results(); return
     if 'ui' in sys.argv:
         ui_cases(); write_results(); return
     # 1. ways to end
@@ -383,6 +401,7 @@ def main():
     ]:
         case(name, mode, exp, kill, note=note)
     noperm_cases()
+    end_cases()
     # 2. reporter's own problems
     d = fresh('noperm')   # CrashDumps without write permission -> fallback folder
     deny(d); clear_fallback()

@@ -1053,6 +1053,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // one watcher per game process
     HANDLE mtx = CreateMutexW(nullptr, TRUE, (L"Local\\NMTEGReport_" + fmt(L"%u", g.pid)).c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) { if (!launchExe.empty()) { WaitForSingleObject(g.h, INFINITE); } return 23; }
+    // The game sets this event at its normal end (CrashRecord::finish), the proof of it without the disk. An older game never does.
+    HANDLE ended = CreateEventW(nullptr, TRUE, FALSE, (L"Local\\NMTEGReport_End_" + fmt(L"%u", g.pid)).c_str());
     SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
     // wait: no CPU, nothing held
@@ -1061,10 +1063,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     FILETIME c = {}, e = {}, k, u; GetProcessTimes(g.h, &c, &e, &k, &u);
     ULONGLONG createT = ft64(c), exitT = ft64(e); if (!exitT) { FILETIME n; GetSystemTimeAsFileTime(&n); exitT = ft64(n); }
     CloseHandle(g.h);
+    const bool normalEnd = ended && WaitForSingleObject(ended, 0) == WAIT_OBJECT_0; if (ended) CloseHandle(ended);
     SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     ws lastrun = addSlash(g.userdata) + L"CrashDumps\\" + fmt(L"lastrun_%u.txt", g.pid);
     auto kv = readKeyValues(lastrun, nullptr);
-    if (code == 0 && lower(kv[L"state"]) == L"clean_exit") { DeleteFileW(lastrun.c_str()); return 0; }
+    if (code == 0 && (normalEnd || lower(kv[L"state"]) == L"clean_exit")) { DeleteFileW(lastrun.c_str()); return 0; }
     if (normalEndWithoutRecord(g, code)) return 0;
     Sleep(3000);   // Windows Error Reporting writes its events a moment after the end
     Report r; int rc = buildReport(g, code, createT, exitT, r);
