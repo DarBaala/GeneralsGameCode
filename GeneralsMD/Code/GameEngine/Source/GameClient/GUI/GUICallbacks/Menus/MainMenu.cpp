@@ -1473,9 +1473,10 @@ void DeclineResolution()
 		optionPref["Resolution"] = prefString;
 		optionPref.write();
 
-		TheShell->recreateWindowLayouts();
-
+		// The control bar comes first, so that the menus lie above it, see saveOptions.
 		TheInGameUI->recreateControlBar();
+
+		TheShell->recreateWindowLayouts();
 	}
 }
 

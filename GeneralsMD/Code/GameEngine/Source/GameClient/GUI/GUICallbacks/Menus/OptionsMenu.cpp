@@ -981,10 +981,12 @@ static void saveOptions()
 				prefString.format("%d %d", xres, yres );
 				(*pref)["Resolution"] = prefString;
 
-				TheShell->recreateWindowLayouts();
-
+				// TheSuperHackers @bugfix DarBaala 29/12/2026 The control bar comes first, so that the menus lie above it. The control
+				// bar of a mod can have a visible window over the whole screen, and that one took all input of the main menu.
 				TheInGameUI->recreateControlBar();
 				TheInGameUI->refreshCustomUiResources();
+
+				TheShell->recreateWindowLayouts();
 			}
 		}
 	}
