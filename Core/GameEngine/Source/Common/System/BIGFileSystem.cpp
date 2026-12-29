@@ -125,6 +125,23 @@ static AsciiString findGeneralsDirectory() {
 }
 #endif
 
+#if RTS_ZEROHOUR
+// TheSuperHackers @bugfix DarBaala 29/12/2026 The archives of an older Contra (!Contra007.big and the like) that lie in the game
+// folder were loaded into Zero Hour and into our own Contra, and the game ended at the start with an error in one of their INI files.
+static Bool isOldContraArchive(const AsciiString &path) {
+	const char *name = path.str();
+	for (const char *c = name; *c != 0; ++c) {
+		if (*c == '\\' || *c == '/') {
+			name = c + 1;
+		}
+	}
+	while (*name == '!') {
+		++name;
+	}
+	return strnicmp(name, "contra", 6) == 0;
+}
+#endif
+
 BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 }
 
@@ -369,6 +386,13 @@ Bool BIGFileSystem::loadArchiveFilesFromDirectory(AsciiString dir, AsciiString f
 		// English, Chinese, and Korean SKUs shipped with two INIZH.big files (one in Run directory, one in Run\Data\INI).
 		// The DeleteFile cleanup doesn't work on EA App/Origin installs because the folder is not writable, so we skip loading it instead.
 		if (it->endsWithNoCase("Data\\INI\\INIZH.big") || it->endsWithNoCase("Data/INI/INIZH.big")) {
+			it++;
+			continue;
+		}
+
+		// Archives of a mod that was asked for (overwrite) are never skipped.
+		if (!overwrite && isOldContraArchive(*it)) {
+			DEBUG_LOG(("BIGFileSystem::loadArchiveFilesFromDirectory - skipping %s of an older Contra.", (*it).str()));
 			it++;
 			continue;
 		}
