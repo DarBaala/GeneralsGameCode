@@ -72,7 +72,8 @@ public:
 	virtual Bool isMultiplayerSession();
 	virtual void serviceWindowsOS() {};		///< service the native OS
 	virtual Bool isActive() {return m_isActive;}	///< returns whether app has OS focus.
-	virtual void setIsActive(Bool isActive) { m_isActive = isActive; };
+	virtual void setIsActive(Bool isActive) { m_isActive = isActive; ++m_activeChanges; };
+	UnsignedInt getActiveChanges() const { return m_activeChanges; }	///< another number: the game was not in front in the meantime
 
 protected:
 
@@ -99,6 +100,7 @@ protected:
 
 	Bool m_quitting; ///< true when we need to quit the game
 	Bool m_isActive; ///< app has OS focus.
+	UnsignedInt m_activeChanges;
 };
 
 inline void GameEngine::setQuitting( Bool quitting ) { m_quitting = quitting; }

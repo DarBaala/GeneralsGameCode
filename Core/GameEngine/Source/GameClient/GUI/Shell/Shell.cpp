@@ -196,8 +196,14 @@ void Shell::reset()
 /** Update shell system cycle.  All windows are updated that are on the stack, starting
 	* with the top layout and progressing to the bottom one */
 //-------------------------------------------------------------------------------------------------
+#if RTS_ZEROHOUR
+extern void UpdateResolutionDialog();
+#endif
 void Shell::update()
 {
+#if RTS_ZEROHOUR
+	UpdateResolutionDialog();	// first, because it can build all screens of the stack again
+#endif
 	static Int lastUpdate = timeGetTime();
 	static const Int shellUpdateDelay = 30;  // try to update 30 frames a second
 	Int now = timeGetTime();

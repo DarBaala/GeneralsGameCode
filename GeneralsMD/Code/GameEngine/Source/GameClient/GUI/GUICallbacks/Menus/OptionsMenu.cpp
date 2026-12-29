@@ -997,11 +997,8 @@ static void saveOptions()
 
 			if (SwitchResolution(newDispSettings))
 			{
+				// Stored only after the answer of the player, see AcceptResolution. The other options are stored now.
 				dispChanged = TRUE;
-
-				AsciiString prefString;
-				prefString.format("%d %d", xres, yres );
-				(*pref)["Resolution"] = prefString;
 			}
 			else
 			{
@@ -2271,18 +2268,17 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 				if(GameSpyIsOverlayOpen(GSOVERLAY_OPTIONS))
 					GameSpyCloseOverlay(GSOVERLAY_OPTIONS);
 				else
-				{
 					DestroyOptionsLayout();
-					if (dispChanged)
-					{
-						DoResolutionDialog();
-					}
-					else if (dispFailed)
-					{
-						TellResolutionFailed();
-					}
-					dispFailed = FALSE;
+
+				if (dispChanged)
+				{
+					DoResolutionDialog();
 				}
+				else if (dispFailed)
+				{
+					TellResolutionFailed();
+				}
+				dispFailed = FALSE;
 
 			}
 			else if (controlID == buttonDefaults )
