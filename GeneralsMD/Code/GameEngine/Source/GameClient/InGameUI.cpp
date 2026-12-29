@@ -983,7 +983,6 @@ InGameUI::InGameUI()
 
 	}
 
-	m_controlBarWindow = nullptr;
 	m_replayWindow = nullptr;
 	m_messagesOn = TRUE;
 
@@ -3898,7 +3897,9 @@ void InGameUI::expireHint( HintType type, UnsignedInt hintIndex )
 void InGameUI::createControlBar()
 {
 
-	m_controlBarWindow = TheWindowManager->winCreateFromScript( "ControlBar.wnd" );
+	WindowLayoutInfo info;
+	TheWindowManager->winCreateFromScript( "ControlBar.wnd", &info );
+	m_controlBarWindows = info.windows;
 	HideControlBar();
 /*
 	// hide all windows created from this layout
@@ -3911,12 +3912,14 @@ void InGameUI::createControlBar()
 
 void InGameUI::destroyControlBar()
 {
-	if (m_controlBarWindow != nullptr)
-	{
-		TheWindowManager->winDestroy(m_controlBarWindow);
-		m_controlBarWindow = nullptr;
-		m_idleWorkerWin = nullptr; // This window belongs to the Control Bar and is implicitly deleted as well.
-	}
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 Destroys all windows of the layout. Only the first one went, so with a mod that
+	// has two of them the old control bar stayed behind at every change of the resolution.
+	if (m_controlBarWindows.empty())
+		return;
+	for (std::list<GameWindow *>::iterator it = m_controlBarWindows.begin(); it != m_controlBarWindows.end(); ++it)
+		TheWindowManager->winDestroy(*it);
+	m_controlBarWindows.clear();
+	m_idleWorkerWin = nullptr; // This window belongs to the Control Bar and is implicitly deleted as well.
 }
 
 //-------------------------------------------------------------------------------------------------

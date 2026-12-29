@@ -269,6 +269,12 @@ namespace
 			L"No" }, // NO
 		{ L"\u041e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 %d x %d?",
 			L"Keep the resolution %d x %d?" }, // RESOLUTION_ASK
+		{ L"\u041f\u0440\u0435\u0436\u043d\u0435\u0435 \u0432\u0435\u0440\u043d\u0451\u0442\u0441\u044f \u0447\u0435\u0440\u0435\u0437 %d \u0441",
+			L"The previous one returns in %d s" }, // RESOLUTION_COUNTDOWN
+		{ L"\u042d\u0442\u043e \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 \u043d\u0435 \u0432\u043a\u043b\u044e\u0447\u0438\u043b\u043e\u0441\u044c. \u041e\u0441\u0442\u0430\u0432\u0438\u043b\u0438 \u043f\u0440\u0435\u0436\u043d\u0435\u0435: %d x %d.",
+			L"This resolution could not be switched on. The previous one stays: %d x %d." }, // RESOLUTION_FAILED
+		{ L" (\u0440\u0435\u043a\u043e\u043c\u0435\u043d\u0434\u0443\u0435\u0442\u0441\u044f)",
+			L" (recommended)" }, // RESOLUTION_RECOMMENDED
 		{ L"\u041d\u0438\u0437\u043a\u0430\u044f",
 			L"Low" }, // DETAIL_LOW
 		{ L"\u0421\u0440\u0435\u0434\u043d\u044f\u044f",

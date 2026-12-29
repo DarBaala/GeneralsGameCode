@@ -551,6 +551,11 @@ inline Bool isResolutionSupported(const ResolutionDescClass &res)
 	return res.Width >= DEFAULT_DISPLAY_WIDTH && res.BitDepth >= minBitDepth;
 }
 
+Bool W3DDisplay::getDesktopSize(Int *xres, Int *yres)
+{
+	return DX8Wrapper::Get_Desktop_Size(*xres, *yres);
+}
+
 /*Return number of screen modes supported by the current device*/
 Int W3DDisplay::getDisplayModeCount()
 {
@@ -612,6 +617,16 @@ void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate
 	Renderer::Set_Gamma(gamma,bright,contrast,calibrate, false);
 }
 
+// For the log: the change, and what Windows said to the display mode.
+extern void DX8Wrapper_Describe_Display_Mode(char *text, size_t size);
+static void logDisplayMode(const char *what, UnsignedInt oldWidth, UnsignedInt oldHeight, UnsignedInt width, UnsignedInt height, Bool windowed)
+{
+	char mode[100] = "a window";
+	if (!windowed)
+		DX8Wrapper_Describe_Display_Mode(mode, sizeof(mode));
+	MatchLog::event("display: %ux%u to %ux%u %s, display mode: %s", oldWidth, oldHeight, width, height, what, mode);
+}
+
 /** Set resolution of display */
 //=============================================================================
 Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt bitdepth, Bool windowed )
@@ -631,8 +646,11 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 		// with a clean slate.
 		WW3DAssetManager::Get_Instance()->Free_All_FontChars_Glyph_Caches();
 
+		logDisplayMode("done", oldWidth, oldHeight, xres, yres, windowed);
 		return TRUE;
 	}
+
+	logDisplayMode("FAILED", oldWidth, oldHeight, xres, yres, windowed);
 
 	//set back to the original mode.
 	WW3D::Set_Device_Resolution(oldWidth, oldHeight, oldBitDepth, oldWindowed, true);
@@ -1055,6 +1073,27 @@ void W3DDisplay::init()
 			case 0:
 			{
 				// set our default width and height and bit depth
+				Int xres = TheGlobalData->m_xResolution;
+				Int yres = TheGlobalData->m_yResolution;
+				if (xres <= 0 || yres <= 0)
+				{
+					// no usable line in Options.ini, see OptionPreferences::getResolution
+					if (!getDesktopSize(&xres, &yres))
+					{
+						xres = DEFAULT_DISPLAY_WIDTH;
+						yres = DEFAULT_DISPLAY_HEIGHT;
+					}
+					MatchLog::event("No usable resolution in the options, the game uses %dx%d of the desktop", xres, yres);
+					TheWritableGlobalData->m_xResolution = xres;
+					TheWritableGlobalData->m_yResolution = yres;
+				}
+				if (!getWindowed() && DX8Wrapper::Limit_To_Screen(xres, yres))
+				{
+					MatchLog::event("The screen cannot show %dx%d, the game uses %dx%d", TheGlobalData->m_xResolution,
+						TheGlobalData->m_yResolution, xres, yres);
+					TheWritableGlobalData->m_xResolution = xres;
+					TheWritableGlobalData->m_yResolution = yres;
+				}
 				setWidth( TheGlobalData->m_xResolution );
 				setHeight( TheGlobalData->m_yResolution );
 				setBitDepth( DEFAULT_DISPLAY_BIT_DEPTH );

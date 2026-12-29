@@ -215,13 +215,17 @@ static Bool launchChallengeMenu = FALSE;
 
 static Bool dontAllowTransitions = FALSE;
 
-const Int /*TIME_OUT = 15,*/ CORNER = 10;
+const Int TIME_OUT = 15, CORNER = 10;
 void AcceptResolution();
 void DeclineResolution();
 GameWindow *resAcceptMenu = nullptr;
 extern DisplaySettings oldDispSettings, newDispSettings;
 extern Bool dispChanged;
-//static time_t timeStarted = 0, currentTime = 0;
+extern Bool SwitchResolution(const DisplaySettings &settings);
+void TellResolutionFailed();
+static UnsignedInt s_resAskStarted = 0;	///< timeGetTime()
+static Int s_resAskShown = 0;	///< seconds in the text
+static UnsignedInt s_resAskFront = 0;	///< GameEngine::getActiveChanges() at the start of the countdown
 
 //-------------------------------------------------------------------------------------------------
 // TheSuperHackers @feature DarBaala 28/12/2026 The look of MenuStyle. The windows and handlers of the layout file stay, but the
@@ -1432,7 +1436,7 @@ extern Bool DontShowMainMenu;
 
 ////////////////////////////////////////////////////////////////////////////
 //Allows the user to confirm the change, goes back to the previous mode
-//if the time to change expires.
+//if the time to change expires. Nothing is stored before the user confirms it.
 ////////////////////////////////////////////////////////////////////////////
 
 //-------------------------------------------------------------------------------------------------
@@ -1444,6 +1448,15 @@ void AcceptResolution()
 	//set to off
 	oldDispSettings = newDispSettings;
 	dispChanged = FALSE;
+	resAcceptMenu = nullptr;
+
+	AsciiString prefString;
+	prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
+
+	OptionPreferences optionPref;
+	optionPref["Resolution"] = prefString;
+	optionPref.write();
+	MatchLog::event("resolution: the player keeps %dx%d", newDispSettings.xRes, newDispSettings.yRes);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1452,85 +1465,105 @@ void AcceptResolution()
 void DeclineResolution()
 {
 	//Revert back to old resolution and reset all necessary
-	//parts of the shell
+	//parts of the shell. The options still have the old one.
 
-	if (TheDisplay->setDisplayMode(oldDispSettings.xRes, oldDispSettings.yRes,
-										oldDispSettings.bitDepth, oldDispSettings.windowed))
+	dispChanged = FALSE;
+	resAcceptMenu = nullptr;
+	MatchLog::event("resolution: %dx%d is not kept, %dx%d returns", newDispSettings.xRes, newDispSettings.yRes, oldDispSettings.xRes, oldDispSettings.yRes);
+	if (!SwitchResolution(oldDispSettings))
 	{
-		dispChanged = FALSE;
-		newDispSettings = oldDispSettings;
-
-		TheWritableGlobalData->m_xResolution = newDispSettings.xRes;
-		TheWritableGlobalData->m_yResolution = newDispSettings.yRes;
-
-		TheHeaderTemplateManager->onResolutionChanged();
-		TheMouse->onResolutionChanged();
-
-		AsciiString prefString;
-		prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
-
-		OptionPreferences optionPref;
-		optionPref["Resolution"] = prefString;
-		optionPref.write();
-
-		TheShell->recreateWindowLayouts();
-
-		TheInGameUI->recreateControlBar();
+		// The other one is still shown. It is not stored, the player did not confirm it.
+		oldDispSettings = newDispSettings;
+		TellResolutionFailed();
+		return;
 	}
+	newDispSettings = oldDispSettings;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Windows refused a resolution, the one before stays */
+//-------------------------------------------------------------------------------------------------
+void TellResolutionFailed()
+{
+	UnicodeString text;
+	text.format(MenuText::get(MenuText::RESOLUTION_FAILED), TheDisplay->getWidth(), TheDisplay->getHeight());
+	MessageBoxOk(TheGameText->fetch("GUI:Resolution"), text, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
 // Accept/Decline Resolution dialog method
 //-------------------------------------------------------------------------------------------------
+static UnicodeString getResolutionQuestion(Int seconds)
+{
+	UnicodeString text, line;
+	if (MenuStyle::isActive())
+		text.format(MenuText::get(MenuText::RESOLUTION_ASK), newDispSettings.xRes, newDispSettings.yRes);
+	else
+	{
+		text = TheGameText->fetch("GUI:Resolution");
+		line.format(L": %dx%d", newDispSettings.xRes , newDispSettings.yRes);
+		text.concat(line);
+	}
+	line.format(MenuText::get(MenuText::RESOLUTION_COUNTDOWN), seconds);
+	text.concat(L"\n");
+	text.concat(line);
+	return text;
+}
+
+static void startResolutionCountdown()
+{
+	s_resAskStarted = timeGetTime();
+	s_resAskFront = TheGameEngine->getActiveChanges();
+	s_resAskShown = 0;
+}
+
 void DoResolutionDialog()
 {
 	//Bring up a dialog to accept the resolution chosen in the options menu
-	UnicodeString resolutionNew;
-
-	UnicodeString resTimerString = TheGameText->fetch("GUI:Resolution");
-
-	resolutionNew.format(L": %dx%d\n", newDispSettings.xRes , newDispSettings.yRes);
-
-	resTimerString.concat(resolutionNew);
-	if (MenuStyle::isActive())
-		resTimerString.format(MenuText::get(MenuText::RESOLUTION_ASK), newDispSettings.xRes, newDispSettings.yRes);
-
-
 	resAcceptMenu = TheWindowManager->gogoMessageBox( CORNER, CORNER, -1, -1,MSG_BOX_OK | MSG_BOX_CANCEL ,
 																									 TheGameText->fetch("GUI:Resolution"),
-																									 resTimerString, nullptr, nullptr, AcceptResolution,
+																									 getResolutionQuestion(TIME_OUT), nullptr, nullptr, AcceptResolution,
 																									 DeclineResolution);
+	startResolutionCountdown();
 }
 
-/* This function is not being currently used because we do not need a timer on the
-// dialog box.
 //-------------------------------------------------------------------------------------------------
-//ResolutionDialogUpdate() - if resolution dialog box is shown, this must count 10 seconds for
-//	accepting resolution changes otherwise we go back to previous display settings
+/** TheSuperHackers @feature DarBaala 30/12/2026 Without an answer the previous resolution returns, because the player may see
+	* nothing in the new one. It is real time. While the game is not in front nothing happens, and the player gets the whole time
+	* again after the return: the resolution must not change behind another program. Not from an update of a screen of the shell,
+	* the return builds them all again. */
 //-------------------------------------------------------------------------------------------------
-void ResolutionDialogUpdate()
+void UpdateResolutionDialog()
 {
-	if (timeStarted == 0 && currentTime == 0)
+	if (!dispChanged)
+		return;
+	GameWindow *box = TheWindowManager->winGetWindowList();
+	while (box != nullptr && box != resAcceptMenu)
+		box = box->winGetNext();
+	if (box == nullptr)
 	{
-		timeStarted = currentTime = time(nullptr);
+		// Nobody can answer any more. Not before the box is there, the options build it right after the change.
+		if (resAcceptMenu != nullptr)
+			DeclineResolution();
+		return;
 	}
-	else
+	if (!TheGameEngine->isActive() || s_resAskFront != TheGameEngine->getActiveChanges())
+		startResolutionCountdown();
+	const Int left = TIME_OUT - (Int)((timeGetTime() - s_resAskStarted) / 1000);
+	if (left <= 0)
 	{
-		currentTime = time(nullptr);
-	}
-
-	if ( ( currentTime - timeStarted ) >= TIME_OUT)
-	{
-		currentTime = timeStarted = 0;
+		MatchLog::event("resolution: no answer for %d s", TIME_OUT);
+		TheWindowManager->winDestroy(box);
 		DeclineResolution();
 	}
-	//------------------------------------------------------------------------------------------------------
-	// Used for debugging purposes
-	//------------------------------------------------------------------------------------------------------
-	DEBUG_LOG(("Resolution Timer :  started at %d,  current time at %d, frameTicker is %d", timeStarted,
-							time(nullptr) , currentTime));
+	else if (left != s_resAskShown)
+	{
+		s_resAskShown = left;
+		GameWindow *message = TheWindowManager->winGetWindowFromId(box, TheNameKeyGenerator->nameToKey("MessageBox.wnd:StaticTextMessage"));
+		if (message != nullptr)
+			GadgetStaticTextSetText(message, getResolutionQuestion(left));
+	}
 }
-*/
 
 //-------------------------------------------------------------------------------------------------
 // TheSuperHackers @feature DarBaala 26/12/2026 The main menu asks once per start of the game when a usable return file
@@ -1676,14 +1709,6 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		TheDownloadManager->update();
 		DownloadMenuUpdate(layout, userData);
 	}
-
-	/* This is also commented for the same reason as the top
-	if (dispChanged)
-	{
-		ResolutionDialogUpdate();
-		return;
-	}
-	*/
 
 	if(justEntered)
 	{
