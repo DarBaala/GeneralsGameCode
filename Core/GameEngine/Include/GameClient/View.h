@@ -93,7 +93,8 @@ public:
 	// of the highest camera of the original Zero Hour. Without the choice the scales above count.
 	static constexpr const Real OriginalMaxHeight = 310.0f;
 	enum { UserZoomOutPercentMin = 100, UserZoomOutPercentMax = 300 };
-	static Real getDefaultUserZoomOutPercent(); ///< The limit without the choice of the player
+	static Real getDefaultUserZoomOutPercent(); ///< The limit without any choice of the player
+	static Real getUserZoomOutPercent(); ///< The limit that counts now, also with a MaxCameraHeight written by hand into Options.ini
 
 	/// Add an impulse force to shake the camera
 	enum CameraShakeType
@@ -223,6 +224,7 @@ public:
 	virtual void zoom( Real height ); ///< Zoom in/out, closer to the ground, limit to min, or farther away from the ground, limit to max
 	Real getUserMaxHeightAboveGround() const; ///< The highest height above ground that the user can zoom out to
 	Real getDefaultUserMaxHeightAboveGround() const; ///< The same without the choice of the player
+	void scaleMaxHeightAboveGround(Real factor); ///< GlobalData::m_maxCameraHeight has changed by this factor during a match
 	virtual void dragBy( const ICoord2D *from, const ICoord2D *to ) {} ///< Shift the view so that the ground at one screen point comes to the other
 	virtual void setZoomToDefault() { m_zoom  = 1.0f; } ///< Set zoom to default value
 	virtual void setOkToAdjustHeight( Bool val ) { m_okToAdjustHeight = val; }	///< Set this to adjust camera height
@@ -356,6 +358,9 @@ protected:
 
 	Real m_angle;																								///< Angle at which view has been rotated about the Z axis. Expected normalized
 	Real m_pitch;																								///< Rotation of view direction around horizontal (X) axis. Expected normalized
+
+	static Real getDefaultUserMaxHeight(Real startHeight);
+	static Real getUserMaxHeight(Real startHeight);
 
 	Real m_maxHeightAboveGround;																///< Highest camera above ground value
 	Real m_minHeightAboveGround;																///< Lowest camera above ground value

@@ -868,6 +868,7 @@ GlobalData::GlobalData()
 #endif
 	m_minCameraHeight = 100.0f;
 	m_maxCameraHeight = 300.0f;
+	m_iniMaxCameraHeight = 0.0f;
 	m_terrainHeightAtEdgeOfMap = 0.0f;
 
 	m_unitDamagedThresh = 0.5f;
@@ -1226,6 +1227,10 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 
 	}
 	// If we're multifile, then continue loading stuff into the Global Data as normal.
+
+	// The value of Options.ini comes back below, see applyCameraOverrides.
+	if (TheGlobalData->m_iniMaxCameraHeight > 0.0f)
+		TheWritableGlobalData->m_maxCameraHeight = TheGlobalData->m_iniMaxCameraHeight;
 
 	// parse the ini weapon definition
 	ini->initFromINI( TheWritableGlobalData, s_GlobalDataFieldParseTable );

@@ -871,6 +871,7 @@ void OptionPreferences::applyCameraOverrides()
 		TheWritableGlobalData->m_cameraPitch = pitch;
 	}
 
+	TheWritableGlobalData->m_iniMaxCameraHeight = TheGlobalData->m_maxCameraHeight;
 	it = find("MaxCameraHeight");
 	if (it != end() && parseOptionReal(it->second, &value))
 	{

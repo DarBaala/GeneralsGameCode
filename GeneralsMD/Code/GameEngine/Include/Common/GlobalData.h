@@ -212,6 +212,7 @@ public:
 	Real m_cameraHeight;
 #endif
 	Real m_maxCameraHeight;
+	Real m_iniMaxCameraHeight; ///< The same as GameData.ini has it. Differs when Options.ini has a MaxCameraHeight, 0 before the first file
 	Real m_minCameraHeight;
 	Real m_terrainHeightAtEdgeOfMap;
 	Real m_unitDamagedThresh;
