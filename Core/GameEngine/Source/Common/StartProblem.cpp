@@ -146,15 +146,9 @@ namespace
 		if (GameChoice::isContra())
 			return FALSE;
 		// Contra is not open while Zero Hour runs
-		char path[_MAX_PATH];
-		const DWORD length = GetModuleFileNameA(nullptr, path, ARRAY_SIZE(path));
-		if (length == 0 || length >= ARRAY_SIZE(path))
+		if (GameChoice::getContraDir()[0] == '\0')
 			return FALSE;
-		path[getLeaf(path) - path] = '\0';
-		strlcat(path, "Contra\\Contra1_Data.ctr", ARRAY_SIZE(path));
-		if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
-			return FALSE;
-		ArchiveFile *contra = TheArchiveFileSystem->openArchiveFile(path);
+		ArchiveFile *contra = TheArchiveFileSystem->openArchiveFile((std::string(GameChoice::getContraDir()) + "Contra1_Data.ctr").c_str());
 		FileInfo info;
 		const Bool isKnown = contra != nullptr && contra->getFileInfo(name, &info);
 		delete contra;

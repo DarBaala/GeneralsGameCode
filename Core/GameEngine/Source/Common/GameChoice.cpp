@@ -108,16 +108,39 @@ namespace
 		return TRUE;
 	}
 
+	Bool toCodePage(const wchar_t *from, char *to, Int size)
+	{
+		BOOL isLost = FALSE;
+		return WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, from, -1, to, size, nullptr, &isLost) != 0 && !isLost;
+	}
+
+	/// TheSuperHackers @bugfix DarBaala 30/12/2026 The folder of the program with a closing backslash. The code page of Windows
+	/// cannot name every folder, such as a Georgian one on a Russian Windows, and Contra was not found there. The way from the
+	/// folder of the game has no such letters.
+	Bool getProgramDir(char *dir, Int size)
+	{
+		wchar_t program[_MAX_PATH], current[_MAX_PATH];
+		const DWORD length = GetModuleFileNameW(nullptr, program, ARRAY_SIZE(program));
+		wchar_t *leaf = (length > 0 && length < ARRAY_SIZE(program)) ? wcsrchr(program, L'\\') : nullptr;
+		if (leaf == nullptr)
+			return FALSE;
+		leaf[1] = L'\0';
+		if (toCodePage(program, dir, size))
+			return TRUE;
+		const DWORD currentLength = GetCurrentDirectoryW(ARRAY_SIZE(current), current);
+		if (currentLength > 0 && currentLength < ARRAY_SIZE(current) && _wcsnicmp(program, current, currentLength) == 0 && program[currentLength] == L'\\')
+			return toCodePage(program[currentLength + 1] != L'\0' ? program + currentLength + 1 : L".\\", dir, size);
+		const DWORD shortLength = GetShortPathNameW(program, current, ARRAY_SIZE(current));
+		return shortLength > 0 && shortLength < ARRAY_SIZE(current) && toCodePage(current, dir, size);
+	}
+
 	void findContra()
 	{
 		s_contraDir[0] = '\0';
 		s_contraState = CONTRA_NOT_INSTALLED;
 		char dir[_MAX_PATH];
-		const DWORD length = GetModuleFileNameA(nullptr, dir, ARRAY_SIZE(dir));
-		char *leaf = (length > 0 && length < ARRAY_SIZE(dir)) ? strrchr(dir, '\\') : nullptr;
-		if (leaf == nullptr)
+		if (!getProgramDir(dir, ARRAY_SIZE(dir)))
 			return;
-		leaf[1] = '\0';
 		// The setup writes contra.ver last: without it the copy of the mod was interrupted and is not complete.
 		char mark[_MAX_PATH];
 		if (snprintf(mark, sizeof(mark), "%sContra\\contra.ver", dir) >= (int)sizeof(mark))
@@ -722,6 +745,11 @@ Bool isLastTextRussian()
 {
 	readLastLanguage();
 	return s_lastTextRussian >= 0 ? s_lastTextRussian != 0 : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+}
+
+const char *getContraDir()
+{
+	return s_contraDir;
 }
 
 const char *getSplashFile()

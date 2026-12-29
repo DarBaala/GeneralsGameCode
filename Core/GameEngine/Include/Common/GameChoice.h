@@ -59,6 +59,9 @@ namespace GameChoice
 	/// The folder for the options, the logs and the crash reports of both games, with a closing backslash.
 	const char *getCommonUserDataDir();
 
+	/// The folder of Contra with a closing backslash, also while Zero Hour runs. An empty text when it is not installed.
+	const char *getContraDir();
+
 	/// Whether the last start had Russian texts. For what is shown before the texts are loaded.
 	Bool isLastTextRussian();
 
