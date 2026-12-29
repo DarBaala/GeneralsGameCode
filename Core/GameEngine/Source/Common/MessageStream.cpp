@@ -107,12 +107,15 @@ GameMessageArgument *GameMessage::allocArg()
 	// allocate a new argument
 	GameMessageArgument *arg = newInstance(GameMessageArgument);
 	m_argList.push_back(arg);
-
-	DEBUG_ASSERTCRASH(
-		m_argList.size() <= 255,
-		("If a GameMessage needs more than 255 arguments, it needs to be split up into multiple GameMessage's.")
-	); 
 	return arg;
+}
+
+void GameMessage::moveExcessArgumentsTo( GameMessage *other )
+{
+	if (!hasTooManyArguments())
+		return;
+	other->m_argList.insert(other->m_argList.end(), m_argList.begin() + MAX_ARGUMENTS, m_argList.end());
+	m_argList.resize(MAX_ARGUMENTS);
 }
 
 /**
@@ -1113,6 +1116,12 @@ void MessageStream::propagateMessages()
 	}
 
 
+	for( msg=m_firstMessage; msg; msg=msg->next() )
+	{
+		if (msg->hasTooManyArguments())
+			splitUnitList(msg);
+	}
+
 	// transfer all messages that reached the end of the stream to TheCommandList
 	TheCommandList->appendMessageList( m_firstMessage );
 
@@ -1120,6 +1129,26 @@ void MessageStream::propagateMessages()
 	m_firstMessage = nullptr;
 	m_lastMessage = nullptr;
 
+}
+
+// TheSuperHackers @bugfix DarBaala 29/12/2026 The argument count is cut to one byte in recordings, network packets and when the
+// logic reads it. A selection of 300 units (301 arguments) reached the logic as 44 units, and the others ignored the next order.
+// The units above the limit now follow in a message of their own right behind, which is split again by the caller if needed.
+void MessageStream::splitUnitList(GameMessage *msg)
+{
+	const GameMessage::Type type = msg->getType();
+	const Bool isSelection = type == GameMessage::MSG_CREATE_SELECTED_GROUP || type == GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND;
+	const Bool isTeam = type >= GameMessage::MSG_CREATE_TEAM0 && type <= GameMessage::MSG_CREATE_TEAM9;
+	if (!isSelection && !isTeam && type != GameMessage::MSG_REMOVE_FROM_SELECTED_GROUP)
+	{
+		DEBUG_CRASH(("%s has more than %d arguments and cannot be split", msg->getCommandAsString(), (Int)GameMessage::MAX_ARGUMENTS));
+		return;
+	}
+
+	GameMessage *rest = insertMessage(type, msg);
+	if (isSelection || isTeam)
+		rest->appendBooleanArgument(FALSE);	// add to the group, do not start a new one
+	msg->moveExcessArgumentsTo(rest);
 }
 
 Bool MessageStream::isRedundantMessage(const GameMessage *msg) const

@@ -3585,10 +3585,16 @@ void Player::processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg)
 		return;
 	}
 
-	m_squads[hotkeyNum]->clearSquad();
+	const Int numArgs = msg->getArgumentCount();
+	Int firstUnit = 0;
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 The units above the limit of a message, see MessageStream::splitUnitList.
+	if (numArgs > 0 && msg->getArgumentDataType(0) == ARGUMENTDATATYPE_BOOLEAN) {
+		firstUnit = 1;
+	} else {
+		m_squads[hotkeyNum]->clearSquad();
+	}
 
-	UnsignedByte numArgs = msg->getArgumentCount();
-	for (UnsignedByte i = 0; i < numArgs; ++i) {
+	for (Int i = firstUnit; i < numArgs; ++i) {
 		ObjectID objID = msg->getArgument(i)->objectID;
 		Object *obj = TheGameLogic->findObjectByID(objID);
 		if (obj != nullptr) {

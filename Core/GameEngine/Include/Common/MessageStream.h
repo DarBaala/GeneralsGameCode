@@ -511,7 +511,7 @@ public:
 																									* Remove these units from the selected group. (N should almost always be 1)
 																									*/
 		MSG_SELECTED_GROUP_COMMAND,									///< (teamID) the NEXT COMMAND acts upon all members of this team
-		MSG_CREATE_TEAM0,														///< Creates a hotkey squad from the currently selected units.
+		MSG_CREATE_TEAM0,														///< Creates a hotkey squad from the currently selected units. With FALSE before the objectIDs it adds them to the squad.
 		MSG_CREATE_TEAM1,
 		MSG_CREATE_TEAM2,
 		MSG_CREATE_TEAM3,
@@ -661,6 +661,11 @@ public:
 
 	void appendTimestampArgument( UnsignedInt arg );
 
+	/// Recordings and network packets store the argument count in one byte, see MessageStream::splitUnitList.
+	enum { MAX_ARGUMENTS = 255 };
+	Bool hasTooManyArguments() const { return m_argList.size() > MAX_ARGUMENTS; }
+	void moveExcessArgumentsTo( GameMessage *other );		///< Moves the arguments above MAX_ARGUMENTS to the end of another message.
+
 	/**
 	 * Return the given argument union.
 	 */
@@ -774,6 +779,7 @@ public:
 protected:
 
 	Bool isRedundantMessage(const GameMessage *msg) const;
+	void splitUnitList(GameMessage *msg);
 
 	struct TranslatorData
 	{
