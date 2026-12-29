@@ -160,17 +160,40 @@ public:
 	PlayerRelationMap();
 	// virtual destructor provided by memory pool object
 
-	/** @todo I'm just wrapping this up in a nice snapshot object, we really should isolate
-		* m_map from public access and make access methods for our operations */
-	PlayerRelationMapType m_map;
+	Bool isEmpty() const { return m_map.empty(); }
+	Bool find( PlayerIndex index, Relationship &r ) const;		///< false when there is no relation for this player
+	void set( PlayerIndex index, Relationship r );
+	Bool remove( PlayerIndex index );													///< false when there was none
+	void clear();
 
 protected:
+
+	enum { NO_RELATION = -1 };
+	PlayerRelationMapType m_map;
+	signed char m_byIndex[MAX_PLAYER_COUNT];		///< The same relations for a quick answer: every target search asks for thousands of units
 
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
 };
+
+inline Bool PlayerRelationMap::find( PlayerIndex index, Relationship &r ) const
+{
+	if( (UnsignedInt)index < MAX_PLAYER_COUNT )
+	{
+		if( m_byIndex[ index ] == NO_RELATION )
+			return FALSE;
+		r = (Relationship)m_byIndex[ index ];
+		return TRUE;
+	}
+
+	PlayerRelationMapType::const_iterator it = m_map.find( index );
+	if( it == m_map.end() )
+		return FALSE;
+	r = (*it).second;
+	return TRUE;
+}
 
 // ----------------------------------------------------------------------------------------------
 /**

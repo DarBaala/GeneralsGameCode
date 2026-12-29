@@ -205,6 +205,40 @@ void dumpBattlePlanBonuses(const BattlePlanBonusesData *b, AsciiString name, con
 PlayerRelationMap::PlayerRelationMap()
 {
 
+	memset( m_byIndex, NO_RELATION, sizeof( m_byIndex ) );
+
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void PlayerRelationMap::set( PlayerIndex index, Relationship r )
+{
+
+	m_map[ index ] = r;
+	if( (UnsignedInt)index < MAX_PLAYER_COUNT )
+		m_byIndex[ index ] = (signed char)r;
+
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+Bool PlayerRelationMap::remove( PlayerIndex index )
+{
+
+	if( (UnsignedInt)index < MAX_PLAYER_COUNT )
+		m_byIndex[ index ] = NO_RELATION;
+	return m_map.erase( index ) != 0;
+
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+void PlayerRelationMap::clear()
+{
+
+	m_map.clear();
+	memset( m_byIndex, NO_RELATION, sizeof( m_byIndex ) );
+
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -270,7 +304,7 @@ void PlayerRelationMap::xfer( Xfer *xfer )
 
 		// TheSuperHackers @feature The spot repair loads relations that exist already.
 		if( BitIsSet( xfer->getOptions(), XO_IN_PLACE ) )
-			m_map.clear();
+			clear();
 
 		for( UnsignedShort i = 0; i < playerRelationCount; ++i )
 		{
@@ -282,7 +316,7 @@ void PlayerRelationMap::xfer( Xfer *xfer )
 			xfer->xferUser( &r, sizeof( Relationship ) );
 
 			// assign relationship
-			m_map[ playerIndex ] = r;
+			set( playerIndex, r );
 
 		}
 
@@ -552,16 +586,13 @@ Relationship Player::getRelationship(const Team *that) const
 		}
 
 		// hummm... well, do we have something for that team's player?
-		if (!m_playerRelations->m_map.empty())
+		if (!m_playerRelations->isEmpty())
 		{
 			const Player* thatPlayer = that->getControllingPlayer();
-			if (thatPlayer != nullptr)
+			Relationship r;
+			if (thatPlayer != nullptr && m_playerRelations->find(thatPlayer->getPlayerIndex(), r))
 			{
-				PlayerRelationMapType::const_iterator it = m_playerRelations->m_map.find(thatPlayer->getPlayerIndex());
-				if (it != m_playerRelations->m_map.end())
-				{
-					return (*it).second;
-				}
+				return r;
 			}
 		}
 	}
@@ -574,28 +605,23 @@ void Player::setPlayerRelationship(const Player *that, Relationship r)
 	if (that != nullptr)
 	{
 		// note that this creates the entry if it doesn't exist.
-		m_playerRelations->m_map[that->getPlayerIndex()] = r;
+		m_playerRelations->set(that->getPlayerIndex(), r);
 	}
 }
 
 // ------------------------------------------------------------------------
 Bool Player::removePlayerRelationship(const Player *that)
 {
-	if (!m_playerRelations->m_map.empty())
+	if (!m_playerRelations->isEmpty())
 	{
 		if (that == nullptr)
 		{
-			m_playerRelations->m_map.clear();
+			m_playerRelations->clear();
 			return true;
 		}
 		else
 		{
-			PlayerRelationMapType::iterator it = m_playerRelations->m_map.find(that->getPlayerIndex());
-			if (it != m_playerRelations->m_map.end())
-			{
-				m_playerRelations->m_map.erase(it);
-				return true;
-			}
+			return m_playerRelations->remove(that->getPlayerIndex());
 		}
 	}
 	return false;
@@ -983,7 +1009,7 @@ void Player::initFromDict(const Dict* d)
 	m_handicap.readFromDict(d);
 
 	/// @todo Ack!  the todo in PlayerList::reset() mentioning the need for a Player::reset() really needs to get done.
-	m_playerRelations->m_map.clear(); // For now, it has been decided to just fix this one.  Dear god me must reset.
+	m_playerRelations->clear(); // For now, it has been decided to just fix this one.  Dear god me must reset.
 	m_teamRelations->m_map.clear(); // For now, it has been decided to just fix this one.  Dear god me must reset.
 
 	Int i;
