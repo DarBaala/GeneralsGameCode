@@ -612,6 +612,16 @@ void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate
 	Renderer::Set_Gamma(gamma,bright,contrast,calibrate, false);
 }
 
+// For the log: the change, and what Windows said to the display mode.
+extern void DX8Wrapper_Describe_Display_Mode(char *text, size_t size);
+static void logDisplayMode(const char *what, UnsignedInt oldWidth, UnsignedInt oldHeight, UnsignedInt width, UnsignedInt height, Bool windowed)
+{
+	char mode[100] = "a window";
+	if (!windowed)
+		DX8Wrapper_Describe_Display_Mode(mode, sizeof(mode));
+	MatchLog::event("display: %ux%u to %ux%u %s, display mode: %s", oldWidth, oldHeight, width, height, what, mode);
+}
+
 /** Set resolution of display */
 //=============================================================================
 Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt bitdepth, Bool windowed )
@@ -631,8 +641,11 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 		// with a clean slate.
 		WW3DAssetManager::Get_Instance()->Free_All_FontChars_Glyph_Caches();
 
+		logDisplayMode("done", oldWidth, oldHeight, xres, yres, windowed);
 		return TRUE;
 	}
+
+	logDisplayMode("FAILED", oldWidth, oldHeight, xres, yres, windowed);
 
 	//set back to the original mode.
 	WW3D::Set_Device_Resolution(oldWidth, oldHeight, oldBitDepth, oldWindowed, true);

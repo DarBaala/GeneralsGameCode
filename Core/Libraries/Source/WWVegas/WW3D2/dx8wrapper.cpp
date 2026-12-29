@@ -795,7 +795,8 @@ static DWORD Find_Refresh_Rate(const char *device, int width, int height)
 	return best > 1 ? best : 0;	// 0 and 1 stand for the default of the hardware
 }
 
-static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
+// Returns false when Windows refused the mode. A mode that waits for the return of the player is no failure.
+static bool Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 {
 	// TheSuperHackers @bugfix DarBaala 30/12/2026 The way back to the mode of the desktop is a change by the game as well, and
 	// Windows can pass the front to another program through it. FocusGuard took that for the wish of the player.
@@ -811,14 +812,14 @@ static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 	mi.cbSize = sizeof(mi);
 	::GetMonitorInfo(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
 	if ((mi.rcMonitor.right - mi.rcMonitor.left) == width && (mi.rcMonitor.bottom - mi.rcMonitor.top) == height) {
-		return;
+		return true;
 	}
 
 	_WantedDisplayWidth = width;
 	_WantedDisplayHeight = height;
 	if (!Is_Game_In_Foreground(hwnd)) {
 		WWDEBUG_SAY(("Display mode %dx%d waits until the game is active", width, height));
-		return;
+		return true;
 	}
 
 	DEVMODE dm = { 0 };
@@ -848,7 +849,9 @@ static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 		}
 	} else {
 		WWDEBUG_SAY(("Display mode %dx%d is not supported, keeping the desktop mode", width, height));
+		return false;
 	}
+	return true;
 }
 
 void DX8Wrapper::Set_Display_Mode_Active(bool active)
@@ -919,14 +922,15 @@ void DX8Wrapper_Describe_Display_Mode(char *text, size_t size)
 		_DisplayModeAsked.dmDisplayFrequency, _DisplayModeResult);
 }
 
-void DX8Wrapper::Resize_And_Position_Window()
+bool DX8Wrapper::Resize_And_Position_Window()
 {
+	bool success = true;
 	if (IsWindowed) {
 		Restore_Desktop_Display_Mode();
 		_WantedDisplayWidth = 0;
 		_WantedDisplayHeight = 0;
 	} else {
-		Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight);
+		success = Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight);
 	}
 
 	// Get the current dimensions of the 'render area' of the window
@@ -981,6 +985,7 @@ void DX8Wrapper::Resize_And_Position_Window()
 			DEBUG_LOG(("Window positioned to x:%d y:%d, resized to w:%d h:%d", left, top, width, height));
 		}
 	}
+	return success;
 }
 
 bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int windowed,
@@ -1213,9 +1218,11 @@ bool DX8Wrapper::Set_Device_Resolution(int width,int height,int bits,int windowe
 			IsWindowed = (windowed != 0);
 			DX8Wrapper_IsWindowed = IsWindowed;
 		}
-		if (resize_window)
+		// TheSuperHackers @bugfix DarBaala 30/12/2026 Without the display mode the window would have a wrong size on the screen.
+		// The caller sets the previous resolution again.
+		if (resize_window && !Resize_And_Position_Window())
 		{
-			Resize_And_Position_Window();
+			return false;
 		}
 #pragma message("TODO: support changing windowed status and changing the bit depth")
 		WWDEBUG_SAY(("DX8Wrapper::Set_Device_Resolution is resetting the device."));

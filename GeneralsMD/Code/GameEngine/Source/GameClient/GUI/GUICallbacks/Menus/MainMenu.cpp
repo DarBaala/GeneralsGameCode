@@ -221,6 +221,8 @@ void DeclineResolution();
 GameWindow *resAcceptMenu = nullptr;
 extern DisplaySettings oldDispSettings, newDispSettings;
 extern Bool dispChanged;
+extern Bool SwitchResolution(const DisplaySettings &settings);
+void TellResolutionFailed();
 //static time_t timeStarted = 0, currentTime = 0;
 
 //-------------------------------------------------------------------------------------------------
@@ -1454,30 +1456,32 @@ void DeclineResolution()
 	//Revert back to old resolution and reset all necessary
 	//parts of the shell
 
-	if (TheDisplay->setDisplayMode(oldDispSettings.xRes, oldDispSettings.yRes,
-										oldDispSettings.bitDepth, oldDispSettings.windowed))
+	dispChanged = FALSE;
+	if (!SwitchResolution(oldDispSettings))
 	{
-		dispChanged = FALSE;
-		newDispSettings = oldDispSettings;
-
-		TheWritableGlobalData->m_xResolution = newDispSettings.xRes;
-		TheWritableGlobalData->m_yResolution = newDispSettings.yRes;
-
-		TheHeaderTemplateManager->onResolutionChanged();
-		TheMouse->onResolutionChanged();
-
-		AsciiString prefString;
-		prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
-
-		OptionPreferences optionPref;
-		optionPref["Resolution"] = prefString;
-		optionPref.write();
-
-		// The control bar comes first, so that the menus lie above it, see saveOptions.
-		TheInGameUI->recreateControlBar();
-
-		TheShell->recreateWindowLayouts();
+		// The refused one is still shown and stored.
+		oldDispSettings = newDispSettings;
+		TellResolutionFailed();
+		return;
 	}
+	newDispSettings = oldDispSettings;
+
+	AsciiString prefString;
+	prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
+
+	OptionPreferences optionPref;
+	optionPref["Resolution"] = prefString;
+	optionPref.write();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Windows refused a resolution, the one before stays */
+//-------------------------------------------------------------------------------------------------
+void TellResolutionFailed()
+{
+	UnicodeString text;
+	text.format(MenuText::get(MenuText::RESOLUTION_FAILED), TheDisplay->getWidth(), TheDisplay->getHeight());
+	MessageBoxOk(TheGameText->fetch("GUI:Resolution"), text, nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -124,12 +124,15 @@ LONG fakeChangeDisplaySettingsEx(const char *, DEVMODEA *mode, HWND, DWORD, void
 static int ResolutionWidth, ResolutionHeight;
 static bool IsInitted = true, IsWindowed = false;
 static HWND _Hwnd = WINDOW;
-struct DX8Wrapper { static void Set_Display_Mode_Active(bool active); static void Resize_And_Position_Window(); };
+struct DX8Wrapper { static void Set_Display_Mode_Active(bool active); static bool Resize_And_Position_Window(); };
 #include "display_mode.inc"	// cut out of dx8wrapper.cpp by focus_guard.sh
-void DX8Wrapper::Resize_And_Position_Window()
+struct Success { operator bool() const { return true; } };
+static bool operator,(bool result, Success) { return result; }	// so that a source tree where the change returns nothing can be tested too
+bool DX8Wrapper::Resize_And_Position_Window()
 {
-	Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight);
+	const bool success = (Set_Fullscreen_Display_Mode(_Hwnd, ResolutionWidth, ResolutionHeight), Success());
 	w.window = { ResolutionWidth, ResolutionHeight };
+	return success;
 }
 #include "FocusGuard.cpp"
 
@@ -211,11 +214,19 @@ static void start(const char *name, int width, int height)
 	w.changes = 0;
 	s_log[0] = '\0';
 }
-static void setResolution(int width, int height)
+// Like W3DDisplay::setDisplayMode: after a failure the resolution before comes back.
+static bool setResolution(int width, int height)
 {
+	const int oldWidth = ResolutionWidth, oldHeight = ResolutionHeight;
 	ResolutionWidth = width;
 	ResolutionHeight = height;
+	if (DX8Wrapper::Resize_And_Position_Window())
+		return true;
+	ResolutionWidth = oldWidth;
+	ResolutionHeight = oldHeight;
+	w.refuses[0] = w.refuses[1] = false;
 	DX8Wrapper::Resize_And_Position_Window();
+	return false;
 }
 static bool isGood(int width, int height)
 {
@@ -273,6 +284,20 @@ int main(int argc, char **argv)
 		w.thief = EXPLORER; setResolution(i == 1 ? 1024 : 3840, i == 1 ? 768 : 2160); run(20000);
 		CHECK(isGood(i == 1 ? 1024 : 3840, i == 1 ? 768 : 2160) && w.takes == i + 1);
 	}
+	for (int thief = 0; thief < 2; ++thief)
+	{
+		start("Windows refuses the new resolution, from the size of the desktop", 3840, 2160);
+		w.thief = thief ? EXPLORER : 0; w.refuses[0] = w.refuses[1] = true;
+		CHECK(!setResolution(1024, 768)); run(20000); CHECK(isGood(3840, 2160) && w.window.w == 3840 && w.changes == 0);
+		start("Windows refuses the new resolution, from another size", 1024, 768);
+		w.thief = thief ? EXPLORER : 0; w.refuses[0] = w.refuses[1] = true;
+		CHECK(!setResolution(1920, 1080)); run(20000); CHECK(isGood(1024, 768) && w.window.w == 1024 && w.takes == thief);
+	}
+	start("Windows refuses only the rate", 3840, 2160);
+	w.refuses[0] = true; CHECK(setResolution(1920, 1080)); run(20000); CHECK(isGood(1920, 1080));
+	start("the game waits in the background: no failure, the resolution comes with the return", 3840, 2160);
+	w.keys[VK_MENU] = true; giveFront(OTHER); CHECK(setResolution(1920, 1080)); run(20000); CHECK(w.size.w == 3840);
+	w.minimized = false; giveFront(GAME); run(20000); CHECK(w.size.w == 1920 && w.window.w == 1920);
 	printf(s_failed ? "%d checks failed\n" : "all checks passed\n", s_failed);
 	return s_failed;
 }

@@ -243,8 +243,10 @@ static GameWindow *   radioLow   = nullptr;
 
 DisplaySettings oldDispSettings, newDispSettings;
 Bool dispChanged = FALSE;
+static Bool dispFailed = FALSE;	// Windows refused the new resolution
 extern Int timer;
 extern void DoResolutionDialog();
+extern void TellResolutionFailed();
 static Bool ignoreSelected = FALSE;
 WindowLayout *OptionsLayout = nullptr;
 
@@ -413,6 +415,28 @@ static void setDefaults()
 		GadgetCheckBoxSetChecked( checkProps, TheGlobalData->m_useTrees);
 	}
 	}
+}
+
+// TheSuperHackers @refactor DarBaala 30/12/2026 Shows a resolution and builds all screens for it. FALSE: Windows refused it, the
+// one before is still there and nothing was built. It stores nothing in the options, that is up to the caller.
+Bool SwitchResolution(const DisplaySettings &settings)
+{
+	if (!TheDisplay->setDisplayMode(settings.xRes, settings.yRes, settings.bitDepth, settings.windowed))
+		return FALSE;
+
+	TheWritableGlobalData->m_xResolution = settings.xRes;
+	TheWritableGlobalData->m_yResolution = settings.yRes;
+
+	TheHeaderTemplateManager->onResolutionChanged();
+	TheMouse->onResolutionChanged();
+
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 The control bar comes first, so that the menus lie above it. The control
+	// bar of a mod can have a visible window over the whole screen, and that one took all input of the main menu.
+	TheInGameUI->recreateControlBar();
+	TheInGameUI->refreshCustomUiResources();
+
+	TheShell->recreateWindowLayouts();
+	return TRUE;
 }
 
 static void saveOptions()
@@ -962,31 +986,25 @@ static void saveOptions()
 		TheDisplay->getDisplayModeDescription(index,&xres,&yres,&bitDepth);
 		if (TheGlobalData->m_xResolution != xres || TheGlobalData->m_yResolution != yres)
 		{
-			if (TheDisplay->setDisplayMode(xres,yres,bitDepth,TheDisplay->getWindowed()))
+			//Save new settings for a dialog box confirmation after options are accepted
+			newDispSettings.xRes = xres;
+			newDispSettings.yRes = yres;
+			newDispSettings.bitDepth = bitDepth;
+			newDispSettings.windowed = TheDisplay->getWindowed();
+
+			if (SwitchResolution(newDispSettings))
 			{
 				dispChanged = TRUE;
-				TheWritableGlobalData->m_xResolution = xres;
-				TheWritableGlobalData->m_yResolution = yres;
-
-				TheHeaderTemplateManager->onResolutionChanged();
-				TheMouse->onResolutionChanged();
-
-				//Save new settings for a dialog box confirmation after options are accepted
-				newDispSettings.xRes = xres;
-				newDispSettings.yRes = yres;
-				newDispSettings.bitDepth = bitDepth;
-				newDispSettings.windowed = TheDisplay->getWindowed();
 
 				AsciiString prefString;
 				prefString.format("%d %d", xres, yres );
 				(*pref)["Resolution"] = prefString;
-
-				// TheSuperHackers @bugfix DarBaala 29/12/2026 The control bar comes first, so that the menus lie above it. The control
-				// bar of a mod can have a visible window over the whole screen, and that one took all input of the main menu.
-				TheInGameUI->recreateControlBar();
-				TheInGameUI->refreshCustomUiResources();
-
-				TheShell->recreateWindowLayouts();
+			}
+			else
+			{
+				// The options keep the resolution that they had.
+				newDispSettings = oldDispSettings;
+				dispFailed = TRUE;
 			}
 		}
 	}
@@ -2265,6 +2283,11 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 					{
 						DoResolutionDialog();
 					}
+					else if (dispFailed)
+					{
+						TellResolutionFailed();
+					}
+					dispFailed = FALSE;
 				}
 
 			}

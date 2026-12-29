@@ -660,7 +660,7 @@ protected:
 	/*
 	** Internal functions
 	*/
-	static void Resize_And_Position_Window();
+	static bool Resize_And_Position_Window();	///< false: Windows refused the display mode
 	static void Compute_Caps(WW3DFormat display_format);
 
 	/*
