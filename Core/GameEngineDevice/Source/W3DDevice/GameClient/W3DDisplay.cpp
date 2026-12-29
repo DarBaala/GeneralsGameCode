@@ -2006,6 +2006,18 @@ void W3DDisplay::step()
 
 //DECLARE_PERF_TIMER(BigAssRenderLoop)
 
+/** The dynamic lights fade while the scene is drawn. Without a picture (minimized window, fast forward of a recording)
+	* they would burn on and every new explosion would add one more. */
+static void fadeDynamicLightsWithoutPicture(RTS3DScene *scene)
+{
+	if (scene == nullptr)
+		return;
+
+	RefRenderObjListIterator it(scene->getDynamicLights());
+	for (it.First(); !it.Is_Done(); it.Next())
+		it.Peek_Obj()->On_Frame_Update();
+}
+
 // W3DDisplay::draw ===========================================================
 /** Draw the entire W3D Display */
 //=============================================================================
@@ -2016,6 +2028,7 @@ void W3DDisplay::draw()
 
 	extern HWND ApplicationHWnd;
 	if (ApplicationHWnd && ::IsIconic(ApplicationHWnd)) {
+		fadeDynamicLightsWithoutPicture(m_3DScene);
 		return;
 	}
 
@@ -2145,7 +2158,10 @@ AGAIN:
 		static Int timeMultiplierCounter = 1;
 		timeMultiplierCounter--;
 		if (timeMultiplierCounter>1)
+		{
+			fadeDynamicLightsWithoutPicture(m_3DScene);
 			return;
+		}
 		timeMultiplierCounter = TheTacticalView->getTimeMultiplier();
 		// limit the framerate, because while fast time is on, the game logic is running as fast as it can.
 	}
@@ -2153,6 +2169,7 @@ AGAIN:
 	Bool viewsUpdated = TRUE;
 
 	do {
+		Bool drewPicture = FALSE;
 
 		// TheSuperHackers @info The views are updated in W3DDisplay::update, except in the repeated passes
 		// of this loop, which keep moving the camera while the time is frozen for a camera movement.
@@ -2197,6 +2214,7 @@ AGAIN:
 			}
 			if (beganRender)
 			{
+				drewPicture = TRUE;
 
 				if(TheGlobalData->m_loadScreenRender == TRUE)
 				{
@@ -2308,6 +2326,9 @@ AGAIN:
 				}
 			}
 		}
+
+		if (!drewPicture)
+			fadeDynamicLightsWithoutPicture(m_3DScene);
 
 		if (TheScriptEngine->isTimeFrozenDebug() || TheScriptEngine->isTimeFrozenScript() || TheGameLogic->isGamePaused())
 		{
