@@ -75,7 +75,7 @@ namespace MenuStyle
 
 	enum Weight { LIGHT, REGULAR, SEMIBOLD, WEIGHT_COUNT };
 	enum Align { LEFT, CENTER, RIGHT };
-	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_FADE, ICON_COUNT };
+	enum Icon { ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CHECK, ICON_SHADE, ICON_DISC, ICON_RING, ICON_GLOW, ICON_FADE, ICON_HEART, ICON_COUNT };
 
 	/// Own pictures with colors, part of the exe (GeneralsMD/Code/Main/Pictures, RTS.RC). The same in both games.
 	enum Picture
@@ -154,6 +154,7 @@ namespace MenuStyle
 		SIDE_ITEM,			///< a line of the list beside it, with a hint under the title
 		PRIMARY,				///< the yellow button. With a hint the title stands left and the hint right
 		BUTTON,
+		HEART_BUTTON,		///< a dark button over the scene with a yellow heart before the title, all yellow under the mouse
 		LINK,						///< a button that is only text
 		SEGMENT,				///< one of several names, selected: the current one
 		COMBO,					///< a drop-down list with its text field, button and list
@@ -196,6 +197,8 @@ namespace MenuStyle
 	void setRowHeight(GameWindow *list, Real height);
 	/// Other columns than in the layout file, in percent of the width. Empties the list.
 	void setColumns(GameWindow *list, const Int *percent, Int count);
+	/// A HEART_BUTTON with this title is so wide.
+	Real getHeartButtonWidth(const Page &page, const UnicodeString &title);
 	/// The button of this name in the window, made when the layout file has none. Its clicks go to the window.
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);

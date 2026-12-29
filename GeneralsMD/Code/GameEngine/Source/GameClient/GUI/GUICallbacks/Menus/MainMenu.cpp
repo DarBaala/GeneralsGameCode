@@ -32,6 +32,7 @@
 
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/MatchReturn.h"
+#include "GameClient/SupportPage.h"
 #include "GameClient/UpdateCheck.h"
 #include "Common/MatchLog.h"
 #include "Common/CommandLine.h"
@@ -769,6 +770,7 @@ static Real s_sideBottom = 0.0f;
 static GameWindow *buttonThisGame = nullptr;	///< the name of the running game beside buttonSwitchGame
 static GameWindow *buttonUpdate = nullptr;	///< looks for a newer version, see placeUpdateButton
 static AsciiString s_updateShown;	///< the newer version on it
+static GameWindow *buttonSupport = nullptr;	///< asks and then opens the support page in the browser, see placeSupportButton
 
 static UnicodeString getMenuText(MenuText::Id id)
 {
@@ -893,6 +895,31 @@ static void placeUpdateButton(const MenuStyle::Page &page, Real x)
 	look.size = 20.0f;
 	buttonUpdate->winEnable(TRUE);
 	buttonUpdate->winHide(FALSE);
+}
+
+/// TheSuperHackers @feature DarBaala 29/12/2026 In the right lower corner, on the line of the logo. It gives way to the other buttons of this line.
+static void placeSupportButton(const MenuStyle::Page &page)
+{
+	if (buttonSupport == nullptr)
+		return;
+	const UnicodeString title = getMenuText(MenuText::SUPPORT);
+	const Real width = MenuStyle::getHeartButtonWidth(page, title);
+	const Real height = 52.0f;
+	const Real left = page.width() - LEFT_MARGIN - width;
+	GameWindow *const others[] = { buttonCredits, buttonUpdate };
+	for (GameWindow *other : others)
+	{
+		if (other == nullptr || other->winIsHidden())
+			continue;
+		Real x, y, otherWidth, otherHeight;
+		page.getPlace(other, x, y, otherWidth, otherHeight);
+		if (x + otherWidth + 24.0f > left)
+			return;	// it stays hidden
+	}
+	page.place(buttonSupport, left, page.height() - FOOTER_HEIGHT + 14.0f - height * 0.5f, width, height);
+	MenuStyle::dress(buttonSupport, MenuStyle::HEART_BUTTON).title = title;
+	buttonSupport->winEnable(TRUE);
+	buttonSupport->winHide(FALSE);
 }
 
 /// Shows the main list and, beside the pressed item, the list of this part.
@@ -1046,6 +1073,7 @@ static void showMenuPart(MenuPart part)
 		buttonCredits->winHide(FALSE);
 	}
 	placeUpdateButton(page, footerX);
+	placeSupportButton(page);
 }
 
 /// "2:35 left" on the return button.
@@ -1064,6 +1092,7 @@ static void styleMainMenu()
 {
 	buttonThisGame = buttonSwitchGame != nullptr ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonThisGameNMTEG") : nullptr;
 	buttonUpdate = UpdateCheck::canCheck() ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonUpdateNMTEG") : nullptr;
+	buttonSupport = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonSupportNMTEG");
 
 	MenuStyle::Page::placeFullScreen(parentMainMenu);
 	MenuStyle::dress(parentMainMenu, MenuStyle::PAGE).paint = paintMainMenu;
@@ -2326,6 +2355,12 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				if(dontAllowTransitions)
 					break;
 				UpdateCheck::checkByHand();
+			}
+			else if( buttonSupport != nullptr && control == buttonSupport )
+			{
+				if(dontAllowTransitions)
+					break;
+				SupportPage::ask();
 			}
 			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
 			{

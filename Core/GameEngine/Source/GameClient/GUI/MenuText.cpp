@@ -907,6 +907,12 @@ namespace
 			L"Player %d" }, // OPEN_ROOM_PLAYER
 		{ L"\u041f\u043e \u043a\u043e\u0434\u0443 \u0438\u043b\u0438 \u0438\u0437 \u0441\u043f\u0438\u0441\u043a\u0430, \u0431\u0435\u0437 \u0434\u0440\u0443\u0433\u0438\u0445 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c",
 			L"By code or from the list, no other program needed" }, // OPEN_ROOM_HINT
+		{ L"\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0430\u0442\u044c \u043f\u0440\u043e\u0435\u043a\u0442",
+			L"Support the project" }, // SUPPORT
+		{ L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0443 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0438 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435?",
+			L"Open the support page in the browser?" }, // SUPPORT_QUESTION
+		{ L"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0431\u0440\u0430\u0443\u0437\u0435\u0440. \u0410\u0434\u0440\u0435\u0441 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u044b: boosty.to/nmteg",
+			L"The browser could not be opened. The page is boosty.to/nmteg" }, // SUPPORT_NOT_OPENED
 	};
 	static_assert(ARRAY_SIZE(s_texts) == MenuText::COUNT, "Incorrect array size");
 }

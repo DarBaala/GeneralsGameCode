@@ -50,6 +50,7 @@ namespace
 	ULONGLONG s_activeSince = 0;
 	ULONGLONG s_switchKeyAt = 0;
 	Bool s_expected = FALSE;		///< see expectProgram
+	ULONGLONG s_expectedUntil = 0;	///< 0: without an end
 
 	struct Program
 	{
@@ -166,12 +167,19 @@ namespace
 		return program.system && !program.shell && (!own || isSeen(front));
 	}
 
+	Bool isProgramExpected()
+	{
+		if (s_expected && s_expectedUntil != 0 && GetTickCount64() >= s_expectedUntil)
+			s_expected = FALSE;
+		return s_expected;
+	}
+
 	FocusLogic::View look(HWND window, const Program &program, bool own)
 	{
 		FocusLogic::View view;
 		// The message of a loss can be older than the return, when the main thread was busy.
 		const Bool isBack = GetForegroundWindow() == window;
-		const Bool isLeaving = s_expected || (TheGameEngine != nullptr && TheGameEngine->getQuitting());
+		const Bool isLeaving = isProgramExpected() || (TheGameEngine != nullptr && TheGameEngine->getQuitting());
 		view.player = didPlayerSwitch(window) || isLeaving || program.player || program.process == GetCurrentProcessId();
 		view.asks = mayAsk(program, own) != FALSE;
 		view.shell = program.shell != FALSE;
@@ -351,7 +359,8 @@ void FocusGuard::setActive(HWND window, Bool active, DWORD otherThread)
 	act(window, action, program);
 }
 
-void FocusGuard::expectProgram(Bool expected)
+void FocusGuard::expectProgram(Bool expected, UnsignedInt milliseconds)
 {
 	s_expected = expected;
+	s_expectedUntil = milliseconds != 0 ? GetTickCount64() + milliseconds : 0;
 }

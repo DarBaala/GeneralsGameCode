@@ -245,8 +245,29 @@ namespace
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
+			{ 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f },
 		};
 		memcpy(points, s_points[icon], sizeof(s_points[icon]));
+	}
+
+	/// The heart in a box of 1 x 1. Its curve is x = 16 sin^3 t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t.
+	Bool isInHeart(Real x, Real y)
+	{
+		const Real TOP = 11.93f;
+		const Real HEIGHT = 28.93f;
+		const Real side = fabsf(2.0f * x - 1.0f);	// 0 in the middle, 1 at the edge
+		if (side >= 1.0f)
+			return FALSE;
+		const Real up = TOP - y * HEIGHT;
+		const Real angle = asinf(cbrtf(side));
+		const Real angles[] = { angle, PI - angle };	// the upper and the lower edge above this place
+		Real edges[2];
+		for (Int i = 0; i < 2; ++i)
+		{
+			const Real t = angles[i];
+			edges[i] = 13.0f * cosf(t) - 5.0f * cosf(2.0f * t) - 2.0f * cosf(3.0f * t) - cosf(4.0f * t);
+		}
+		return up <= edges[0] && up >= edges[1];
 	}
 
 	/// The darkness of the main menu from left to right: dense behind the list, nothing where the scene shows.
@@ -295,6 +316,23 @@ namespace
 					const Real dy = ((Real)y + 0.5f) / (Real)height * 2.0f - 1.0f;
 					const Real part = max(0.0f, 1.0f - sqrtf(dx * dx + dy * dy));
 					opacity[y * width + x] = (UnsignedByte)roundToInt(255.0f * part * part * (3.0f - 2.0f * part));
+				}
+			}
+		}
+		else if (icon == ICON_HEART)
+		{
+			const Int PARTS = 8;	// of a pixel in each direction, for a soft edge
+			for (Int y = 0; y < height; ++y)
+			{
+				for (Int x = 0; x < width; ++x)
+				{
+					Int inside = 0;
+					for (Int i = 0; i < PARTS * PARTS; ++i)
+					{
+						if (isInHeart(((Real)x + ((Real)(i % PARTS) + 0.5f) / PARTS) / (Real)width, ((Real)y + ((Real)(i / PARTS) + 0.5f) / PARTS) / (Real)height))
+							++inside;
+					}
+					opacity[y * width + x] = (UnsignedByte)(inside * 255 / (PARTS * PARTS));
 				}
 			}
 		}
@@ -735,6 +773,13 @@ namespace
 		return BitIsSet(window->winGetStatus(), WIN_STATUS_ENABLED) ? 1.0f : 0.4f;
 	}
 
+	// HEART_BUTTON
+	const Real HEART_PADDING = 28.0f;
+	const Real HEART_WIDTH = 24.0f;
+	const Real HEART_HEIGHT = 22.0f;
+	const Real HEART_GAP = 15.0f;
+	const Real HEART_TEXT = 23.0f;
+
 	void drawButton(GameWindow *window, WinInstanceData *)
 	{
 		const LookMap::iterator found = s_looks.find(window);
@@ -809,6 +854,18 @@ namespace
 				drawHotField(page, b, hover);
 				page.text(title, b.x + 12.0f, b.y, b.width - 24.0f, b.height, getSize(look, 26.0f), look.weight, fade(WHITE, opacity), CENTER);
 				break;
+
+			case HEART_BUTTON:
+			{
+				page.fill(b.x, b.y, b.width, b.height, fade(SHADE, 0.75f * opacity));
+				page.frame(b.x, b.y, b.width, b.height, 1.0f, fade((Color)0x2EFFFFFF, opacity));
+				if (hover > 0.0f)
+					page.fill(b.x, b.y, b.width, b.height, fade(ACCENT, hover * opacity));
+				page.icon(ICON_HEART, b.x + HEART_PADDING, b.y + (b.height - HEART_HEIGHT) * 0.5f, HEART_WIDTH, HEART_HEIGHT, fade(hot ? ACCENT_TEXT : ACCENT, opacity));
+				const Real left = HEART_PADDING + HEART_WIDTH + HEART_GAP;
+				page.text(title, b.x + left, b.y, b.width - left - 4.0f, b.height, getSize(look, HEART_TEXT), look.weight, fade(hot ? ACCENT_TEXT : TEXT, opacity));
+				break;
+			}
 
 			case LINK:
 			{
@@ -1472,6 +1529,11 @@ static GameWindow *createGadget(GameWindow *parent, const char *name, UnsignedIn
 	if (gadget != nullptr)
 		gadget->winSetWindowId(id);
 	return gadget;
+}
+
+Real getHeartButtonWidth(const Page &page, const UnicodeString &title)
+{
+	return HEART_PADDING + HEART_WIDTH + HEART_GAP + page.textWidth(title, HEART_TEXT, REGULAR) + HEART_PADDING;
 }
 
 GameWindow *createButton(GameWindow *parent, const char *name)
