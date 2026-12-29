@@ -19,10 +19,18 @@
 #include "PreRTS.h"
 #include "GameLogic/Pathfinder/PathfindCellInfo.h"
 
-constexpr const UnsignedInt CELL_INFOS_TO_ALLOCATE = 30000;
+// The marks of the units (where they stand and where they go) and the searches share the infos. A search gets no more
+// once SEARCH_CELL_INFO_LIMIT infos are in use. Several thousand units need more than that for their marks alone, then
+// no search found a way any more and units were not marked. So the marks may use all infos, and the searches always
+// have MIN_SEARCH_CELL_INFOS. This changes nothing until the marks take more than the difference of both.
+constexpr const UnsignedInt CELL_INFOS_TO_ALLOCATE = 100000;
+constexpr const UnsignedInt SEARCH_CELL_INFO_LIMIT = 30000;
+constexpr const UnsignedInt MIN_SEARCH_CELL_INFOS = 5000;
 
 PathfindCellInfo *PathfindCellInfo::s_infoArray = nullptr;
 PathfindCellInfo *PathfindCellInfo::s_firstFree = nullptr;
+UnsignedInt PathfindCellInfo::s_usedCount = 0;
+UnsignedInt PathfindCellInfo::s_searchCount = 0;
 
 #if RETAIL_COMPATIBLE_PATHFINDING
 void PathfindCellInfo::forceCleanPathFindCellInfos()
@@ -42,6 +50,8 @@ void PathfindCellInfo::forceCleanPathFindCellInfos()
 void PathfindCellInfo::allocateCellInfos()
 {
 	releaseCellInfos();
+	s_usedCount = 0;
+	s_searchCount = 0;
 	s_infoArray = MSGNEW("PathfindCellInfo") PathfindCellInfo[CELL_INFOS_TO_ALLOCATE];	// pool[]ify
 	s_infoArray[CELL_INFOS_TO_ALLOCATE-1].m_pathParent = nullptr;
 	s_infoArray[CELL_INFOS_TO_ALLOCATE-1].m_isFree = true;
@@ -73,15 +83,41 @@ void PathfindCellInfo::releaseCellInfos()
 }
 
 /**
+ * Tells whether a search can get another pathfindcellinfo.
+ */
+Bool PathfindCellInfo::hasFreeCellInfo()
+{
+	return s_firstFree != nullptr && (s_usedCount < SEARCH_CELL_INFO_LIMIT || s_searchCount < MIN_SEARCH_CELL_INFOS);
+}
+
+/**
+ * Takes the pathfindcellinfo of a search over for a unit.
+ */
+void PathfindCellInfo::setUsedByUnit()
+{
+	if (m_isSearch) {
+		m_isSearch = false;
+		--s_searchCount;
+	}
+}
+
+/**
  * Gets a pathfindcellinfo.
  */
-PathfindCellInfo *PathfindCellInfo::getACellInfo(PathfindCell *cell,const ICoord2D &pos)
+PathfindCellInfo *PathfindCellInfo::getACellInfo(PathfindCell *cell, const ICoord2D &pos, Bool forUnit)
 {
+	if (!forUnit && !hasFreeCellInfo())
+		return nullptr;
+
 	PathfindCellInfo *info = s_firstFree;
 	if (s_firstFree) {
 		DEBUG_ASSERTCRASH(s_firstFree->m_isFree, ("Should be freed."));
 		s_firstFree = s_firstFree->m_pathParent;
 		info->m_isFree = false;  // Just allocated it.
+		info->m_isSearch = !forUnit;
+		++s_usedCount;
+		if (!forUnit)
+			++s_searchCount;
 		info->m_cell = cell;
 		info->m_pos = pos;
 
@@ -112,6 +148,8 @@ void PathfindCellInfo::releaseACellInfo(PathfindCellInfo *theInfo)
 	DEBUG_ASSERTCRASH(!theInfo->m_isFree, ("Shouldn't be free."));
 	//@ todo -fix this assert on usa04.  jba.
 	//DEBUG_ASSERTCRASH(theInfo->m_obstacleID==0, ("Shouldn't be obstacle."));
+	theInfo->setUsedByUnit();
+	--s_usedCount;
 	theInfo->m_pathParent = s_firstFree;
 	s_firstFree = theInfo;
 	s_firstFree->m_isFree = true;

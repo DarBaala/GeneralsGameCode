@@ -258,12 +258,13 @@ void PathfindCell::setGoalUnit(ObjectID unitID, const ICoord2D &pos )
 		// adding goal.
 		if (!m_info) {
 			DEBUG_ASSERTCRASH(m_flags == NO_UNITS, ("Bad flags."));
-			allocateInfo(pos);
+			m_info = PathfindCellInfo::getACellInfo(this, pos, TRUE);
 		}
 		if (!m_info) {
 			DEBUG_CRASH(("Ran out of pathfind cells - fatal error!!!!! jba."));
 			return;
 		}
+		m_info->setUsedByUnit();
 		m_info->m_goalUnitID = unitID;
 		if (unitID==m_info->m_posUnitID) {
 			m_flags = UNIT_PRESENT_FIXED;
@@ -294,12 +295,13 @@ void PathfindCell::setGoalAircraft(ObjectID unitID, const ICoord2D &pos )
 		// adding goal.
 		if (!m_info) {
 			DEBUG_ASSERTCRASH(m_aircraftGoal==false, ("Bad flags."));
-			allocateInfo(pos);
+			m_info = PathfindCellInfo::getACellInfo(this, pos, TRUE);
 		}
 		if (!m_info) {
 			DEBUG_CRASH(("Ran out of pathfind cells - fatal error!!!!! jba."));
 			return;
 		}
+		m_info->setUsedByUnit();
 		m_info->m_goalAircraftID = unitID;
 		m_aircraftGoal = true;
 	}
@@ -330,12 +332,13 @@ void PathfindCell::setPosUnit(ObjectID unitID, const ICoord2D &pos )
 		// adding goal.
 		if (!m_info) {
 			DEBUG_ASSERTCRASH(m_flags == NO_UNITS, ("Bad flags."));
-			allocateInfo(pos);
+			m_info = PathfindCellInfo::getACellInfo(this, pos, TRUE);
 		}
 		if (!m_info) {
 			DEBUG_CRASH(("Ran out of pathfind cells - fatal error!!!!! jba."));
 			return;
 		}
+		m_info->setUsedByUnit();
 		if (m_info->m_goalUnitID!=INVALID_ID && (m_info->m_goalUnitID==m_info->m_posUnitID)) {
 			// A unit is already occupying this cell.
 			return;

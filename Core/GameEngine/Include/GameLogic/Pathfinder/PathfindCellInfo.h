@@ -31,13 +31,17 @@ public:
 	static void allocateCellInfos();
 	static void releaseCellInfos();
 
-	static PathfindCellInfo * getACellInfo(PathfindCell *cell, const ICoord2D &pos);
+	static PathfindCellInfo * getACellInfo(PathfindCell *cell, const ICoord2D &pos, Bool forUnit = FALSE);
 	static void releaseACellInfo(PathfindCellInfo *theInfo);
-	static Bool hasFreeCellInfo() { return s_firstFree != nullptr; }
+	static Bool hasFreeCellInfo();	///< True if a search can get another info.
 
 protected:
 	static PathfindCellInfo *s_infoArray;
 	static PathfindCellInfo *s_firstFree;							///<
+	static UnsignedInt s_usedCount;										///< infos in use
+	static UnsignedInt s_searchCount;									///< infos in use that a search took and no unit stands on or heads for
+
+	void setUsedByUnit();														///< A unit marks the cell, so the info no longer counts for the searches.
 
 
 	PathfindCellInfo *m_nextOpen, *m_prevOpen;						///< for A* "open" list, shared by closed list
@@ -58,6 +62,7 @@ protected:
 	ObjectID m_obstacleID;	///< the object ID who overlaps this cell
 
 	UnsignedInt m_isFree:1;
+	UnsignedInt m_isSearch:1;		///< True if counted in s_searchCount.
 	UnsignedInt m_blockedByAlly:1;///< True if this cell is blocked by an allied unit.
 	UnsignedInt m_obstacleIsFence:1;///< True if occupied by a fence.
 	UnsignedInt m_obstacleIsTransparent:1;///< True if obstacle is transparent (undefined if obstacleid is invalid)
