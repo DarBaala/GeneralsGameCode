@@ -156,6 +156,12 @@ ru.Other=Другая папка...
 en.Other=Another folder...
 ru.NoGameHere=В этой папке нет игры Zero Hour. Выберите папку, где лежат файлы INIZH.big и WindowZH.big.
 en.NoGameHere=This folder does not hold Zero Hour. Choose the folder with INIZH.big and WindowZH.big.
+ru.NoIniZH=В этой папке нет файла INIZH.big, а без него Zero Hour не работает. Возможно, файл удалил или переименовал другой мод.%n%nУстановите чистую Zero Hour 1.04 в новую папку, потом наш патч.%nИнструкция: https://t.me/general_nmteg_guide/4
+en.NoIniZH=The file INIZH.big is missing in this folder, and Zero Hour does not work without it. Another mod may have deleted or renamed it.%n%nInstall a clean Zero Hour 1.04 into a new folder, then our patch.%nGuide: https://t.me/general_nmteg_guide/4
+ru.IniZHNamed=Там лежит похожий файл: %1
+en.IniZHNamed=There is a similar file: %1
+ru.OtherMod=Похоже, в этой папке уже стоит другой мод. Он меняет правила игры, и вместе с ним наша версия может не запуститься.%n%nПосторонний файл: %1%n%nЛучше установить чистую Zero Hour 1.04 в новую папку, потом туда наш патч.%nИнструкция: https://t.me/general_nmteg_guide/4%n%nВсё равно установить сюда?
+en.OtherMod=Another mod seems to be in this folder already. It changes the rules of the game, and our version may not start together with it.%n%nForeign file: %1%n%nIt is better to install a clean Zero Hour 1.04 into a new folder and then our patch there.%nGuide: https://t.me/general_nmteg_guide/4%n%nInstall here anyway?
 ru.Protected=Папка игры защищена от записи. Windows спросит разрешение администратора, нажмите «Да».
 en.Protected=The game folder is write-protected. Windows will ask for administrator permission, press "Yes".
 ru.NoAdmin=Windows не дала права администратора, установка не началась (код %1).%n%nЗакройте установщик, нажмите на его файл правой кнопкой и выберите «Запуск от имени администратора». Если окно Windows с вопросом не появилось, посмотрите на панель задач: там может мигать значок щита.
@@ -319,6 +325,8 @@ var
   GamePage: TInputOptionWizardPage;
   OldPage: TInputOptionWizardPage;
   OldUninstaller: String;
+  { the player wants to install here in spite of the other mod }
+  AcceptedDir: String;
   Restarting: Boolean;
   { SaveAll: what was moved in this run (target name -> saved path, '' = there was no file), for the undo }
   MovedNames, MovedTo, MarksMade: TStringList;
@@ -333,6 +341,8 @@ var
   /UPDATE=1            (not a test) started by the game after the player agreed to update: waits for the game to end, keeps
                        the camera keys as the player set them, opens the game again
   /FindOnly=<file>     only search for the game, write the found folders to <file>, end without a window
+  /CheckFolder=<file>  only look at the folder /GameDir, write what the player would be told about it to <file> (nothing: an
+                       empty file), end without a window
   /SteamRoot=<dir>     use this folder as the Steam folder
   /ScanRoot=<dir>      drive search starts here instead of all fixed drives
   /NoDriveScan=1       no drive search }
@@ -892,9 +902,12 @@ begin
     Result := ExpandConstant('{sd}\');
 end;
 
+function FolderWarning(const Dir: String; var NoGame: Boolean): String; forward;
+
 function InitializeSetup: Boolean;
 var
   Code: Integer;
+  NoGame: Boolean;
 begin
   Result := True;
   if Updating then
@@ -908,6 +921,12 @@ begin
     end;
     Log('Update: waited ' + IntToStr(Code * 250) + ' ms for the game');
     Sleep(500);
+  end;
+  if ExpandConstant('{param:CheckFolder|}') <> '' then
+  begin
+    SaveStringsToUTF8File(ExpandConstant('{param:CheckFolder|}'), [FolderWarning(ExpandConstant('{param:GameDir|}'), NoGame)], False);
+    Result := False;
+    exit;
   end;
   FindGames;
   if ExpandConstant('{param:FindOnly|}') <> '' then
@@ -1053,9 +1072,211 @@ begin
     Result := HasBase(Dir);
 end;
 
+{ ---- signs of another mod in the game folder ----
+  Only rules of the game count: a control bar, a language, sounds, maps or textures do no harm. A clean game of any edition has
+  no such loose file and no such archive of another name. When something cannot be read, nothing is said. }
+function OneOf(const Name, List: String): Boolean;
+begin
+  Result := Pos('|' + Lowercase(Name) + '|', '|' + List + '|') > 0;
+end;
+
+{ EnglishZH.big, AudioGermanZH.big, INI.big and so on: the archives of Generals and Zero Hour from Steam, EA and the discs; and ours. }
+function IsKnownArchive(Name: String): Boolean;
+var
+  Languages: String;
+begin
+  Name := Lowercase(Name);
+  Result := OneOf(Name, '!zh_hd_textures.big|00russianzh.big') or (Pos('!contra', Name) = 1);
+  if Result then
+    exit;
+  Name := ChangeFileExt(Name, '');
+  if (Length(Name) > 2) and (Copy(Name, Length(Name) - 1, 2) = 'zh') then
+    Name := Copy(Name, 1, Length(Name) - 2);
+  Languages := 'english|german|german2|french|spanish|italian|polish|korean|chinese|brazilian|russian|japanese';
+  Result := OneOf(Name, 'audio|gensec|ini|maps|music|patch|patchdata|patchini|patchwindow|shaders|speech|terrain|textures|w3d|window|' + Languages);
+  if not Result and (Pos('audio', Name) = 1) then
+    Result := OneOf(Copy(Name, 6, 99), Languages);
+  if not Result and (Pos('speech', Name) = 1) then
+    Result := OneOf(Copy(Name, 7, 99), Languages);
+  if not Result and (Pos('w3d', Name) = 1) then
+    Result := OneOf(Copy(Name, 4, 99), Languages);
+end;
+
+const
+  RuleFiles = 'object.ini|weapon.ini|armor.ini|locomotor.ini|science.ini|specialpower.ini|playertemplate.ini|upgrade.ini|objectcreationlist.ini';
+
+{ The list of contents of a .big archive names rules of the game. }
+function HoldsRules(const FileName: String): Boolean;
+var
+  F: TFileStream;
+  Head: AnsiString;
+  Names, Rest: String;
+  Size, I: Integer;
+begin
+  Result := False;
+  try
+    F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Head, 16);
+      if (F.Read(Head, 16) <> 16) or (Copy(Head, 1, 3) <> 'BIG') then
+        exit;
+      { length of the list }
+      Size := Ord(Head[13]) * 16777216 + Ord(Head[14]) * 65536 + Ord(Head[15]) * 256 + Ord(Head[16]);
+      if (Size < 16) or (Size > 8388608) then
+        Size := 8388608;
+      if Size > F.Size then
+        Size := F.Size;
+      Size := Size - 16;
+      if Size <= 0 then
+        exit;
+      SetLength(Head, Size);
+      Size := F.Read(Head, Size);
+      SetLength(Head, Size);
+    finally
+      F.Free;
+    end;
+  except
+    Log('Not read: ' + FileName);
+    exit;
+  end;
+  Names := Lowercase(String(Head));
+  StringChangeEx(Names, '/', '\', True);
+  Result := Pos('data\ini\object\', Names) > 0;
+  Rest := RuleFiles + '|';
+  while not Result and (Rest <> '') do
+  begin
+    I := Pos('|', Rest);
+    Result := (Pos('data\ini\' + Copy(Rest, 1, I - 1) + #0, Names) > 0) or (Pos('data\ini\default\' + Copy(Rest, 1, I - 1) + #0, Names) > 0);
+    Rest := Copy(Rest, I + 1, Length(Rest));
+  end;
+end;
+
+{ The first .ini file in this folder or below. }
+function FirstIni(const Dir: String; Depth: Integer): String;
+var
+  Find: TFindRec;
+begin
+  Result := '';
+  if FindFirst(AddBackslash(Dir) + '*', Find) then
+  try
+    repeat
+      if Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0 then
+      begin
+        if CompareText(ExtractFileExt(Find.Name), '.ini') = 0 then
+          Result := AddBackslash(Dir) + Find.Name;
+      end
+      else if (Find.Name <> '.') and (Find.Name <> '..') and (Depth > 0) then
+        Result := FirstIni(AddBackslash(Dir) + Find.Name, Depth - 1);
+    until (Result <> '') or not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+{ The game opens every *.big in its folder and below, so all of them are looked at. IniZH: size of the INIZH.big in use; a copy
+  of it under another name brings nothing new. }
+function FindOtherArchive(const Dir: String; Depth, IniZH: Integer): String;
+var
+  Find: TFindRec;
+begin
+  Result := '';
+  if FindFirst(AddBackslash(Dir) + '*', Find) then
+  try
+    repeat
+      if Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0 then
+      begin
+        if (CompareText(ExtractFileExt(Find.Name), '.big') = 0) and not IsKnownArchive(Find.Name) and
+           not ((Pos('inizh', Lowercase(Find.Name)) > 0) and (Integer(Find.SizeLow) = IniZH)) and HoldsRules(AddBackslash(Dir) + Find.Name) then
+          Result := AddBackslash(Dir) + Find.Name;
+      end
+      else if (Find.Name <> '.') and (Find.Name <> '..') and (Depth > 0) and (CompareText(Find.Name, '{#GameSub}') <> 0) then
+        Result := FindOtherArchive(AddBackslash(Dir) + Find.Name, Depth - 1, IniZH);
+    until (Result <> '') or not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+{ INIZH.big under another name, such as INIZH.big.bak. A plain copy of the one that is in use says nothing. }
+function FindRenamedIniZH(const Dir: String): String;
+var
+  Find: TFindRec;
+  Used: Integer;
+begin
+  Result := '';
+  if not FileSize(AddBackslash(Dir) + 'INIZH.big', Used) then
+    Used := 0;
+  if FindFirst(AddBackslash(Dir) + '*INIZH*', Find) then
+  try
+    repeat
+      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0) and (CompareText(Find.Name, 'INIZH.big') <> 0) and (Find.SizeHigh = 0) and
+         (Find.SizeLow > 10485760) and (Find.SizeLow < 104857600) and (Integer(Find.SizeLow) <> Used) then
+        Result := Find.Name;
+    until (Result <> '') or not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+{ '' when nothing speaks for another mod, otherwise the file that does. }
+function OtherModIn(Dir: String): String;
+var
+  Names, Name: String;
+  I, IniZH: Integer;
+begin
+  Dir := RemoveBackslashUnlessRoot(Dir);
+  Result := FirstIni(Dir + '\Data\INI\Object', 6);
+  Names := RuleFiles + '|';
+  while (Result = '') and (Names <> '') do
+  begin
+    I := Pos('|', Names);
+    Name := Copy(Names, 1, I - 1);
+    Names := Copy(Names, I + 1, Length(Names));
+    if FileExists(Dir + '\Data\INI\' + Name) then
+      Result := Dir + '\Data\INI\' + Name
+    else if FileExists(Dir + '\Data\INI\Default\' + Name) then
+      Result := Dir + '\Data\INI\Default\' + Name;
+  end;
+  if not FileSize(Dir + '\INIZH.big', IniZH) then
+    IniZH := -1;
+  if Result = '' then
+    Result := FindOtherArchive(Dir, 6, IniZH);
+  if Result <> '' then
+    Result := Copy(Result, Length(Dir) + 2, Length(Result))
+  else
+    Result := FindRenamedIniZH(Dir);
+end;
+
+{ What the player is told about this folder; '' when nothing. NoGame: it cannot be used at all. }
+function FolderWarning(const Dir: String; var NoGame: Boolean): String;
+var
+  Name: String;
+begin
+  Result := '';
+  NoGame := not IsGameDir(Dir);
+  if not NoGame then
+  begin
+    Name := OtherModIn(Dir);
+    if Name <> '' then
+      Result := FmtMessage(CustomMessage('OtherMod'), [Name]);
+    exit;
+  end;
+  if FileExists(AddBackslash(Dir) + 'WindowZH.big') and not FileExists(AddBackslash(Dir) + 'INIZH.big') then
+  begin
+    Result := CustomMessage('NoIniZH');
+    Name := FindRenamedIniZH(Dir);
+    if Name <> '' then
+      Result := Result + #13#10#13#10 + FmtMessage(CustomMessage('IniZHNamed'), [Name]);
+  end
+  else
+    Result := CustomMessage('NoGameHere');
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   Code: Integer;
+  Warning: String;
+  NoGame: Boolean;
 begin
   Result := True;
   if WizardSilent then
@@ -1064,8 +1285,24 @@ begin
     WizardForm.DirEdit.Text := Games[GamePage.SelectedValueIndex];
   if (CurPageID = wpSelectDir) and not IsGameDir(WizardDirValue) then
   begin
-    LookMsgBox(CustomMessage('NoGameHere'), mbError, MB_OK);
+    LookMsgBox(FolderWarning(WizardDirValue, NoGame), mbError, MB_OK);
     Result := False;
+  end;
+  { also when the folder was found without the player; asked once for each folder }
+  if (CurPageID = wpReady) and IsGameDir(WizardDirValue) and (CompareText(AcceptedDir, WizardDirValue) <> 0) and
+     (ExpandConstant('{param:OtherModAccepted|0}') <> '1') then
+  begin
+    Warning := FolderWarning(WizardDirValue, NoGame);
+    if Warning <> '' then
+    begin
+      Log('Another mod: ' + Warning);
+      if LookMsgBox(Warning, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+      begin
+        Result := False;
+        exit;
+      end;
+    end;
+    AcceptedDir := WizardDirValue;
   end;
   if (CurPageID = wpReady) and IsGameDir(WizardDirValue) and not FindBase(WizardDirValue) then
     if LookMsgBox(CustomMessage('NeedGenerals'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
@@ -1084,7 +1321,7 @@ begin
     end;
     if LookMsgBox(CustomMessage('Protected'), mbInformation, MB_OKCANCEL) <> IDOK then
       exit;
-    if ShellExec('runas', ExpandConstant('{srcexe}'), '/GameDir="' + WizardDirValue + '" /LANG=' + ActiveLanguage, '', SW_SHOWNORMAL, ewNoWait, Code) then
+    if ShellExec('runas', ExpandConstant('{srcexe}'), '/GameDir="' + WizardDirValue + '" /OtherModAccepted=1 /LANG=' + ActiveLanguage, '', SW_SHOWNORMAL, ewNoWait, Code) then
     begin
       Restarting := True;
       WizardForm.Close;
