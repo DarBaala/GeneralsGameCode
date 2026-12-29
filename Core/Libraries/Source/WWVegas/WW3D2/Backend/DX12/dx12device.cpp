@@ -4929,7 +4929,9 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 		return;
 	}
 
-	FVFLayout fvf_layout;
+	// Most draws in a row have the same vertex format.
+	static FVFLayout fvf_layout;
+	static unsigned fvf_layout_fvf = 0;		// 0: nothing decoded yet
 	const FVFLayout * layout = &fvf_layout;
 	if (game_vs >= 0)
 	{
@@ -4948,14 +4950,19 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 			return;
 		}
 	}
-	else if (!Decode_FVF(desc.FVF, fvf_layout) || fvf_layout.Size > desc.VertexStride)
+	else if (((desc.FVF == 0 || desc.FVF != fvf_layout_fvf) && !Decode_FVF(desc.FVF, fvf_layout)) || fvf_layout.Size > desc.VertexStride)
 	{
+		fvf_layout_fvf = 0;
 		if (LastBadFVF != desc.FVF)
 		{
 			WWDEBUG_SAY(("DX12: unsupported FVF 0x%x with stride %u, draw skipped", desc.FVF, desc.VertexStride));
 			LastBadFVF = desc.FVF;
 		}
 		return;
+	}
+	else
+	{
+		fvf_layout_fvf = desc.FVF;
 	}
 
 	Ensure_Recording();
