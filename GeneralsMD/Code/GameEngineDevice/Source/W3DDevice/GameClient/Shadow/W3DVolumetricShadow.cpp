@@ -36,7 +36,7 @@
 
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 #include <assert.h>
-#include <xmmintrin.h>
+#include <emmintrin.h>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "WWLib/always.h"
@@ -1426,9 +1426,15 @@ static void writeShadowVolumeIndices(const ShadowVolumeBatch &batch, UnsignedSho
 	for (size_t p=0; p<batch.pieces.size(); p++)
 	{
 		const ShadowVolumePiece &piece = batch.pieces[p];
-		for (Int i=0; i<piece.numIndices; i++)
-			index[i] = (UnsignedShort)(piece.indices[i] + firstVertex);
-		index += piece.numIndices;
+		const UnsignedShort *source = piece.indices;
+		const Int numIndices = piece.numIndices;
+		const __m128i first = _mm_set1_epi16((short)firstVertex);
+		Int i = 0;
+		for (; i+8<=numIndices; i+=8)
+			_mm_storeu_si128((__m128i *)(index+i), _mm_add_epi16(_mm_loadu_si128((const __m128i *)(source+i)), first));
+		for (; i<numIndices; i++)
+			index[i] = (UnsignedShort)(source[i] + firstVertex);
+		index += numIndices;
 		firstVertex += piece.numVertices;
 	}
 }
