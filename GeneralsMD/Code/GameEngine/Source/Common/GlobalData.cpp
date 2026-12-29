@@ -1130,7 +1130,13 @@ GlobalData *GlobalData::newOverride()
 
 	// copy the data from the latest override (TheWritableGlobalData) to the newly created instance
 	DEBUG_ASSERTCRASH( TheWritableGlobalData, ("GlobalData::newOverride() - no existing data") );
+	WeaponBonusSet *weaponBonusSet = overrideData->m_weaponBonusSet;
 	*overrideData = *TheWritableGlobalData;
+
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 Every instance deletes its own weapon bonuses. The override shared those of the
+	// original, so a map changed them for all later matches, and removing the override deleted them.
+	*weaponBonusSet = *TheWritableGlobalData->m_weaponBonusSet;
+	overrideData->m_weaponBonusSet = weaponBonusSet;
 
 	//
 	// link the override to the previously created one, the link order is important here
@@ -1160,6 +1166,10 @@ void GlobalData::reset()
 {
 	DEBUG_ASSERTCRASH(this == TheWritableGlobalData, ("calling reset on wrong GlobalData"));
 
+	// TheSuperHackers @bugfix DarBaala 29/12/2026 Loading a match sets this flag before it reads the map.ini and clears it at the end,
+	// then in the override only. Without this the original would stay in the state "loading screen" after the match.
+	const Bool loadScreenRender = TheWritableGlobalData->m_loadScreenRender;
+
 	//
 	// delete	any data instances that were loaded as an override and set the original
 	// global data instance as the singleton TheWritableGlobalData once again
@@ -1168,7 +1178,9 @@ void GlobalData::reset()
 	{
 
 		// get next instance
-		GlobalData* next = m_next;
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 Take it from the latest override. This function is called on the original,
+		// its own m_next is null, and the loop never ended when a match on a map with GameData in its map.ini was left.
+		GlobalData* next = TheWritableGlobalData->m_next;
 
 		// delete the head of the global data list (the latest override)
 		delete TheWritableGlobalData;
@@ -1177,6 +1189,8 @@ void GlobalData::reset()
 		TheWritableGlobalData = next;
 
 	}
+
+	TheWritableGlobalData->m_loadScreenRender = loadScreenRender;
 
 	//
 	// we now have the one single global data in TheWritableGlobalData singleton, lets sanity check
