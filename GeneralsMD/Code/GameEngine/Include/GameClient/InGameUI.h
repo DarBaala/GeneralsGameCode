@@ -911,7 +911,7 @@ protected:
 	Bool												m_clientQuiet;         ///< When the user clicks exit,restart, etc. this is set true
 																												///< to skip some client sounds/fx during shutdown
 
-	GameWindow *m_controlBarWindow;
+	std::list<GameWindow *> m_controlBarWindows;	///< all top level windows of ControlBar.wnd, a mod can have more than one
 	GameWindow *m_replayWindow;
 
 	// World Animation Data
