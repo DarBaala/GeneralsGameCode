@@ -119,7 +119,8 @@ class FastCriticalSectionClass
 	// TheSuperHackers @info Mauller 30/03/2025 Added volatile to prevent reordering of critical sections if inlined
 	volatile unsigned Flag;
 #else
-	std::atomic_flag Flag{};
+	// 0: free, 1: locked, 2: locked and another thread may be waiting. The owner only wakes a thread in the last case.
+	std::atomic<unsigned> Flag{0};
 #endif
 
 public:
@@ -185,8 +186,11 @@ public:
       BitSet:
         ;
 #else
-        while (cs.Flag.test_and_set(std::memory_order_acq_rel)) {
-            cs.Flag.wait(true, std::memory_order_relaxed);
+        unsigned expected = 0;
+        if (!cs.Flag.compare_exchange_strong(expected, 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+            while (cs.Flag.exchange(2, std::memory_order_acquire) != 0) {
+                cs.Flag.wait(2, std::memory_order_relaxed);
+            }
         }
 #endif
     }
@@ -195,8 +199,8 @@ public:
 #if defined(_MSC_VER) && _MSC_VER < 1300
       cs.Flag=0;
 #else
-      cs.Flag.clear(std::memory_order_release);
-      cs.Flag.notify_one();
+      if (cs.Flag.exchange(0, std::memory_order_release) == 2)
+        cs.Flag.notify_one();
 #endif
     }
 
