@@ -1,6 +1,7 @@
 // Test stand-in for the game: starts the reporter exactly as INTERFACE.md says, writes lastrun_<pid>.txt, then ends in one way.
 //   dummy.exe <mode> -userdata <dir\> [-rep <reporter exe> [more reporter args ...]]
-//   modes: av dumpav heap cookie stackov abort purecall wait exit1 exitprocess clean clean3 quick
+//   modes: av dumpav heap cookie stackov abort purecall wait exit1 exitprocess clean clean3 exit0 norecord quick
+//   exit0: code 0, the record says state=running; norecord: code 0 and no record
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbghelp.h>
@@ -69,11 +70,12 @@ int wmain(int argc, wchar_t **argv) {
     }
     if (!g_ud.empty() && g_ud.back() != L'\\') g_ud += L'\\';
     if (rep && !startReporter(argc, argv, rep)) return 98;
-    writeLastrun("running", "replay=\n");
+    if (mode != L"norecord") writeLastrun("running", "replay=\n");
     if (mode == L"quick") { writeLastrun("clean_exit", nullptr); return 0; }
     Sleep(1500);   // the game runs a while
     if (mode == L"clean") { writeLastrun("clean_exit", nullptr); return 0; }
     if (mode == L"clean3") { writeLastrun("clean_exit", nullptr); return 3; }
+    if (mode == L"exit0" || mode == L"norecord") return 0;
     if (mode == L"av") { volatile int *p = nullptr; *p = 1; }
     if (mode == L"dumpav") { SetUnhandledExceptionFilter(dumpFilter); volatile int *p = nullptr; *p = 1; }
     if (mode == L"heap") { HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0); HANDLE h = HeapCreate(0, 0, 0); HeapSetInformation(h, HeapEnableTerminationOnCorruption, nullptr, 0);

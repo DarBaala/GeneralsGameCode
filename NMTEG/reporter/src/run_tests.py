@@ -128,6 +128,35 @@ def ui_cases():
     srv.shutdown()
     rows.append(('ui_send', 'av', '', 'сервер получил %d' % len(H.got), '', 'OK' if H.got and H.got[-1].get('app') == 'NMTEG' else 'ОШИБКА', 'кнопка «Отправить» в окне, 127.0.0.1, 302 -> OK'))
 
+def deny(d):
+    subprocess.run(['icacls', d + 'CrashDumps', '/deny', '*S-1-1-0:(OI)(CI)(WD,AD,WEA,WA)', '/Q'], capture_output=True, creationflags=NOWIN, check=True)
+
+def allow(d):
+    subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN, check=True)
+
+def noperm_cases():
+    """Windows refuses writing into CrashDumps: the mark of the normal end is missing"""
+    for name, mode, window, note in [('noperm_clean', 'clean', False, 'нет прав, обычный выход: ни окна, ни отчёта'),
+                                     ('noperm_exit1', 'exit1', True, 'нет прав, код 1: окно и отчёт'),
+                                     ('noperm_av', 'av', True, 'нет прав, вылет: окно и отчёт')]:
+        d = fresh(name); clear_fallback(); deny(d)
+        rc = run_dummy(d, mode, ui=True, extra=['-norule'], opts=['-click', 'close']); reps, out = run_dummy.last
+        allow(d)
+        fb = fallback_reports(); shown = 'window=none' not in out
+        rows.append((name, mode, '0x%08X' % (rc & 0xFFFFFFFF), 'окно: %s, код репортёра %s' % ('да' if shown else 'нет', reps), 'да' if fb else 'нет',
+                     'OK' if shown == window and len(fb) == window and reps == ([11] if window else [0]) and not os.listdir(d + 'CrashDumps') else 'ОШИБКА', note))
+        clear_fallback()
+    # a record from before the refusal, without the mark
+    d = fresh('noperm_later'); clear_fallback()
+    rc = [0]
+    t = threading.Thread(target=lambda: rc.__setitem__(0, run_dummy(d, 'exit0', ui=True, extra=['-norule'], opts=['-click', 'close'])))
+    t.start(); t0 = time.time()
+    while not glob.glob(d + 'CrashDumps\\lastrun_*') and time.time() - t0 < 20: time.sleep(0.05)
+    deny(d); t.join(); reps, out = run_dummy.last; allow(d); fb = fallback_reports()
+    rows.append(('noperm_later', 'exit0', '0x%08X' % rc[0], 'код репортёра %s' % reps, 'да' if fb else 'нет', 'OK' if len(fb) == 1 and 'window=none' not in out else 'ОШИБКА',
+                 'запись без отметки, потом прав не стало: окно и отчёт'))
+    clear_fallback()
+
 class Slow(H):
     delay = 6
     def do_GET(self):
@@ -186,6 +215,9 @@ def main():
         flat = sorted(sum([x[0] for x in res2], []))
         rows.append(('ui_two', 'av+heap', '', 'коды %s, окна %s' % (flat, [x[1] for x in res2]), '%d отчёта' % len(reports(d)), 'OK' if 41 in flat and len(reports(d)) == 2 else 'ОШИБКА', 'два вылета сразу: одно окно, второй отчёт молча'))
         write_results(); return
+    if 'noperm' in sys.argv:
+        for name, mode in (('nomark', 'exit0'), ('norecord', 'norecord')): case(name, mode, True)
+        noperm_cases(); write_results(); return
     if 'ui' in sys.argv:
         ui_cases(); write_results(); return
     # 1. ways to end
@@ -203,14 +235,16 @@ def main():
         ('exitprocess', 'exitprocess', True, None, 'ExitProcess(7)'),
         ('clean', 'clean', False, None, 'чистый выход: отметка и код 0'),
         ('clean3', 'clean3', True, None, 'отметка есть, но код 3: отчёт'),
+        ('nomark', 'exit0', True, None, 'код 0, запись есть, отметки нет: отчёт'),
+        ('norecord', 'norecord', True, None, 'код 0, записи нет, папка доступна: отчёт'),
     ]:
         case(name, mode, exp, kill, note=note)
+    noperm_cases()
     # 2. reporter's own problems
     d = fresh('noperm')   # CrashDumps without write permission -> fallback folder
-    subprocess.run(['icacls', d + 'CrashDumps', '/deny', '*S-1-1-0:(OI)(CI)(W,AD,WD)', '/Q'], capture_output=True, creationflags=NOWIN)
-    clear_fallback()
+    deny(d); clear_fallback()
     rc = run_dummy(d, 'av'); wait_reporters()
-    subprocess.run(['icacls', d + 'CrashDumps', '/remove:d', '*S-1-1-0', '/Q'], capture_output=True, creationflags=NOWIN)
+    allow(d)
     fb = fallback_reports()
     rows.append(('noperm', 'av', '0x%08X' % (rc & 0xFFFFFFFF), code_line(os.path.join(fb[0], 'report.txt')) if fb else '-', 'да' if fb else 'нет', 'OK' if fb else 'ОШИБКА', 'нет прав на CrashDumps: отчёт в запасной папке'))
     clear_fallback()

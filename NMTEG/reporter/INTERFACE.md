@@ -50,6 +50,7 @@ dump_small=<full path>   if the MiniDumper wrote CrashM...dmp
 dump_full=<full path>    if it wrote CrashF...dmp
 ```
 - **On a normal quit:** write `state=clean_exit` as the very last action before `ExitProcess`/return from `WinMain`, and flush it. This is the "clean exit" marker. A clean end is: marker present AND exit code 0. Anything else is a crash report.
+  - One exception: exit code 0, no `lastrun_<PID>.txt` at all, and the reporter cannot write into `CrashDumps` either. Then Windows refused the marker (ransomware protection, rights, full disk), and the end counts as clean.
 - **On a fatal path you catch:** write `state=fatal`, `reason=`, `where=`, the dump paths, then end as you do now. The exit code does not matter.
 - The reporter also finds dumps by name without the file: `CrashM*-pid<PID>.dmp` / `CrashF*-pid<PID>.dmp` in `<user data dir>\CrashDumps\`, made after the game start.
 
