@@ -721,8 +721,9 @@ void DX12FFP_Fill_Constants(const DX12DrawDesc & desc, const unsigned * rs, cons
 			out.Attenuation[1] = light.Attenuation1;
 			out.Attenuation[2] = light.Attenuation2;
 
-			float cos_theta = cosf(light.Theta * 0.5f);
-			float cos_phi = cosf(light.Phi * 0.5f);
+			// Only spot lights have angles.
+			float cos_theta = light.Theta != 0.0f ? cosf(light.Theta * 0.5f) : 1.0f;
+			float cos_phi = light.Phi != 0.0f ? cosf(light.Phi * 0.5f) : 1.0f;
 			out.Spot[0] = cos_theta;
 			out.Spot[1] = cos_phi;
 			out.Spot[2] = (cos_theta - cos_phi > 1.0e-6f) ? 1.0f / (cos_theta - cos_phi) : 1.0e6f;
