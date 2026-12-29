@@ -537,6 +537,10 @@ void SpecialPowerModule::createViewObject( const Coord3D *location )
 	if( modData == nullptr  ||  powerTemplate == nullptr )
 		return;
 
+	// TheSuperHackers @bugfix A special power without a location, such as the Baikonur launch, has no place to look at.
+	if( location == nullptr )
+		return;
+
 	Real visionRange = powerTemplate->getViewObjectRange();
 	UnsignedInt visionDuration = powerTemplate->getViewObjectDuration();
 
