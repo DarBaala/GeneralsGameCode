@@ -593,6 +593,10 @@ namespace
 			{
 				MatchLog::event("rooms: the owner is now %d", n);
 				s_ownerNumber = n;
+				// TheSuperHackers @bugfix DarBaala 29/12/2026 The old owner may have left the room locked, for example at the results of a match.
+				// Counted as locked here, update() unlocks it for the game of this player.
+				if (n == s_myNumber)
+					s_locked = TRUE;
 				changed();
 			}
 		}
