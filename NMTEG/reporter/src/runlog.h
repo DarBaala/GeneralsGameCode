@@ -33,6 +33,13 @@ static const wchar_t *const LOG_LINES[] = {
     L"watchdog: the main thread made no progress for {n} s[ while loading]; the window was taken out of topmost and minimized; main thread: "
         L"[{at}[* < {at}]]",
     L"focus: display mode of the game: {n}x{n} at {n} Hz, result {n}, {n} ms",
+    L"The screen cannot show {n}x{n}, the game uses {n}x{n}",
+    L"No usable resolution in the options, the game uses {n}x{n} of the desktop",
+    L"resolution: the player keeps {n}x{n}",
+    L"resolution: {n}x{n} is not kept, {n}x{n} returns",
+    L"resolution: no answer for {n} s",
+    L"display: {n}x{n} to {n}x{n} {=done|FAILED}, display mode: {=a window|that of the desktop}",
+    L"display: {n}x{n} to {n}x{n} {=done|FAILED}, display mode: {n}x{n} at {n} Hz, result {n}",
     L"focus: {program} is in front, the game takes the front back, try {n}[, refused by Windows]",
     L"focus: lost to {program}, {=the player switched|taken too often|a program of Windows|the front did not come back|the window was minimized|?}, the game is in the task bar",
     L"focus: start, desktop {n}x{n} at {n} Hz, {program} is in front[ (the game)], show command {n}[, the window is minimized]",

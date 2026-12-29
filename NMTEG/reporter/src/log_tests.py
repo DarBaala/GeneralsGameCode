@@ -23,6 +23,7 @@ SAMPLES = {
     '%s, the game ends': [['memory limit: the game uses 6200 MB of its own memory, the limit is 6144 MB']],
     'watchdog: %s; main thread: %s': [['the main thread made no progress for 20 s; the window was taken out of topmost and minimized', 'ntdll.dll+0x9d5f4 < KERNELBASE.dll+0x1234 < zh_nmteg64.exe+0x77aa'],
                                       ['the main thread made no progress for 180 s while loading; the window was taken out of topmost and minimized', '0x00007FF612345678 (no module)']],
+    'display: %ux%u to %ux%u %s, display mode: %s': [['done', 'a window'], ['done', 'that of the desktop'], ['FAILED', '2560x1600 at 165 Hz, result -2'], ['done', '800x600 at 60 Hz, result 0']],
     'focus: display mode of the game: %s, %u ms': [['2560x1600 at 165 Hz, result 0']],
     'focus: %s is in front, the game takes the front back, try %d%s': [['explorer.exe', ''], ['unknown', ', refused by Windows']],
     'focus: lost to %s, %s, the game is in the task bar': [['Discord.exe', x] for x in ('the player switched', 'taken too often', 'a program of Windows', 'the front did not come back', 'the window was minimized', '?')],
@@ -106,7 +107,7 @@ def formats_of_the_game():
     for f in files:
         s = open(f, encoding='utf-8', errors='replace').read()
         name = os.path.basename(f)
-        calls = [m.end() for m in re.finditer(r'MatchLog::event\(\s*', s)]
+        calls = [m.end() for m in re.finditer(r'(?<!void )MatchLog::event\(\s*', s)]    # not a definition of it, as in the tests of the game
         if name == 'MatchLog.cpp': calls += [m.end() for m in re.finditer(r'\b(?:periodicLine|(?<!::)event)\((?=\s*")', s)]
         for i in calls:
             for t in first_argument(s, i): found.setdefault(t, name)
