@@ -265,11 +265,34 @@ namespace
 		return text;
 	}
 
+	/// The archive is there and nothing is wrong inside of it, but an antivirus or missing rights keep or kept the game from it.
+	Bool isUnreadable(const char *archiveName)
+	{
+		HANDLE handle = CreateFileA(archiveName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (handle == INVALID_HANDLE_VALUE)
+			return TRUE;
+		char head[4];
+		DWORD length = 0;
+		const BOOL isRead = ReadFile(handle, head, sizeof(head), &length, nullptr);
+		CloseHandle(handle);
+		if (!isRead)
+			return TRUE;
+		ArchiveFile *const archive = TheArchiveFileSystem->openArchiveFile(archiveName);	// it works now
+		delete archive;
+		return archive != nullptr;
+	}
+
 	/// An archive of the game that is not in use, although the game needs it.
 	void explainArchive(const char *name, const std::string &found, std::string &reason, std::wstring &message)
 	{
 		if (GetFileAttributesA(name) != INVALID_FILE_ATTRIBUTES)
 		{
+			if (isUnreadable(name))
+			{
+				reason = std::string("unreadable game file ") + name + found;
+				message = say(MenuText::START_ARCHIVE_UNREADABLE, name);
+				return;
+			}
 			reason = std::string("damaged game file ") + name + " (is no archive)" + found;
 			message = say(MenuText::START_ARCHIVE_BROKEN, name) + say(MenuText::START_CLEAN_GAME);
 			return;
