@@ -5372,6 +5372,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferBool(&m_isBlocked);
 		xfer->xferBool(&m_isBlockedAndStuck);
 	}
+	else if (xfer->getXferMode() == XFER_LOAD && m_waitingForPath)
+	{
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 A save game does not say whether the unit is moving. A unit that waits for
+		// its path has no goal for its locomotor yet, so it looked parked and was sent out of the way of the others. That took
+		// its path away, and its order ended.
+		m_isMoving = TRUE;
+	}
 
 }
 
