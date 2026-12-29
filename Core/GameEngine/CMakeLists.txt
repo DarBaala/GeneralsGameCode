@@ -46,6 +46,8 @@ set(GAMEENGINE_SRC
     Include/Common/FileSystem.h
     Include/Common/FramePacer.h
     Include/Common/FrameRateLimit.h
+    Include/Common/FocusGuard.h
+    Include/Common/FocusLogic.h
     Include/Common/FrameProfile.h
     Include/Common/FileCacheWarmer.h
     Include/Common/FrameShots.h
@@ -688,6 +690,7 @@ set(GAMEENGINE_SRC
 #    Source/Common/System/CriticalSection.cpp
 #    Source/Common/System/DataChunk.cpp
     Source/Common/System/CrashRecord.cpp
+    Source/Common/System/FocusGuard.cpp
     Source/Common/System/MatchLog.cpp
     Source/Common/System/CrashRecordGame.cpp
     Source/Common/System/Debug.cpp

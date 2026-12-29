@@ -753,6 +753,9 @@ static bool _DisplayModeChanged = false;
 static int _WantedDisplayWidth = 0;		// 0 when the game wants the desktop mode
 static int _WantedDisplayHeight = 0;
 static int _DisplayModeAppActive = -1;	// -1 before the first activation message, then 0 or 1
+static unsigned long long _DisplayModeChangeTime = 0;	// GetTickCount64 of the last change to a mode of the game: its begin, then its end
+static DEVMODE _DisplayModeAsked = { 0 };	// the last change, for the log
+static long _DisplayModeResult = 0;
 
 static void Restore_Desktop_Display_Mode()
 {
@@ -769,6 +772,27 @@ static bool Is_Game_In_Foreground(HWND hwnd)
 		return _DisplayModeAppActive == 1;
 	}
 	return ::GetForegroundWindow() == hwnd && !::IsIconic(hwnd);
+}
+
+// TheSuperHackers @bugfix DarBaala 29/12/2026 Without a rate Windows takes its own choice, often 60 Hz, and a fast monitor
+// changes the rate together with the resolution. Returns the rate of the desktop or the next lower one, 0 when there is none.
+static DWORD Find_Refresh_Rate(const char *device, int width, int height)
+{
+	DEVMODE mode = { 0 };
+	mode.dmSize = sizeof(mode);
+	if (!::EnumDisplaySettings(device, ENUM_CURRENT_SETTINGS, &mode)) {
+		return 0;
+	}
+	const DWORD desktop = mode.dmDisplayFrequency;
+	const DWORD bits = mode.dmBitsPerPel;
+	DWORD best = 0;
+	for (DWORD i = 0; ::EnumDisplaySettings(device, i, &mode); ++i) {
+		if ((int)mode.dmPelsWidth == width && (int)mode.dmPelsHeight == height && mode.dmBitsPerPel == bits &&
+				(mode.dmDisplayFlags & DM_INTERLACED) == 0 && mode.dmDisplayFrequency <= desktop && mode.dmDisplayFrequency > best) {
+			best = mode.dmDisplayFrequency;
+		}
+	}
+	return best > 1 ? best : 0;	// 0 and 1 stand for the default of the hardware
 }
 
 static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
@@ -796,8 +820,26 @@ static void Set_Fullscreen_Display_Mode(HWND hwnd, int width, int height)
 	dm.dmPelsWidth = width;
 	dm.dmPelsHeight = height;
 	dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
-	if (::ChangeDisplaySettingsEx(mi.szDevice, &dm, nullptr, CDS_FULLSCREEN, nullptr) == DISP_CHANGE_SUCCESSFUL) {
+	_DisplayModeChangeTime = ::GetTickCount64();	// messages can come during the change as well
+	dm.dmDisplayFrequency = Find_Refresh_Rate(mi.szDevice, width, height);
+	if (dm.dmDisplayFrequency != 0) {
+		dm.dmFields |= DM_DISPLAYFREQUENCY;
+	}
+	_DisplayModeResult = ::ChangeDisplaySettingsEx(mi.szDevice, &dm, nullptr, CDS_FULLSCREEN, nullptr);
+	if (_DisplayModeResult != DISP_CHANGE_SUCCESSFUL && dm.dmDisplayFrequency != 0) {
+		dm.dmDisplayFrequency = 0;
+		dm.dmFields &= ~DM_DISPLAYFREQUENCY;
+		_DisplayModeResult = ::ChangeDisplaySettingsEx(mi.szDevice, &dm, nullptr, CDS_FULLSCREEN, nullptr);
+	}
+	_DisplayModeAsked = dm;
+	_DisplayModeChangeTime = ::GetTickCount64();
+	if (_DisplayModeResult == DISP_CHANGE_SUCCESSFUL) {
 		_DisplayModeChanged = true;
+		// TheSuperHackers @bugfix DarBaala 29/12/2026 Windows can hand out the message that the game is in the background during
+		// the change. The desktop would keep the resolution of the game then.
+		if (_DisplayModeAppActive == 0) {
+			Restore_Desktop_Display_Mode();
+		}
 	} else {
 		WWDEBUG_SAY(("Display mode %dx%d is not supported, keeping the desktop mode", width, height));
 	}
@@ -822,10 +864,21 @@ void DX8Wrapper::Restore_Display_Mode_After_Crash()
 	Restore_Desktop_Display_Mode();
 }
 
-// For WinMain, which does not include this header.
+// For FocusGuard, which does not include this header.
 void DX8Wrapper_Set_Display_Mode_Active(bool active)
 {
 	DX8Wrapper::Set_Display_Mode_Active(active);
+}
+
+unsigned long long DX8Wrapper_Get_Display_Mode_Change_Time()
+{
+	return _DisplayModeChangeTime;
+}
+
+void DX8Wrapper_Describe_Display_Mode(char *text, size_t size)
+{
+	snprintf(text, size, "%ux%u at %u Hz, result %ld", _DisplayModeAsked.dmPelsWidth, _DisplayModeAsked.dmPelsHeight,
+		_DisplayModeAsked.dmDisplayFrequency, _DisplayModeResult);
 }
 
 void DX8Wrapper::Resize_And_Position_Window()

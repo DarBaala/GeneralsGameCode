@@ -69,6 +69,7 @@
 #include "MiniDumper/MiniDumper.h"
 #endif
 #include "Common/CrashRecord.h"
+#include "Common/FocusGuard.h"
 #include "Common/GameChoice.h"
 #include "W3DDevice/GameClient/StartScreen.h"
 #include "Common/MatchLog.h"
@@ -295,23 +296,6 @@ static const char *messageToString(unsigned int message)
 }
 #endif
 
-// The renderer presents fullscreen as a borderless topmost window, which Windows does not minimize by itself like it
-// did with exclusive fullscreen. Without this the game stays above everything after Alt+Tab or the Windows key.
-// TheSuperHackers @bugfix The display mode of the game belongs to dx8wrapper.cpp, which takes it back while the game
-// is in the background and sets it again when the game is active, also when the game was not active at its start.
-extern void DX8Wrapper_Set_Display_Mode_Active(bool active);
-
-static void updateFullscreenActivation( HWND hWnd, Bool active )
-{
-	DX8Wrapper_Set_Display_Mode_Active( active != FALSE );
-
-	if( gInitializing || TheGlobalData == nullptr || TheGlobalData->m_windowed || TheGlobalData->m_headless )
-		return;
-
-	if( !active )
-		ShowWindow( hWnd, SW_SHOWMINNOACTIVE );
-}
-
 // WndProc ====================================================================
 /** Window Procedure */
 //=============================================================================
@@ -337,6 +321,9 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 		sprintf(testString,"\n%d: %s (%X,%X)", msgCount++,messageToString(message), wParam, lParam);
 		OutputDebugString(testString);
 #endif
+
+		if( FocusGuard::onMessage( hWnd, message, wParam ) )
+			return 0;
 
 		// handle all window messages
 		switch( message )
@@ -514,7 +501,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 					if (TheGameEngine)
 						TheGameEngine->setIsActive(isWinMainActive);
 
-					updateFullscreenActivation( hWnd, isWinMainActive );
+					FocusGuard::setActive( hWnd, isWinMainActive, (DWORD)lParam );
 
 					if (isWinMainActive)
 					{
@@ -816,6 +803,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	ApplicationHWnd = hWnd;
 	CrashRecord::setWindow(hWnd);
 	gInitializing = false;
+	FocusGuard::start(hWnd, nCmdShow);
 	StartScreen::showCover(FALSE);
 	if (!runWindowed) {
 		gDoPaint = false;
