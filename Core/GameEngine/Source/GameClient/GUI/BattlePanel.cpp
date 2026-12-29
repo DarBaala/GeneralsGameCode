@@ -96,7 +96,10 @@ static const Real COLUMN_GAP = 17.0f;		///< with the line that stands for column
 static const Real POWER_NAME_GAP = 10.0f;
 static const Real POWER_NAME_MIN = 112.0f;	///< less is no room for a name
 static const Real POWER_NAME_MAX = 176.0f;
-static const Real POWER_HINT_WIDTH = 300.0f;	///< kept free beside the buttons for the words about missing powers
+static const Real CARD_WIDTH = 380.0f;	///< kept free beside the buttons for the card about missing powers
+static const Real CARD_WIDTH_NARROW = 340.0f;	///< the same in the narrow panel
+static const Real CARD_PICTURE_WIDTH = 128.0f;
+static const Real CARD_PICTURE_HEIGHT = 105.0f;
 static const Real SWITCH_NAME_WIDTH = 200.0f;
 static const Real POINTS_WIDTH = 204.0f;
 static const Real EMBLEM_SIZE = 124.0f;
@@ -123,6 +126,8 @@ static const Color RED = (Color)0xFFFF5B45;
 static const Color DISC = (Color)0xFF0A121B;
 
 enum { MAX_COMMANDS = MAX_COMMANDS_PER_SET, MAX_PLAYER_BUTTONS = 8 };
+
+static MenuText::Id getForm(Int count, MenuText::Id one, MenuText::Id few, MenuText::Id many);
 
 namespace
 {
@@ -201,7 +206,7 @@ struct Arrangement
 	UnsignedInt upgrades;
 	Bool watchedUnit;			///< the picture of the selected thing beside the players
 	Helper helper;
-	Bool powerHint;				///< words about bought powers that have no button
+	Bool powerCard;				///< about bought powers that have no button
 
 	Bool isWatching() const { return content == PLAYERS || content == PLAYER; }
 
@@ -209,7 +214,7 @@ struct Arrangement
 	{
 		return width == other.width && height == other.height && low == other.low && content == other.content
 			&& commands == other.commands && upgrades == other.upgrades && watchedUnit == other.watchedUnit
-			&& helper == other.helper && powerHint == other.powerHint;
+			&& helper == other.helper && powerCard == other.powerCard;
 	}
 };
 Arrangement s_arrangement;
@@ -217,7 +222,7 @@ Real s_divider = 0.0f;								///< between the selected thing and its commands
 std::vector<Real> s_columnLines;			///< x of the lines that stand for columns without a button
 Real s_wordsX = 0.0f;									///< the words begin right of the picture and the small cells
 Real s_powerNameWidth = 0.0f;					///< of the names beside the powers of a helper, 0 without room for them
-Real s_powerHintX = 0.0f;
+Real s_powerCardX = 0.0f;
 
 GameWindow *find(const char *name)
 {
@@ -641,19 +646,46 @@ Helper getHelper(const Selection &selection)
 	return object->getCommandSetString().isNotEmpty() ? POWERS : SWITCH;
 }
 
-/// What the page of the powers says beside or instead of its buttons.
-struct PowerHint
+/// The card on the page of the powers: which unit or building the powers without a button need, and where it comes from.
+struct PowerCard
 {
-	MenuText::Id text;		///< MenuText::COUNT: nothing is missing
-	UnicodeString names;	///< of the units or buildings that carry the missing powers
+	enum State { NOTHING, WORDS, NEEDED, UNDER_WAY };		///< WORDS: they cannot be used, and nothing that can be built helps
+	enum MakerState { MAKER_GONE, MAKER_SOON, MAKER_READY };
+
+	State state;
+	const ThingTemplate *thing;
+	const Image *image;						///< null: a card without a picture
+	const ThingTemplate *maker;		///< builds the thing, null when nobody is known
+	MakerState makerState;
+	Int cost, seconds, percent;
+	UnicodeString others;					///< the names of the other things
+	Bool needsAll;								///< the others are needed too, not instead
 };
-PowerHint s_powerHint = { MenuText::COUNT, UnicodeString::TheEmptyString };
+PowerCard s_powerCard = { PowerCard::NOTHING };
 
 typedef std::vector<const ThingTemplate *> ThingList;
-ThingList s_buildable;		///< what the player of the open page can build, empty while the page is closed
+/// A build button that the player of the open page can come to.
+struct Offer
+{
+	const ThingTemplate *maker;
+	const CommandButton *button;
+};
+ThingList s_buildable;														///< what this player can build, empty while the page is closed
+std::vector<Offer> s_offers;											///< the same with the makers
+std::map<Int, ThingList> s_powerCarriers;					///< for each type of power, looked up once while the page is open
 Int s_carriedPowers = -1;	///< a bit for each button of the open page whose power something on the field carries, -1 while it is closed
 
-void addBuildable(const AsciiString &setName)
+void closePowerCard()
+{
+	s_powerCard.state = PowerCard::NOTHING;
+	s_powerCard.others.clear();
+	s_buildable.clear();	// the next match may have other rules
+	s_offers.clear();
+	s_powerCarriers.clear();
+	s_carriedPowers = -1;
+}
+
+void addBuildable(const ThingTemplate *maker, const AsciiString &setName)
 {
 	const CommandSet *set = setName.isNotEmpty() ? TheControlBar->findCommandSet(setName) : nullptr;
 	for (Int i = 0; set != nullptr && i < MAX_COMMANDS_PER_SET; ++i)
@@ -663,10 +695,12 @@ void addBuildable(const AsciiString &setName)
 			|| (command->getCommandType() != GUI_COMMAND_UNIT_BUILD && command->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT))
 			continue;
 		const ThingTemplate *thing = command->getThingTemplate();
-		if (thing == nullptr || thing->getBuildable() == BSTATUS_NO || thing->getBuildable() == BSTATUS_ONLY_BY_AI
-			|| std::find(s_buildable.begin(), s_buildable.end(), thing) != s_buildable.end())
+		if (thing == nullptr || thing->getBuildable() == BSTATUS_NO || thing->getBuildable() == BSTATUS_ONLY_BY_AI)
 			continue;
-		s_buildable.push_back(thing);
+		const Offer offer = { maker, command };
+		s_offers.push_back(offer);
+		if (std::find(s_buildable.begin(), s_buildable.end(), thing) == s_buildable.end())
+			s_buildable.push_back(thing);
 	}
 }
 
@@ -674,15 +708,15 @@ void addBuildable(const ThingTemplate *maker)
 {
 	if (maker == nullptr)
 		return;
-	addBuildable(maker->friend_getCommandSetString());
+	addBuildable(maker, maker->friend_getCommandSetString());
 	const ModuleInfo &modules = maker->getBehaviorModuleInfo();
 	for (Int i = 0; i < modules.getCount(); ++i)
 	{
 		if (modules.getNthName(i).compareNoCase("CommandSetUpgrade") != 0)
 			continue;
 		const CommandSetUpgradeModuleData *data = static_cast<const CommandSetUpgradeModuleData *>(modules.getNthData(i));
-		addBuildable(data->m_newCommandSet);
-		addBuildable(data->m_newCommandSetAlt);
+		addBuildable(maker, data->m_newCommandSet);
+		addBuildable(maker, data->m_newCommandSetAlt);
 	}
 }
 
@@ -728,6 +762,21 @@ Bool contains(const ThingList &list, const ThingTemplate *thing)
 	return FALSE;
 }
 
+/// What the player of the open page can build and what carries this power then.
+const ThingList &getCarriers(SpecialPowerType type)
+{
+	const std::map<Int, ThingList>::const_iterator found = s_powerCarriers.find(type);
+	if (found != s_powerCarriers.end())
+		return found->second;
+	ThingList &carriers = s_powerCarriers[type];
+	for (size_t i = 0; i < s_buildable.size(); ++i)
+	{
+		if (hasPower(s_buildable[i], type))
+			carriers.push_back(s_buildable[i]);
+	}
+	return carriers;
+}
+
 /// Not one of the powers that this general has from the first second, or that come with a rank.
 Bool isBought(const Player *player, ScienceType science)
 {
@@ -740,36 +789,53 @@ Bool isBought(const Player *player, ScienceType science)
 	return std::find(own.begin(), own.end(), science) == own.end();
 }
 
-struct UnderWay
+/// What there is on the field of the things that the card is about.
+struct FieldSearch
 {
 	const ThingList *wanted;
-	const ThingTemplate *found;
+	const ThingTemplate *underWay;	///< one of the wanted things that is being built or waits in a queue
+	Int percent;
+	std::vector<PowerCard::MakerState> makers;	///< for each of s_offers
 };
 
-/// One of the wanted things is being built or waits in a queue.
-void findUnderWay(Object *object, void *userData)
+void searchField(Object *object, void *userData)
 {
-	UnderWay &search = *(UnderWay *)userData;
-	if (search.found != nullptr || object->isEffectivelyDead())
+	FieldSearch &search = *(FieldSearch *)userData;
+	if (object->isEffectivelyDead() || object->testStatus(OBJECT_STATUS_SOLD))
 		return;
-	if (object->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+	const ThingTemplate *thing = object->getTemplate();
+	const Bool isReady = !object->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
+	for (size_t i = 0; i < s_offers.size(); ++i)
 	{
-		if (contains(*search.wanted, object->getTemplate()))
-			search.found = object->getTemplate();
+		if (search.makers[i] != PowerCard::MAKER_READY && contains(*search.wanted, s_offers[i].button->getThingTemplate()) && thing->isEquivalentTo(s_offers[i].maker))
+			search.makers[i] = isReady ? PowerCard::MAKER_READY : PowerCard::MAKER_SOON;
+	}
+	if (!isReady)
+	{
+		const Int percent = (Int)object->getConstructionPercent();
+		if (contains(*search.wanted, thing) && (search.underWay == nullptr || percent > search.percent))
+		{
+			search.underWay = thing;
+			search.percent = percent;
+		}
 		return;
 	}
 	const ProductionUpdateInterface *production = object->getProductionUpdateInterface();
 	for (const ProductionEntry *entry = production != nullptr ? production->firstProduction() : nullptr; entry != nullptr; entry = production->nextProduction(entry))
 	{
-		if (entry->getProductionObject() != nullptr && contains(*search.wanted, entry->getProductionObject()))
-			search.found = entry->getProductionObject();
+		const Int percent = (Int)entry->getPercentComplete();
+		if (entry->getProductionObject() != nullptr && contains(*search.wanted, entry->getProductionObject()) && (search.underWay == nullptr || percent > search.percent))
+		{
+			search.underWay = entry->getProductionObject();
+			search.percent = percent;
+		}
 	}
 }
 
-/// "A, B or C". Things with the same name are named once.
-UnicodeString joinNames(const ThingList &things, const WideChar *last)
+/// "A, B, C" without the shown thing. Things with the same name are named once.
+UnicodeString joinOthers(const ThingList &things, const ThingTemplate *shown)
 {
-	std::vector<UnicodeString> names;
+	std::vector<UnicodeString> names(1, shown->getDisplayName());
 	for (size_t i = 0; i < things.size(); ++i)
 	{
 		const UnicodeString &name = things[i]->getDisplayName();
@@ -777,24 +843,26 @@ UnicodeString joinNames(const ThingList &things, const WideChar *last)
 			names.push_back(name);
 	}
 	UnicodeString text;
-	for (size_t i = 0; i < names.size(); ++i)
+	for (size_t i = 1; i < names.size(); ++i)
 	{
-		if (i > 0)
-			text.concat(i + 1 == names.size() ? last : L", ");
+		if (i > 1)
+			text.concat(L", ");
 		text.concat(names[i]);
 	}
 	return text;
 }
 
 /// TheSuperHackers @feature DarBaala 29/12/2026 Powers that are bought, but that nothing on the field carries, have no button.
-/// The page then says which unit or building they need, found in the rules of the game. Only looks, changes nothing in the match.
-PowerHint findPowerHint(const Object *helper, Bool hasButtons)
+/// The page then shows which unit or building they need, found in the rules of the game. Only looks, changes nothing in the match.
+void findPowerCard(const Object *helper, Bool hasButtons)
 {
-	PowerHint hint = { MenuText::COUNT, UnicodeString::TheEmptyString };
+	PowerCard &card = s_powerCard;
+	card.state = PowerCard::NOTHING;
+	card.others.clear();
 	Player *player = helper->getControllingPlayer();
 	const CommandSet *set = TheControlBar->findCommandSet(helper->getCommandSetString());
 	if (set == nullptr || player == nullptr || player != ThePlayerList->getLocalPlayer() || player->isPlayerObserver())
-		return hint;
+		return;
 	if (s_buildable.empty())
 		findBuildable(player);
 
@@ -820,11 +888,12 @@ PowerHint findPowerHint(const Object *helper, Bool hasButtons)
 		if (!isBought(player, power->getRequiredScience()))
 			continue;
 
+		const ThingList &all = getCarriers(power->getSpecialPowerType());
 		ThingList carriers;
-		for (size_t k = 0; k < s_buildable.size(); ++k)
+		for (size_t k = 0; k < all.size(); ++k)
 		{
-			if (player->allowedToBuild(s_buildable[k]) && hasPower(s_buildable[k], power->getSpecialPowerType()))
-				carriers.push_back(s_buildable[k]);
+			if (player->allowedToBuild(all[k]))
+				carriers.push_back(all[k]);
 		}
 		if (carriers.empty())
 		{
@@ -852,28 +921,42 @@ PowerHint findPowerHint(const Object *helper, Bool hasButtons)
 	if (isFirst)
 	{
 		if (!isNamed && !hasButtons)
-			hint.text = MenuText::PANEL_POWERS_NO_CARRIER;
-		return hint;
+			card.state = PowerCard::WORDS;
+		return;
 	}
 
-	UnderWay search = { &common, nullptr };
-	player->iterateObjects(findUnderWay, &search);
-	if (search.found != nullptr)
+	card.needsAll = common.empty();
+	const ThingList &wanted = card.needsAll ? together : common;
+	FieldSearch search = { &wanted, nullptr, 0 };
+	search.makers.resize(s_offers.size(), PowerCard::MAKER_GONE);
+	player->iterateObjects(searchField, &search);
+
+	// what is under way, otherwise what can be built at once, otherwise the first
+	const Offer *best = nullptr;
+	card.makerState = PowerCard::MAKER_GONE;
+	for (size_t i = 0; i < s_offers.size(); ++i)
 	{
-		hint.text = MenuText::PANEL_POWERS_SOON;
-		hint.names = search.found->getDisplayName();
+		const ThingTemplate *thing = s_offers[i].button->getThingTemplate();
+		if (search.underWay != nullptr ? !thing->isEquivalentTo(search.underWay) : !contains(wanted, thing))
+			continue;
+		if (best != nullptr && search.makers[i] <= card.makerState)
+			continue;
+		best = &s_offers[i];
+		card.makerState = search.makers[i];
 	}
-	else if (!common.empty())
-	{
-		hint.text = hasButtons ? MenuText::PANEL_POWERS_NEED_MORE : MenuText::PANEL_POWERS_NEED;
-		hint.names = joinNames(common, MenuText::get(MenuText::PANEL_OR));
-	}
-	else
-	{
-		hint.text = MenuText::PANEL_POWERS_NEED_ALL;
-		hint.names = joinNames(together, L", ");
-	}
-	return hint;
+	card.state = search.underWay != nullptr ? PowerCard::UNDER_WAY : PowerCard::NEEDED;
+	card.thing = search.underWay != nullptr ? search.underWay : best != nullptr ? (const ThingTemplate *)best->button->getThingTemplate() : wanted[0];
+	card.maker = best != nullptr ? best->maker : nullptr;
+	card.percent = clamp(0, search.percent, 100);
+	card.cost = card.thing->calcCostToBuild(player);
+	card.seconds = (card.thing->calcTimeToBuild(player) + LOGICFRAMES_PER_SECOND - 1) / LOGICFRAMES_PER_SECOND;
+	card.image = card.thing->getSelectedPortraitImage();
+	if (card.image == nullptr)
+		card.image = card.thing->getButtonImage();
+	if (card.image == nullptr && best != nullptr)
+		card.image = best->button->getButtonImage();
+	if (search.underWay == nullptr || card.needsAll)
+		card.others = joinOthers(wanted, card.thing);
 }
 
 /// A disguised thing of an enemy shows what it pretends to be.
@@ -1136,6 +1219,108 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 	}
 }
 
+struct CardLine
+{
+	UnicodeString text;
+	Real size;
+	MenuStyle::Weight weight;
+	Color color;
+};
+
+void addLine(std::vector<CardLine> &lines, const UnicodeString &text, Real size, MenuStyle::Weight weight, Color color)
+{
+	const CardLine line = { text, size, weight, color };
+	lines.push_back(line);
+}
+
+UnicodeString insertName(MenuText::Id id, const UnicodeString &name)
+{
+	UnicodeString text;
+	text.format(MenuText::get(id), name.str());
+	return text;
+}
+
+/// Picture, name, maker, price and time. Smaller beside buttons.
+void drawPowerCard(const Page &page)
+{
+	const PowerCard &card = s_powerCard;
+	const Bool isSmall = s_arrangement.commands != 0;
+	const Real top = down(page, CONTENT_TOP);
+	Real x = s_powerCardX;
+	if (isSmall)
+		drawVertical(page, x - PADDING, CONTENT_TOP, CONTENT_HEIGHT);
+
+	if (card.image != nullptr)
+	{
+		const Real width = isSmall ? CARD_PICTURE_WIDTH : PORTRAIT_WIDTH;
+		const Real height = isSmall ? CARD_PICTURE_HEIGHT : CONTENT_HEIGHT;
+		Box box;
+		box.x = page.pixelX(x);
+		box.y = page.pixelY(top);
+		box.width = page.pixelX(x + width) - box.x;
+		box.height = page.pixelY(top + height) - box.y;
+		drawPicture(card.image, box, MenuStyle::WHITE, FALSE);
+		drawFrame(box, page.pixels(1.0f), EDGE);
+		x += width + (isSmall ? 14.0f : 24.0f);
+	}
+
+	const Real big = isSmall ? 20.0f : 27.0f;
+	const Real middle = isSmall ? 17.0f : 21.0f;
+	const Real little = isSmall ? 16.0f : 18.0f;
+	std::vector<CardLine> lines;
+	if (isSmall && card.state == PowerCard::NEEDED)
+		addLine(lines, MenuText::get(MenuText::PANEL_CARD_REST), little, MenuStyle::REGULAR, SOFT);
+	addLine(lines, insertName(card.state == PowerCard::UNDER_WAY ? MenuText::PANEL_CARD_UNDER_WAY : MenuText::PANEL_CARD_NEED, card.thing->getDisplayName()),
+		big, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	if (card.state == PowerCard::UNDER_WAY)
+	{
+		UnicodeString done;
+		done.format(MenuText::get(MenuText::PANEL_CARD_DONE), card.percent);
+		addLine(lines, done, middle, MenuStyle::REGULAR, SIGN_COLOR);
+		addLine(lines, MenuText::get(MenuText::PANEL_CARD_SOON), little, MenuStyle::REGULAR, SOFT);
+	}
+	else
+	{
+		UnicodeString price;
+		price.format(MenuText::get(getForm(card.seconds, MenuText::PANEL_CARD_PRICE_ONE, MenuText::PANEL_CARD_PRICE_FEW, MenuText::PANEL_CARD_PRICE_MANY)),
+			makeAmount(card.cost).str(), card.seconds);
+		const Bool isMakerMissing = card.maker != nullptr && card.maker->isKindOf(KINDOF_STRUCTURE) && card.makerState == PowerCard::MAKER_GONE;
+		if (isMakerMissing)	// the price belongs to the name above it, not to the building that comes first
+			addLine(lines, price, little, MenuStyle::REGULAR, SOFT);
+		if (card.maker != nullptr)
+		{
+			UnicodeString maker = card.maker->getDisplayName();
+			if (card.makerState == PowerCard::MAKER_SOON)
+				maker = insertName(MenuText::PANEL_CARD_MAKER_SOON, maker);
+			else if (card.makerState == PowerCard::MAKER_GONE && !isMakerMissing)
+				maker = insertName(MenuText::PANEL_CARD_MAKER_GONE, maker);
+			addLine(lines, insertName(isMakerMissing ? MenuText::PANEL_CARD_FIRST : card.maker->isKindOf(KINDOF_STRUCTURE) ? MenuText::PANEL_CARD_WHERE : MenuText::PANEL_CARD_WHO, maker),
+				middle, MenuStyle::REGULAR, isMakerMissing ? MenuStyle::ACCENT : SIGN_COLOR);
+		}
+		if (!isMakerMissing)
+			addLine(lines, price, little, MenuStyle::REGULAR, SOFT);
+	}
+	if (!card.others.isEmpty())
+		addLine(lines, insertName(card.needsAll ? MenuText::PANEL_CARD_ALSO : MenuText::PANEL_CARD_OR, card.others), little, MenuStyle::REGULAR, SOFT);
+
+	// long names take more lines, then everything gets smaller until it fits
+	const Real width = getRight() - PADDING - x;
+	const Real gap = isSmall ? 0.0f : 4.0f;
+	Real part = 1.0f;
+	Real height = 0.0f;
+	for (; ; part -= 0.05f)
+	{
+		height = gap * (Real)(lines.size() - 1);
+		for (size_t i = 0; i < lines.size(); ++i)
+			height += page.paragraphHeight(lines[i].text, width, lines[i].size * part, lines[i].weight);
+		if (height <= CONTENT_HEIGHT + 10.0f || part < 0.7f)
+			break;
+	}
+	Real y = top - 5.0f;
+	for (size_t i = 0; i < lines.size(); ++i)
+		y += page.paragraph(lines[i].text, x, y, width, lines[i].size * part, lines[i].weight, lines[i].color) + gap;
+}
+
 /// The powers of a general have a title and names instead of a picture, a name and health.
 void drawHelper(const Page &page, const Selection &selection)
 {
@@ -1152,18 +1337,10 @@ void drawHelper(const Page &page, const Selection &selection)
 		return;
 	}
 	page.text(MenuText::get(MenuText::PANEL_POWERS), x, top - 5.0f, s_divider - PADDING - x, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	if (s_arrangement.powerHint)
-	{
-		UnicodeString text;
-		text.format(MenuText::get(s_powerHint.text), s_powerHint.names.str());
-		const Real hintWidth = getRight() - PADDING - s_powerHintX;
-		Real size = 17.0f;
-		while (size > 13.0f && page.paragraphHeight(text, hintWidth, size, MenuStyle::REGULAR) > CONTENT_HEIGHT + 10.0f)
-			size -= 1.0f;
-		if (s_arrangement.commands != 0)
-			drawVertical(page, s_powerHintX - PADDING, CONTENT_TOP, CONTENT_HEIGHT);
-		page.paragraph(text, s_powerHintX, top - 4.0f, hintWidth, size, MenuStyle::REGULAR, SIGN_COLOR);
-	}
+	if (s_powerCard.state == PowerCard::WORDS)
+		page.paragraph(MenuText::get(MenuText::PANEL_POWERS_NO_CARRIER), textX, top - 4.0f, textWidth, 17.0f, MenuStyle::REGULAR, SIGN_COLOR);
+	else if (s_arrangement.powerCard)
+		drawPowerCard(page);
 	else if (s_arrangement.commands == 0)
 		page.paragraph(MenuText::get(MenuText::PANEL_NO_POWERS), textX, top - 4.0f, textWidth, 17.0f, MenuStyle::REGULAR, SOFT);
 	if (s_powerNameWidth <= 0.0f)
@@ -1797,14 +1974,10 @@ Arrangement getWantedArrangement()
 	const Selection selection = getSelection();
 	wanted.helper = wanted.content == COMMANDS || wanted.content == NOTHING ? getHelper(selection) : NO_HELPER;
 	if (wanted.helper == POWERS)
-		s_powerHint = findPowerHint(selection.object, wanted.commands != 0);
+		findPowerCard(selection.object, wanted.commands != 0);
 	else
-	{
-		s_powerHint.text = MenuText::COUNT;
-		s_buildable.clear();	// the next match may have other rules
-		s_carriedPowers = -1;
-	}
-	wanted.powerHint = s_powerHint.text != MenuText::COUNT;
+		closePowerCard();
+	wanted.powerCard = s_powerCard.state == PowerCard::NEEDED || s_powerCard.state == PowerCard::UNDER_WAY;
 	return wanted;
 }
 
@@ -1821,13 +1994,13 @@ void placePowers(const Page &page)
 	for (Int i = 0; i < s_slots; ++i)
 		count += s_arrangement.commands >> i & 1;
 	const Int columns = (count + 1) / 2;
-	const Real room = getRight() - PADDING - left - (s_arrangement.powerHint && count > 0 ? POWER_HINT_WIDTH + PADDING : 0.0f);
+	const Real room = getRight() - PADDING - left - (s_arrangement.powerCard && count > 0 ? (s_slots > 14 ? CARD_WIDTH : CARD_WIDTH_NARROW) + PADDING : 0.0f);
 	const Real cell = room / (Real)max(1, columns);
 	s_powerNameWidth = min(POWER_NAME_MAX, cell - width - POWER_NAME_GAP - PADDING);
 	if (s_powerNameWidth < POWER_NAME_MIN)
 		s_powerNameWidth = 0.0f;
 	const Real step = s_powerNameWidth > 0.0f ? width + POWER_NAME_GAP + s_powerNameWidth + PADDING : width + COMMAND_GAP;
-	s_powerHintX = count > 0 ? left + (Real)columns * step + PADDING : left;
+	s_powerCardX = count > 0 ? left + (Real)columns * step + PADDING : left;
 	Int n = 0;
 	for (Int i = 0; i < s_slots; ++i)
 	{
@@ -2411,6 +2584,7 @@ void forget()
 	s_isPutAway = FALSE;
 	s_saved.clear();
 	forgetShortcuts();
+	closePowerCard();
 	BattlePoints::forget();
 	s_descriptionName = s_descriptionCost = nullptr;
 	s_opener = nullptr;
