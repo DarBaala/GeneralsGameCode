@@ -378,6 +378,26 @@ def until(h, code, want, wait):
     return None
 
 
+def test_links(out, repeats):
+    """Every member that is told "joined" is told "connected" too, however early the first keepalive comes."""
+    tt = ["--test-transport"]
+    A, B = (Helper(n, tt + ident(out, n), out) for n in ("lA", "lB"))
+    try:
+        A.hello(); B.hello()
+        A.send("create"); m = A.expect(r"room (\w{6}) 1 1$"); code = m.group(1) if m else ""; CODES.append(code)
+        bad = 0
+        for i in range(repeats):
+            B.send("join " + code)
+            if not B.expect(r"room %s 2 1$" % code):
+                bad += 1; break
+            if not B.expect(r"peer 1 connected", 6):
+                bad += 1
+            B.send("leave"); B.expect(r"closed left$", 10); time.sleep(2.5)  # soon enough to leave while an update of the room is on its way
+        check("links: the game is told of the link after each of %d joins" % repeats, code and not bad, "%d missing" % bad)
+    finally:
+        A.stop(); B.stop()
+
+
 def test_open(out):
     """Open rooms with real Epic lobbies; every test helper marks its rooms, so players never see them."""
     tt = ["--test-transport"]
@@ -952,7 +972,7 @@ if __name__ == "__main__":
     ap.add_argument("--exe", required=True)
     ap.add_argument("--config", default="")  # not needed for epicout
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", default="", help="main, offline, open (list of open rooms), owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
+    ap.add_argument("--only", default="", help="main, offline, open (list of open rooms), links (--repeats), owner (6 min), epicout (4 min, --case), idfile, mesh (--repeats), repairs (--repeats), p2p (real EOS P2P, direct and relay), long (--minutes)")
     ap.add_argument("--minutes", type=int, default=75)
     ap.add_argument("--repeats", type=int, default=10)
     ap.add_argument("--case", default="", help="repairs: only missjoin, missjoin-owner or droptry; epicout: only match, nolink or nomatch")
@@ -965,6 +985,8 @@ if __name__ == "__main__":
         test_main(ARGS.out)
     if ARGS.only in ("", "offline"):
         test_offline(ARGS.out)
+    if ARGS.only == "links":
+        test_links(ARGS.out, ARGS.repeats)
     if ARGS.only == "open":
         test_open(ARGS.out)
     if ARGS.only == "owner":

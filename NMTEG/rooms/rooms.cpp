@@ -324,7 +324,7 @@ static void resetRoom()
 	g_leftAt.clear(); g_memberChangeAt = 0; g_hiddenMember.clear(); g_hiddenOver = false; g_dropTryPeer = 0;
 	g_joinChecked = false; g_numberRetried = false;
 	g_lockAttr = g_wantLock = false; g_owner.clear(); g_members.clear(); g_memberTestPort.clear();
-	g_lobbyDirty = false; g_wasOwner = false; g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear();
+	g_lobbyDirty = false; g_wasOwner = false; g_updBusy = g_updDirty = false; g_updFails = 0; g_updRetryAt = 0; g_needVer = false; g_kicked.clear(); // the answer to an update of the old room is ignored (g_gen), so it cannot end "busy"
 	g_lost = false; g_lostClosed = false; g_linkedAt = 0; g_lostTold = false;
 	if (g_search) { EOS_LobbySearch_Release(g_search); g_search = nullptr; }
 	if (N && g_me) { EOS_P2P_CloseConnectionsOptions o = {}; o.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST; o.LocalUserId = g_me; o.SocketId = &g_sock; EOS_P2P_CloseConnections(N, &o); }
@@ -358,14 +358,18 @@ static void transportSend(const string& to, uint8_t channel, const uint8_t* data
 	EOS_P2P_SendPacket(N, &s);
 }
 
+static void sayConn(int n)
+{
+	const int c = g_peer[n].conn;
+	if (c) say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
+}
 static void setConn(int n, int c)
 {
 	if (n < 1 || n > 8 || n == g_myNum || g_peer[n].conn == c) return;
 	if (c == 3 && g_peer[n].conn == 0) return;
 	g_peer[n].conn = c;
 	if (c == 1 || c == 2) g_peer[n].lastKind = c;
-	if (!g_roomSent) return;
-	say(c == 1 ? "peer %d connected direct" : c == 2 ? "peer %d connected relay" : "peer %d interrupted", n);
+	if (g_roomSent) sayConn(n);
 }
 
 // game data to player n: direct links get it at once; relayed links are paced, with a queue
@@ -844,7 +848,7 @@ static void refresh()
 	for (int n = 1; n <= 8; n++) {
 		if (n == my) continue;
 		bool in = !g_tab[n].empty() && g_members.count(g_tab[n]);
-		if (in && !g_peer[n].joined) { g_peer[n].joined = true; say("peer %d joined", n); }
+		if (in && !g_peer[n].joined) { g_peer[n].joined = true; say("peer %d joined", n); sayConn(n); } // the first keepalive may come before "room": the game was never told of that link
 		else if (!in && g_peer[n].joined) {
 			g_peer[n].joined = false; say("peer %d left", n);
 			if (!g_lockAttr && !g_wantLock) { g_peer[n].conn = 0; g_peer[n].accepted = false; }
@@ -1341,7 +1345,7 @@ static void testList() // --test-list: rooms of every kind, also with texts nobo
 {
 	const char* titles[] = { "", "\xD0\x91\xD0\xB5\xD0\xB7 \xD1\x80\xD0\xB0\xD1\x88\xD0\xB0 20 \xD0\xBC\xD0\xB8\xD0\xBD\xD1\x83\xD1\x82", "2x2", "\xE2\x80\xAE" "abc\x01\x02\tdef\n%s%n", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Z\xCC\x81\xCC\x81\xCC\x81\xCC\x81" "algo \xF0\x9F\x98\x80\xFF\xC0" };
 	const char* names[] = { "Sergey", "\xD0\x98\xD0\xB3\xD1\x80\xD0\xBE\xD0\xBA", "Tank_77", "  x  " };
-	const char* maps[] = { "Twilight Flame", "Tournament Desert", "Defcon 6", "\xD0\x9C\xD0\xBE\xD1\x8F \xD0\xBA\xD0\xB0\xD1\x80\xD1\x82\xD0\xB0 \xD0\xB4\xD0\xBB\xD1\x8F \xD0\xB4\xD1\x80\xD1\x83\xD0\xB7\xD0\xB5\xD0\xB9" };
+	const char* maps[] = { "Twilight Flame", "Tournament Desert", "Defcon 6", "\xD0\x9E\xD1\x87\xD0\xB5\xD0\xBD\xD1\x8C \xD0\xB4\xD0\xBB\xD0\xB8\xD0\xBD\xD0\xBD\xD0\xBE\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5 \xD0\xBA\xD0\xB0\xD1\x80\xD1\x82\xD1\x8B \xD0\xB4\xD0\xBB\xD1\x8F \xD0\xB4\xD1\x80\xD1\x83\xD0\xB7\xD0\xB5\xD0\xB9" };
 	for (int i = 0; i < o_testList; i++) {
 		string code = "TEST22"; code[4] = ALPHABET[i / 31 % 31]; code[5] = ALPHABET[i % 31];
 		const int places = i % 3 == 0 ? 4 : i % 3 == 1 ? 2 : 8, kind = i % 7 == 3 ? 1 : i % 11 == 5 ? 2 : 0;
