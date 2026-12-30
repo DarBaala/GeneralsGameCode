@@ -10,7 +10,7 @@
 
 **Две игры в одной.** Zero Hour и Contra 009 переключаются прямо в главном меню.
 
-**Игра с друзьями**
+**Играть онлайн**
 - Комната по коду из 6 знаков: без Radmin, Hamachi, регистрации и лишних программ. Локальная сеть тоже осталась.
 - Если у игрока пропала связь, бой не заканчивается. Армия ждёт его до 5 минут, а игра сама возвращает его в бой.
 - Если игра закрылась посреди боя, после запуска можно вернуться из главного меню.
@@ -67,7 +67,7 @@
 ### [Download the latest version](https://github.com/DarBaala/generals-nmteg/releases/latest) · [All versions](https://github.com/DarBaala/generals-nmteg/releases) · [Support the project](https://boosty.to/nmteg)
 
 - **Two games in one:** switch between Zero Hour and Contra 009 in the main menu.
-- **Play with friends** by a 6-character room code, without a VPN, an account or other programs. LAN play is still there.
+- **Play online** with friends by a 6-character room code, without a VPN, an account or other programs. LAN play is still there.
 - **A lost connection does not end the match:** the army waits up to 5 minutes and the player comes back into the battle.
 - **After a mismatch** the match is repaired from the host's data and goes on.
 - **New interface (since 3.1.0):** menus, battle panel, promotion window and score screen. The old battle panel can be switched back on.

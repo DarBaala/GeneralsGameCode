@@ -484,7 +484,7 @@ static void initLabelVersion()
 }
 
 //-------------------------------------------------------------------------------------------------
-// TheSuperHackers @feature DarBaala 26/12/2026 The third item of the network menu, "Play with friends" (rooms over the internet), under
+// TheSuperHackers @feature DarBaala 26/12/2026 The third item of the network menu, "Play online" (rooms over the internet), under
 // Online and LAN. The layout file has no such button: it is made at run time with the look of the LAN button where Back was, Back
 // and the frame of the menu move down by one row. It follows the LAN button when the menu group flashes in and out.
 //-------------------------------------------------------------------------------------------------
@@ -763,7 +763,7 @@ static const Real MAIN_WIDTH = 480.0f;
 static const Real MAIN_ROW = 72.0f;
 static const Real RETURN_HEIGHT = 84.0f;
 static const Real SIDE_LEFT = 640.0f;
-static const Real SIDE_WIDTH = 500.0f;
+static const Real SIDE_WIDTH = 530.0f;
 static const Real SIDE_TITLE = 64.0f;
 static const Real SIDE_ROW = 73.0f;
 static const Real SIDE_HINT_ROW = 100.0f;

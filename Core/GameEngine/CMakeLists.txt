@@ -887,6 +887,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/MessageStream/WindowXlat.cpp
     Source/GameClient/ParabolicEase.cpp
     Source/GameClient/RadiusDecal.cpp
+    Source/GameClient/RussianTextFixes.inl
     Source/GameClient/SelectionInfo.cpp
     Source/GameClient/Snow.cpp
     Source/GameClient/Statistics.cpp
