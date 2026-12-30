@@ -2454,7 +2454,10 @@ void MilesAudioManager::processPlayingList()
 			else
 			{
 				Real volForConsideration = getEffectiveVolume(playing->m_audioEventRTS.Peek());
-				volForConsideration /= (m_sound3DVolume > 0.0f ? m_soundVolume : 1.0f);
+				if (playing->m_audioEventRTS->getAudioEventInfo()->m_isUnitVoice)
+					volForConsideration /= (m_unitVoice3DVolume > 0.0f ? m_unitVoiceVolume : 1.0f);
+				else
+					volForConsideration /= (m_sound3DVolume > 0.0f ? m_soundVolume : 1.0f);
 				Bool playAnyways = BitIsSet( playing->m_audioEventRTS->getAudioEventInfo()->m_type, ST_GLOBAL) ||
 					playing->m_audioEventRTS->getAudioEventInfo()->m_priority == AP_CRITICAL;
 				if( volForConsideration < m_audioSettings->m_minVolume && !playAnyways )
@@ -2780,9 +2783,10 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 	}
 	case AT_SoundEffect:
 	{
+		const Bool isUnitVoice = event->getAudioEventInfo()->m_isUnitVoice;
 		if (event->isPositionalAudio())
 		{
-			volume *= m_sound3DVolume;
+			volume *= isUnitVoice ? m_unitVoice3DVolume : m_sound3DVolume;
 			const Coord3D *pos = event->getCurrentPosition();
 			if (pos)
 			{
@@ -2820,7 +2824,7 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 		}
 		else
 		{
-			volume *= m_soundVolume;
+			volume *= isUnitVoice ? m_unitVoiceVolume : m_soundVolume;
 		}
 		break;
 	}

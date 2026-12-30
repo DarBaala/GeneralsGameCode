@@ -169,6 +169,13 @@ AudioManager::AudioManager() :
 	m_sound3DVolume = 0.0f;
 	m_soundVolume   = 0.0f;
 	m_speechVolume  = 0.0f;
+	m_unitVoiceVolume   = 0.0f;
+	m_unitVoice3DVolume = 0.0f;
+	m_scriptMusicVolume   = 1.0f;
+	m_scriptSoundVolume   = 1.0f;
+	m_scriptSound3DVolume = 1.0f;
+	m_scriptSpeechVolume  = 1.0f;
+	m_zoomVolume          = 1.0f;
 	m_systemMusicVolume   = 0.0f;
 	m_systemSound3DVolume = 0.0f;
 	m_systemSoundVolume   = 0.0f;
@@ -182,6 +189,7 @@ AudioManager::AudioManager() :
 	m_savedValues = nullptr;
 	m_muteReasonBits = 0;
 	m_disallowSpeech = FALSE;
+	m_loadingUnitVoices = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -333,8 +341,10 @@ void AudioManager::init()
 	ini.loadFileDirectory( "Data\\INI\\Default\\Speech", INI_LOAD_OVERWRITE, nullptr );
 	ini.loadFileDirectory( "Data\\INI\\Speech", INI_LOAD_OVERWRITE, nullptr );
 
+	m_loadingUnitVoices = TRUE;
 	ini.loadFileDirectory( "Data\\INI\\Default\\Voice", INI_LOAD_OVERWRITE, nullptr );
 	ini.loadFileDirectory( "Data\\INI\\Voice", INI_LOAD_OVERWRITE, nullptr );
+	m_loadingUnitVoices = FALSE;
 
 	// do the miscellaneous sound files last so that we find the AudioEventRTS associated with the events.
 	ini.loadFileDirectory( "Data\\INI\\MiscAudio", INI_LOAD_OVERWRITE, nullptr);
@@ -357,6 +367,7 @@ void AudioManager::init()
 	m_soundVolume = m_systemSoundVolume;
 	m_sound3DVolume = m_systemSound3DVolume;
 	m_speechVolume = m_systemSpeechVolume;
+	refreshUnitVoiceVolume();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -382,6 +393,7 @@ void AudioManager::reset()
 	m_soundVolume = m_systemSoundVolume;
 	m_sound3DVolume = m_systemSound3DVolume;
 	m_speechVolume = m_systemSpeechVolume;
+	refreshUnitVoiceVolume();
 
 	m_disallowSpeech = FALSE;
 }
@@ -895,6 +907,8 @@ void AudioManager::setVolume( Real volume, AudioAffect whichToAffect )
 			AUDIO_LOG("VOL", "cat=speech total=%.4f system=%d", newVolume, (whichToAffect & AudioAffect_SystemSetting) ? 1 : 0);
 		}
 	}
+
+	refreshUnitVoiceVolume();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -920,6 +934,28 @@ void AudioManager::set3DVolumeAdjustment( Real volumeAdjustment )
 	if (m_sound3DVolume != newVolume)
 	{
 		m_sound3DVolume = newVolume;
+		m_volumeHasChanged = true;
+	}
+
+	refreshUnitVoiceVolume();
+}
+
+//-------------------------------------------------------------------------------------------------
+// The voices of the units are sound effects in everything (2D or 3D, volumes of the scripts, zoom), only their slider is
+// the one of the voice. With both sliders at the same place they are as loud as with the effects slider.
+void AudioManager::refreshUnitVoiceVolume()
+{
+	const Real relative2DVolume = clamp(-1.0f, m_audioSettings->m_relative2DVolume, 1.0f);
+	const Real system2D = m_systemSpeechVolume * (relative2DVolume < 0.0f ? 1.0f + relative2DVolume : 1.0f);
+	const Real system3D = m_systemSpeechVolume * (relative2DVolume < 0.0f ? 1.0f : 1.0f - relative2DVolume);
+
+	const Real newVolume = m_scriptSoundVolume * system2D;
+	const Real new3DVolume = clamp(0.0f, m_zoomVolume * m_scriptSound3DVolume * system3D, 1.0f);
+
+	if (m_unitVoiceVolume != newVolume || m_unitVoice3DVolume != new3DVolume)
+	{
+		m_unitVoiceVolume = newVolume;
+		m_unitVoice3DVolume = new3DVolume;
 		m_volumeHasChanged = true;
 	}
 }

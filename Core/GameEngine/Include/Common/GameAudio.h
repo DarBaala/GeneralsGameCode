@@ -321,6 +321,9 @@ class AudioManager : public SubsystemInterface
     virtual const AudioEventInfoHash & getAllAudioEvents() const { return m_allAudioEventInfo; }
 
 		Real getZoomVolume() const { return m_zoomVolume; }
+
+		// For INI: the events read now come from Voice.ini
+		Bool isLoadingUnitVoices() const { return m_loadingUnitVoices; }
 	protected:
 
 		// Is the currently selected provider actually HW accelerated?
@@ -334,6 +337,9 @@ class AudioManager : public SubsystemInterface
 
 		// Set the Listening position for the device
 		virtual void setDeviceListenerPosition() = 0;
+
+		// Take the volumes of the unit voices from the voice volume
+		void refreshUnitVoiceVolume();
 
 		// For tracking purposes
 		virtual AudioHandle allocateNewHandle();
@@ -361,6 +367,8 @@ class AudioManager : public SubsystemInterface
 		Real m_soundVolume;
 		Real m_sound3DVolume;
 		Real m_speechVolume;
+		Real m_unitVoiceVolume;			///< like m_soundVolume, with the voice slider in place of the effects slider
+		Real m_unitVoice3DVolume;		///< like m_sound3DVolume, with the voice slider in place of the effects slider
 
 		Real m_scriptMusicVolume;
 		Real m_scriptSoundVolume;
@@ -396,6 +404,7 @@ class AudioManager : public SubsystemInterface
 		Bool m_hardwareAccel			: 1;
 		Bool m_surroundSpeakers		: 1;
 		Bool m_disallowSpeech			: 1;
+		Bool m_loadingUnitVoices	: 1;
 };
 
 extern AudioManager *TheAudio;

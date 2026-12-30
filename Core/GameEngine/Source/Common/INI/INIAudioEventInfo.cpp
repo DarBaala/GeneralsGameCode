@@ -82,6 +82,9 @@ void INI::parseAudioEventDefinition( INI* ini )
 		return;
 	}
 
+	// A map.ini that changes an event of Voice.ini leaves it a voice
+	const Bool wasUnitVoice = track->m_isUnitVoice;
+
 	AudioEventInfo *defaultInfo = TheAudio->findAudioEventInfo("DefaultSoundEffect");
 	if (defaultInfo) {
 		(*track) = (*defaultInfo);
@@ -92,6 +95,11 @@ void INI::parseAudioEventDefinition( INI* ini )
 
 	// parse the ini definition
 	ini->initFromINI( track, track->getFieldParse() );
+
+	// The VOICE type alone is no measure: many answers in Voice.ini lack it (most "...VoiceCreate"), and Contra has it on a
+	// click of a button in SoundEffects.ini. The sentry drone answers from SoundEffects.ini, it has the type and the name.
+	track->m_isUnitVoice = wasUnitVoice || TheAudio->isLoadingUnitVoices() ||
+		(BitIsSet( track->m_type, ST_VOICE ) && strstr( name.str(), "Voice" ) != nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

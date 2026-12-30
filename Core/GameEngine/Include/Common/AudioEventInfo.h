@@ -123,6 +123,7 @@ public:
 	Real m_maxDistance;			// greater than this distance and the sound behaves as though it is muted
 
 	AudioType m_soundType;	// This should be either Music, Streaming or SoundEffect
+	Bool m_isUnitVoice = FALSE;	// A sound effect that is the voice of a unit; it follows the voice volume
 
 
   // DynamicAudioEventInfo interfacing functions
