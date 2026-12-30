@@ -68,6 +68,7 @@ static ws fmt(const wchar_t *f, ...) {
     wchar_t buf[2048]; va_list a; va_start(a, f); _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, f, a); va_end(a); return buf;
 }
 static ws lower(ws s) { CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
+static ws upper(ws s) { CharUpperBuffW(&s[0], (DWORD)s.size()); return s; }
 static void replaceAllI(ws &s, const ws &what, const ws &with) {
     if (what.size() < 2) return;
     ws ls = lower(s), lw = lower(what); size_t p = 0; ws out; size_t last = 0;
@@ -112,26 +113,59 @@ static ws stripIPs(const ws &s) {   // a.b.c.d with every part 0..255 -> x.x.x.x
     }
     return out;
 }
+// A name of one or two letters stands inside many ordinary words, and a word with a hole in it would tell the name: it is
+// replaced only as a whole word, which a part of a path is too. The letter of a drive stays.
+static bool isWordChar(wchar_t c) { return c == L'_' || IsCharAlphaNumericW(c); }
+static void hideName(ws &s, const ws &name, const ws &with, size_t letters) {
+    if (name.empty()) return;
+    if (letters > 2) { replaceAllI(s, name, with); return; }
+    const ws ls = lower(s), ln = lower(name); ws out; size_t last = 0, p = 0;
+    while ((p = ls.find(ln, p)) != ws::npos) {
+        const size_t e = p + ln.size();
+        if ((p > 0 && isWordChar(s[p - 1])) || (e < s.size() && isWordChar(s[e])) || (name.size() == 1 && e + 1 < s.size() && s[e] == L':' && (s[e + 1] == L'\\' || s[e + 1] == L'/'))) { p++; continue; }
+        out += s.substr(last, p - last) + with; last = p = e;
+    }
+    s = out + s.substr(last);
+}
 static ws privacy(ws s, bool ips) {
-    if (!g_profile.empty()) replaceAllI(s, g_profile, L"%USERPROFILE%");
-    if (!g_pcDns.empty()) replaceAllI(s, g_pcDns, L"<PC>");
-    if (!g_user.empty()) replaceAllI(s, g_user, L"<USER>");
-    if (!g_pc.empty()) replaceAllI(s, g_pc, L"<PC>");
+    hideName(s, g_profile, L"%USERPROFILE%", baseName(g_profile).size());
+    hideName(s, g_pcDns, L"<PC>", g_pcDns.size());
+    hideName(s, g_user, L"<USER>", g_user.size());
+    hideName(s, g_pc, L"<PC>", g_pc.size());
     return ips ? stripIPs(s) : s;
 }
-// same length replacement of the user and computer name in a binary (minidump copy): ASCII and UTF-16, any case
+// Same length replacement of the user and computer name in a binary (minidump copy), any case: UTF-16, ASCII, the code page of Windows, UTF-8.
+// Two letters only as a whole string or a part of a path, one letter only as a part of a path or a value: more would destroy numbers.
 static int blankNameInBytes(std::vector<BYTE> &d, const ws &name) {
-    if (name.size() < 3) return 0;
-    ws ln = lower(name); int cnt = 0; size_t L = ln.size();
-    for (size_t i = 0; i + L <= d.size(); i++) {
-        bool a = true;
-        for (size_t k = 0; k < L && a; k++) { wchar_t c = (wchar_t)d[i + k]; if (towlower(c) != ln[k]) a = false; }
-        if (a) { for (size_t k = 0; k < L; k++) d[i + k] = 'X'; cnt++; continue; }
-        if (i + 2 * L <= d.size()) {
-            bool u = true;
-            for (size_t k = 0; k < L && u; k++) { wchar_t c = (wchar_t)(d[i + 2 * k] | (d[i + 2 * k + 1] << 8)); if (towlower(c) != ln[k]) u = false; }
-            if (u) { for (size_t k = 0; k < L; k++) { d[i + 2 * k] = 'X'; d[i + 2 * k + 1] = 0; } cnt++; }
+    if (name.empty()) return 0;
+    int cnt = 0; const size_t n = name.size(); const ws forms[3] = {name, lower(name), upper(name)};
+    auto blank = [&](const std::vector<std::vector<BYTE>> &same, size_t unit) {     // the same place of the name in small and in capital letters
+        const size_t L = same[0].size();
+        auto edge = [&](size_t i, bool before) {
+            if (i + unit > d.size()) return true;
+            const unsigned c = unit == 2 ? d[i] | d[i + 1] << 8 : d[i];
+            return c == '\\' || c == '/' || (before && c == '=') || (c == 0 && (n == 2 || !before));
+        };
+        for (size_t i = 0; i + L <= d.size(); i++) {
+            bool hit = true;
+            for (size_t k = 0; k < L && hit; k++) { hit = false; for (auto &f : same) if (d[i + k] == f[k]) hit = true; }
+            if (!hit || (n < 3 && !((i < unit ? n == 2 : edge(i - unit, true)) && edge(i + L, false)))) continue;
+            for (size_t k = 0; k < L; k++) d[i + k] = unit == 2 && k % 2 ? 0 : 'X';
+            cnt++; i += L - 1;
         }
+    };
+    std::vector<std::vector<BYTE>> wide;
+    for (auto &f : forms) if (f.size() == n) wide.push_back(std::vector<BYTE>((const BYTE *)f.data(), (const BYTE *)(f.data() + n)));
+    blank(wide, 2);
+    std::vector<std::vector<BYTE>> done;
+    for (UINT page : {(UINT)CP_ACP, (UINT)CP_UTF8}) {
+        std::vector<std::vector<BYTE>> same;
+        for (auto &f : forms) {
+            BYTE b[1024]; BOOL lost = FALSE; const int len = WideCharToMultiByte(page, page == CP_ACP ? WC_NO_BEST_FIT_CHARS : 0, f.data(), (int)f.size(), (LPSTR)b, sizeof(b), nullptr, page == CP_ACP ? &lost : nullptr);
+            if (len > 0 && !lost && (same.empty() || same[0].size() == (size_t)len)) same.push_back(std::vector<BYTE>(b, b + len));
+        }
+        if (!same.empty() && same != done) blank(same, 1);
+        done = same;
     }
     return cnt;
 }
@@ -1047,6 +1081,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         else if (a == L"-cleanlog") {
             const ws in = next(), out = next(); g_logCut = next() == L"cut"; const RunLog log = readRunLog(in);
             return writeText(out, log.text + fmt(L"left out: %d, bytes: %llu, part: %d\r\n", log.leftOut, log.size, log.skipped ? 1 : 0)) ? 0 : 3;
+        }
+        else if (a == L"-user") { g_user = next(); g_profile = L"C:\\Users\\" + g_user; }
+        else if (a == L"-pc") { g_pc = next(); g_pcDns = g_pc; }
+        else if (a == L"-hide") {   // <file> <text|bytes> <file>: the names of -user and -pc taken out
+            std::vector<BYTE> d; readFile(next(), d); const bool text = next() == L"text"; const ws to = next();
+            if (text) return writeText(to, privacy(widen(bs((const char *)d.data(), d.size())), true)) ? 0 : 3;
+            blankNameInBytes(d, g_user); blankNameInBytes(d, g_pc); return writeFile(to, d.data(), d.size()) ? 0 : 3;
         }
         else if (a == L"-cards") g_testCards = next();
         else if (a == L"-freemb") g_testFree = _wtoi(next().c_str());

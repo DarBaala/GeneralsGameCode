@@ -323,6 +323,44 @@ def layout_cases():
             ok = len(states) == 3 and all(int(a) <= int(b) for s in states for a, b in zip(s[0].split('x'), work.split('x'))) and not bad and glob.glob(d + 'CrashDumps\\Report-*\\replay_clean.rep')
             rows.append((name, 'av', '', 'окно %s' % size, bad or 'всё видно', 'OK' if ok else 'ОШИБКА', 'масштаб %d %%, место на экране %s' % (dpi * 100 // 96, work)))
 
+def name_cases():
+    """names of Windows users and computers with one, two and three letters: hidden as a word or a part of a path; shorter than three never inside a word"""
+    src = os.path.join(T, 'hide_in.bin'); dst = os.path.join(T, 'hide_out.bin')
+    def hide(user, pc, kind, data):
+        open(src, 'wb').write(data)
+        if desk([REP, '-user', user, '-pc', pc, '-hide', src, kind, dst])[0] != 0: sys.exit('hide failed')
+        return open(dst, 'rb').read()
+    X = lambda name: 'X' * len(name)
+    for user, pc, word in [('a', 'q', 'banana'), ('as', 'us', 'release'), ('Я', 'Ж', 'дядя'), ('Ян', 'Юг', 'баян'), ('ann', 'zed', 'banner'), ('Аня', 'Зоя', 'Маняня')]:
+        short = len(user) < 3; other = 'C:\\Users\\%szzz\\x' % user
+        text = '\r\n'.join(['reason=%s %s' % (word, word.upper()), 'dump=C:\\Users\\%s\\Documents\\x.dmp' % user, 'D:\\Users\\%s\\x' % user.upper(), '\\\\%s\\share' % pc, 'by %s, on %s.' % (user.lower(), pc), user + '_1 1' + user, other, user + ':\\x', user])
+        got = hide(user, pc, 'text', text.encode('utf-8')).decode('utf-8-sig').split('\r\n')
+        want = ['reason=%s %s' % (word, word.upper()), 'dump=%USERPROFILE%\\Documents\\x.dmp', 'D:\\Users\\<USER>\\x', '\\\\<PC>\\share', 'by <USER>, on <PC>.', user + '_1 1' + user, other, (user if len(user) == 1 else '<USER>') + ':\\x', '<USER>']
+        if not short:   # as before: everywhere
+            want[0] = 'reason=' + ' '.join(w.lower().replace(user.lower(), '<USER>') if user.lower() in word else w for w in (word, word)); got[0] = got[0].replace(word.upper()[:1] + '<USER>', word[:1] + '<USER>'); got[0] = got[0].lower().replace('<user>', '<USER>'); want[0] = want[0].lower().replace('<user>', '<USER>')
+            want[5] = '<USER>_1 1<USER>'; want[6] = '%USERPROFILE%zzz\\x'
+        rows.append(('name_text_%d_%s' % (len(user), 'latin' if user.isascii() else 'cyrillic'), '', '', '%d строк' % len(want), '', 'OK' if got == want else 'ОШИБКА', 'имя заменено словом и в пути' + (', внутри слов не тронуто' if short else ', внутри слов как раньше') + ('' if got == want else ' %s' % [x for x in zip(got, want) if x[0] != x[1]])))
+        bad = []
+        for enc in ('utf-16-le', 'cp1251', 'utf-8'):
+            e = lambda s: s.encode(enc); m = lambda s: (X(s) if enc == 'utf-16-le' else 'X' * len(e(s))); z = e('\0'); num = bytes([1, 2, 3, 0x7F]) + user.encode('utf-16-le') + b'\x01\x02'
+            parts = [('C:\\Users\\%s\\Documents', user), ('C:\\USERS\\%s', user.upper()), ('USERNAME=%s', user.lower()), ('\\\\%s\\x', pc)] + ([('%s', user)] if len(user) > 1 else [])
+            data = z + z.join(e(f % n) for f, n in parts) + z + e(word) + z + e(other) + z; want = z + z.join(e(f % m(n)) for f, n in parts) + z + e(word) + z + e(other) + z
+            if short: data += num; want += num      # a number that looks like the name stays
+            else: want = want.replace(e(word), e(word[:word.lower().index(user.lower())]) + e(m(user)) + e(word[word.lower().index(user.lower()) + len(user):])) .replace(e(other), e(other.replace(user, m(user))))
+            if hide(user, pc, 'bytes', data) != want: bad.append(enc)
+        rows.append(('name_dump_%d_%s' % (len(user), 'latin' if user.isascii() else 'cyrillic'), '', '', 'UTF-16, 1251, UTF-8', '', 'ОШИБКА' if bad else 'OK', 'байты малого дампа, той же длины ' + ' '.join(bad)))
+        line = '10:00:01.000 f1 '; keep = 'match token made'     # the run log: ordinary lines stay, a module of this name does not
+        log = os.path.join(T, 'log_name.txt'); open(log, 'w', newline='', encoding='utf-8').write(line + keep + '\r\n' + line + 'focus: lost to %s.exe, the player switched, the game is in the task bar\r\n' % user)
+        rec = os.path.join(T, 'cause_in.txt'); open(rec, 'w', newline='', encoding='utf-8').write('state=fatal\nmode=skirmish\nmap=Maps\\%s\\%s.map\nreason=%s by %s\nwhere=x\n' % (word, word, word, user))
+        d = fresh('name'); os.makedirs(d + 'Replays', exist_ok=True)
+        slots = b'GENREP' + bytes(61) + b'M=07maps/' + word.encode('cp1251') + b';MC=1;MS=1;SD=1;C=100;SR=0;SC=10000;O=N;S=H' + user.encode('cp1251') + b',1A0B0C0D,8088,FT,1,1,1,1,1:X:X:X:X:X:X:X:;' + bytes(200); open(d + 'Replays\\00000000.rep', 'wb').write(slots)
+        run_dummy(d, 'code:1', ui=True, logs=['-log', log, '-record', rec], extra=['-norule', '-user', user, '-pc', pc], opts=['-comment', '%s %s' % (word, user), '-click', 'sendclose'])
+        z = zip_of(d); read = lambda n: z.read(n).decode('utf-8-sig') if z and n in z.namelist() else ''; report = read('report.txt'); clean = open(glob.glob(d + 'CrashDumps\\Report-*\\replay_clean.rep')[0], 'rb').read()
+        hurt = lambda s: s if short else s.replace(user.lower(), '<USER>')
+        ok = 'reason=%s by <USER>' % hurt(word.lower()) in report.replace(word, word.lower()).replace('М<USER>', 'м<USER>') and 'reason=' in read('lastrun.txt') and ' by <USER>' in read('lastrun.txt') and read('comment.txt').lower().strip() == (hurt(word.lower()) + ' <USER>').lower()
+        ok = ok and keep in read('runlog.txt') and 'lost to <other program>' in read('runlog.txt') and b'HPlayer1,0,' in clean and b'maps/' + word.encode('cp1251') in clean and '<USER>' in report
+        rows.append(('name_report_%d_%s' % (len(user), 'latin' if user.isascii() else 'cyrillic'), 'code', '', 'в архиве: ' + ', '.join(z.namelist() if z else []), '', 'OK' if ok else 'ОШИБКА', 'отчёт, запись, журнал, комментарий и повтор: имя скрыто' + ('' if ok else ' %r %r %r' % (read('lastrun.txt'), read('comment.txt'), read('runlog.txt')))))
+
 def cause_cases():
     """every cause by itself (no window), then those of SHOWN through a dummy game and the window; the text of the window is the text of the letter"""
     texts = {}; src = os.path.join(T, 'cause_in.txt'); dst = os.path.join(T, 'cause_out.txt')
@@ -421,6 +459,8 @@ def main():
         contact_cases(); write_results(); return
     if 'fit' in sys.argv:
         layout_cases(); write_results(); return
+    if 'names' in sys.argv:
+        name_cases(); write_results(); return
     if 'cause' in sys.argv:
         cause_cases(); write_results(); return
     if 'logrules' in sys.argv:
@@ -522,6 +562,7 @@ def main():
     contact_cases()
     layout_cases()
     cause_cases()
+    name_cases()
     close_during_send()
     write_results()
 

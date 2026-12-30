@@ -37,6 +37,7 @@ CASES = [
  ('map_start', 1, fatal('damaged file in the documents: <documents>\\Maps\\Super Bitva\\map.ini (%s)' % ini('<documents>\\Maps\\Super Bitva\\map.ini'), SHELL), NEW, 'map', ['«Super Bitva»']),
  ('map_cyrillic', 1, fatal(ini('C:\\ud\\Maps\\Битва за мост\\map.ini'), 'mode=shell\n'), NEW, 'map', ['«Битва за мост»']),
  ('map_ours', 1, fatal(ini('Maps\\Golden Oasis\\map.ini'), 'mode=shell\n'), NEW, 'file_damaged', ['Golden Oasis\\map.ini']),
+ ('map_next', 1, fatal(ini('Maps\\Twilight Flame Classic\\map.ini'), 'mode=shell\n'), NEW, 'file_damaged', []),
  ('file_user', 1, fatal('damaged file in the documents: <documents>\\Options.ini (Uncaught Exception during initialization.)', SHELL), NEW, 'file_user', ['папке документов: Options.ini.']),
  ('disk_full', 0xC0000005, fatal(AV, OURS + MEM, IN_GAME), NEW + ['-freemb', '3'], 'disk_full', ['закончилось место', 'Похоже']),
  ('disk_write', 0xC0000005, None, NEW + ['-simdiskfull', '1'], 'disk_full', ['закончилось место']),
