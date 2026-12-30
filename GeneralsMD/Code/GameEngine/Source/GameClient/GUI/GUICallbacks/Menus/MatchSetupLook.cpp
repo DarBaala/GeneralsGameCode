@@ -679,18 +679,6 @@ namespace
 		const UnicodeString name = GadgetListBoxGetText(s_choice.list, selected, GadgetListBoxGetNumColumns(s_choice.list) - 1);
 		page.text(getShownMapName(name, map), 1284.0f, y, 540.0f, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 		page.text(getPlayerCountText(map), 1284.0f, y + 42.0f, 540.0f, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-		if (s_choice.notes != nullptr)
-		{
-			UnicodeString notes;
-			const UnicodeString text = GadgetStaticTextGetText(s_choice.notes);
-			for (Int i = 0; i < text.getLength(); ++i)
-			{
-				const WideChar c = text.getCharAt(i) == L'\n' ? L' ' : text.getCharAt(i);
-				if (c != L' ' || (!notes.isEmpty() && notes.getCharAt(notes.getLength() - 1) != L' '))
-					notes.concat(c);
-			}
-			page.paragraph(notes, 1284.0f, y + 84.0f, 540.0f, 18.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
-		}
 	}
 }
 

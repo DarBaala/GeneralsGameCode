@@ -88,7 +88,6 @@ namespace MatchSetupLook
 		GameWindow *ownMaps;
 		GameWindow *choose;
 		GameWindow *back;
-		GameWindow *notes;								///< a text of a mod about its maps, may be null
 	};
 	void openMapChoice(const MapChoice &choice);
 	void closeMapChoice();

@@ -176,7 +176,6 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 	choice.ownMaps = radioButtonUserMaps;
 	choice.choose = TheWindowManager->winGetWindowFromId( parent, buttonOK );
 	choice.back = TheWindowManager->winGetWindowFromId( parent, buttonBack );
-	choice.notes = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "LanMapSelectMenu.wnd:StaticTextMapTags" ) );
 	MatchSetupLook::openMapChoice(choice);
 	if( mapList )
 	{

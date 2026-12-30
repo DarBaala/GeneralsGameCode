@@ -311,7 +311,6 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 	choice.ownMaps = radioButtonUserMaps;
 	choice.choose = TheWindowManager->winGetWindowFromId( parent, buttonOK );
 	choice.back = TheWindowManager->winGetWindowFromId( parent, buttonBack );
-	choice.notes = TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey( "LanMapSelectMenu.wnd:StaticTextMapTags" ) );	// the mod Contra uses this name in both layouts
 	MatchSetupLook::openMapChoice(choice);
 	if( mapList )
 	{
