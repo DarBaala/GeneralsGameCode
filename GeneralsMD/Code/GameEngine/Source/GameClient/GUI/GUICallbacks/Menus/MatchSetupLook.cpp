@@ -120,8 +120,14 @@ namespace
 		return getTop() + 532.0f;
 	}
 
-	/// The settings below the map. With the speed there are three: a bit closer together, so that they end above the start button also
-	/// in a room, where the page begins lower.
+	/// The page of a room begins lower. With the speed its map is a bit lower too, so that the settings and their open lists end above
+	/// the start button.
+	Real getMapHeight()
+	{
+		return s_roomLayout && s_setup.speedCombo != nullptr ? 366.0f : SIDE_WIDTH;
+	}
+
+	/// The settings below the map. With the speed there are three: a bit closer together.
 	Real getSettingRow()
 	{
 		return s_setup.speedCombo != nullptr ? 54.0f : ROW;
@@ -129,12 +135,12 @@ namespace
 
 	Real getChooseMapTop()
 	{
-		return getTop() + (s_setup.speedCombo != nullptr ? 496.0f : 510.0f);
+		return getTop() + getMapHeight() + (s_setup.speedCombo != nullptr ? 86.0f : 100.0f);
 	}
 
 	Real getSettingsTop()
 	{
-		return getTop() + (s_setup.speedCombo != nullptr ? 556.0f : 584.0f);
+		return getTop() + getMapHeight() + (s_setup.speedCombo != nullptr ? 146.0f : 174.0f);
 	}
 
 	Real getFooterTop(const Page &page)
@@ -298,10 +304,10 @@ namespace
 		drawSpot(page, window, UnicodeString::TheEmptyString, hot ? (Color)0x80FFFFFF : FREE_SPOT, ring);
 	}
 
-	void placeMap(GameWindow *parent, GameWindow *map, GameWindow **spots, Real x, Real y, Real size)
+	void placeMap(GameWindow *parent, GameWindow *map, GameWindow **spots, Real x, Real y, Real width, Real height)
 	{
 		const Page page = getPage();
-		page.place(map, x, y, size, size);
+		page.place(map, x, y, width, height);
 		MenuStyle::dress(map, MenuStyle::PAGE).paint = paintMap;
 		map->winHide(FALSE);
 		for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -465,7 +471,7 @@ namespace
 		}
 
 		// the map
-		Real y = getTop() + SIDE_WIDTH + 10.0f;
+		Real y = getTop() + getMapHeight() + 10.0f;
 		const MapMetaData *map = TheMapCache->findMap(game->getMap());
 		page.text(getShownMapName(GadgetStaticTextGetText(s_setup.mapName), map), SIDE_LEFT, y, SIDE_WIDTH, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 		page.text(getPlayerCountText(map), SIDE_LEFT, y + 42.0f, SIDE_WIDTH, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
@@ -562,7 +568,7 @@ namespace
 		}
 
 		takeControl(s_setup.parent, s_setup.map);
-		placeMap(s_setup.parent, s_setup.map, s_setup.startSpot, SIDE_LEFT, getTop(), SIDE_WIDTH);
+		placeMap(s_setup.parent, s_setup.map, s_setup.startSpot, SIDE_LEFT, getTop(), SIDE_WIDTH, getMapHeight());
 		show(page, s_setup.chooseMap, SIDE_LEFT, getChooseMapTop(), SIDE_WIDTH, 46.0f);
 		MenuStyle::Look &choose = MenuStyle::dress(s_setup.chooseMap, MenuStyle::BUTTON);
 		choose.title = getText(MenuText::CHOOSE_MAP);
@@ -802,7 +808,7 @@ void MatchSetupLook::openMapChoice(const MapChoice &choice)
 	page.place(choice.list, LEFT, 212.0f, 1128.0f, getMapListHeight(page));
 	MenuStyle::dress(choice.list, MenuStyle::LIST).arrow = TRUE;
 	MenuStyle::setRowHeight(choice.list, MAP_ROW);
-	placeMap(choice.parent, choice.map, choice.startSpot, 1284.0f, 212.0f, 540.0f);
+	placeMap(choice.parent, choice.map, choice.startSpot, 1284.0f, 212.0f, 540.0f, 540.0f);
 	page.place(choice.back, LEFT, footer, page.textWidth(getText(MenuText::BACK), 26.0f, MenuStyle::REGULAR) + 76.0f, FOOTER_HEIGHT);
 	MenuStyle::dress(choice.back, MenuStyle::BUTTON).title = getText(MenuText::BACK);
 	page.place(choice.choose, SIDE_LEFT, footer, SIDE_WIDTH, FOOTER_HEIGHT);
