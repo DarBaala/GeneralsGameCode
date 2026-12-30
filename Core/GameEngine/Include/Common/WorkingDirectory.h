@@ -32,6 +32,8 @@ public:
 	static Bool setCustomWorkingDirectory(const char *path);
 	// Returns true after a setter successfully changes the working directory.
 	static Bool hasSetWorkingDirectory();
+	// Moves to the folder above the executable, when the archives of the game are there and not in the working directory.
+	static Bool useGameDirectoryAboveExecutable();
 
 private:
 	friend struct WorkingDirectoryInitializer;

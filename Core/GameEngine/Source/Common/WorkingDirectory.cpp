@@ -109,6 +109,42 @@ Bool WorkingDirectory::setCustomWorkingDirectory(const char *path)
 	return setWorkingDirectory(path);
 }
 
+// The program is installed in a folder of its own below the game. Its shortcut names the folder of the game,
+// but a double click on the program itself does not, and then none of the archives is found.
+Bool WorkingDirectory::useGameDirectoryAboveExecutable()
+{
+#if RTS_ZEROHOUR
+	static const char *const GameArchive = "INIZH.big";
+
+	if (::GetFileAttributes(GameArchive) != INVALID_FILE_ATTRIBUTES)
+		return FALSE;
+
+	Char buffer[_MAX_PATH];
+	const DWORD len = GetModuleFileName(nullptr, buffer, ARRAY_SIZE(buffer));
+	if (len == 0 || len >= ARRAY_SIZE(buffer))
+		return FALSE;
+
+	// Cut the name of the program, then the name of its folder.
+	Char *pEnd = getLastPathSeparator(buffer);
+	if (pEnd == nullptr)
+		return FALSE;
+	*pEnd = '\0';
+	pEnd = getLastPathSeparator(buffer);
+	if (pEnd == nullptr)
+		return FALSE;
+	pEnd[1] = '\0';
+
+	Char archive[_MAX_PATH];
+	const int written = snprintf(archive, ARRAY_SIZE(archive), "%s%s", buffer, GameArchive);
+	if (written < 0 || written >= (int)ARRAY_SIZE(archive) || ::GetFileAttributes(archive) == INVALID_FILE_ATTRIBUTES)
+		return FALSE;
+
+	return setWorkingDirectory(buffer);
+#else
+	return FALSE;
+#endif
+}
+
 Bool WorkingDirectory::hasSetWorkingDirectory()
 {
 	return s_hasSetWorkingDirectory;

@@ -2365,6 +2365,7 @@ void CommandLine::parseCommandLineForStartup()
 
 	if (!rts::WorkingDirectory::hasSetWorkingDirectory())
 		rts::WorkingDirectory::setExecutableWorkingDirectory();
+	rts::WorkingDirectory::useGameDirectoryAboveExecutable();
 }
 
 void CommandLine::parseCommandLineForEngineInit()
