@@ -18,7 +18,7 @@ What is installed:
   game offers to send a report to the author. Nothing is sent unless you press
   "Send";
 - there too: NMTEGRooms.exe with NMTEGRooms.ini and EOSSDK-Win64-Shipping.dll -
-  a separate program for "Play with friends". The game starts it only when you
+  a separate program for "Play online". The game starts it only when you
   open this menu item;
 - into the game folder: !ZH_HD_Textures.big - light HD textures, and StartScreen_ZeroHour.jpg - the start picture;
 - into NMTEG64\Contra: the big mod Contra 009 Final (Patch 3), about 1.8 GB;
@@ -60,8 +60,8 @@ wheel" (off at first). Hold the wheel button and move the mouse: the map follows
 the cursor. When off, the held button rotates the camera as before. When on,
 rotate with 4 and 6 on the number pad. A click of the wheel button resets the view.
 
-Play with friends: over the internet without Radmin or Hamachi. In the network
-menu choose "Play with friends": one player creates a room and sends the code of 6
+Play online: over the internet without Radmin or Hamachi. In the network
+menu choose "Play online": one player creates a room and sends the code of 6
 characters to the friends, the others type or paste it. If Windows asks about network
 access of NMTEGRooms.exe, allow it. No account is needed. The rooms work through
 Epic Online Services: Epic receives a random number of your computer, the room

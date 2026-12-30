@@ -1,6 +1,6 @@
 # NMTEGRooms
 
-Small helper for the "Комнаты NMTEG" item of the multiplayer menu. It holds the closed Epic Online Services
+Small helper for the "Играть онлайн" item of the multiplayer menu. It holds the closed Epic Online Services
 library, so the game itself never links it. The game starts it hidden (`CREATE_NO_WINDOW`) with redirected
 stdin and stdout; the helper ends when stdin closes, so it never outlives a crashed game.
 

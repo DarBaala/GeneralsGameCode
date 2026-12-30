@@ -11,8 +11,8 @@ https://t.me/generals_nmteg
   localisation if it is not there yet.
 - The mod Contra 009 Final (Patch 3), about 1.8 GB on the disk. A button in
   the main menu switches between Zero Hour and Contra.
-- "Play with friends": over the internet with a code through Epic Online
-  Services (separate program NMTEGRooms.exe, details in README_EN.txt).
+- "Play online": open rooms and games with friends by code
+  (details in README_EN.txt).
 - Replaced files are kept and put back on uninstall. Saves and
   replays are not changed. In the settings only the choice "camera with
   W, A, S, D" and, on the first install, the resolution (that of the

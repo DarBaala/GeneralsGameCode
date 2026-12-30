@@ -256,7 +256,7 @@ static MenuText::Id findMode()
 	if (TheGameLogic->isInInternetGame())
 		return MenuText::ONLINE;
 	if (TheGameLogic->isInLanGame())
-		return RoomLink::isInRoom() ? MenuText::FRIENDS : MenuText::LAN;
+		return RoomLink::isInRoom() ? MenuText::ONLINE : MenuText::LAN;
 	if (TheGameLogic->isInSkirmishGame())
 		return MenuText::SKIRMISH;
 	Campaign *campaign = TheCampaignManager->getCurrentCampaign();
