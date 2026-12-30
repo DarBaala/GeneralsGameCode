@@ -203,6 +203,8 @@ namespace MenuStyle
 	GameWindow *createButton(GameWindow *parent, const char *name);
 	GameWindow *createCheckBox(GameWindow *parent, const char *name);
 	GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int maxValue);
+	/// A drop-down list without text field, for at most maxLines lines.
+	GameWindow *createComboBox(GameWindow *parent, const char *name, Int maxLines);
 	GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters);
 	GameWindow *createList(GameWindow *parent, const char *name, Int maxLines);
 	/// Changes the hint of a dressed window.

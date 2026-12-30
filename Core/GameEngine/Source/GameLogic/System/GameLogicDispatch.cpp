@@ -912,6 +912,9 @@ bool GameLogic::onNewGame(MAYBE_UNUSED GameMessage *msg)
 				TheFramePacer->setMatchRenderLimitDisabled(TRUE);
 		}
 	}
+	// A network match has the argument only for its recording: the network sets its speed, and nothing of it stays for the next game.
+	if (TheNetwork != nullptr)
+		gameSpeedFps = LOGICFRAMES_PER_SECOND;
 	DEBUG_LOG(("Setting the logic time scale to %d FPS", gameSpeedFps));
 	TheFramePacer->setLogicTimeScaleFps(gameSpeedFps);
 	TheFramePacer->enableLogicTimeScale(TRUE);

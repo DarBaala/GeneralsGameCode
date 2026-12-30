@@ -59,6 +59,8 @@ FramePacer::~FramePacer()
 	timeEndPeriod(1);
 }
 
+extern Int TheTestLoopFps;
+
 void FramePacer::update()
 {
 	// Uses a high resolution counter to cap the frame rate more accurately to the desired limit than retail did.
@@ -69,7 +71,7 @@ void FramePacer::update()
 	// TheSuperHackers @performance A network match switches the render limit off. A headless copy draws nothing, so its loop would
 	// spin tens of thousands of times per second; the network paces the logic anyway. Not for the as fast as possible tests.
 	if (TheGlobalData != nullptr && TheGlobalData->m_headless && TheNetwork != nullptr && !FrameShots::isUnlimitedSpeedTest() && maxFps > HeadlessNetworkFps)
-		maxFps = HeadlessNetworkFps;
+		maxFps = (TheTestLoopFps > 0) ? min((UnsignedInt)TheTestLoopFps, (UnsignedInt)HeadlessNetworkFps) : (UnsignedInt)HeadlessNetworkFps;
 	m_updateTime = m_frameRateLimit.wait(maxFps);
 
 	if (TheGameLogic != nullptr)
@@ -200,6 +202,11 @@ Int FramePacer::getActualFramesPerSecondLimit() const
 	if (TheNetwork == nullptr && isLogicTimeScaleEnabled())
 	{
 		fpsLimit = std::max(fpsLimit, getLogicTimeScaleFps());
+	}
+	// A render limit that was switched on in a match must not slow a faster match for everybody.
+	else if (TheNetwork != nullptr && TheNetwork->getGameSpeed() > LOGICFRAMES_PER_SECOND)
+	{
+		fpsLimit = std::max(fpsLimit, TheNetwork->getGameSpeed());
 	}
 
 	return fpsLimit;

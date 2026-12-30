@@ -317,6 +317,7 @@ ConnectionManager::ConnectionManager()
 	m_lastNetStatsTime = 0;
 	m_runAheadLowSince = 0;
 	m_sentRunAhead = 0;
+	m_sentFrameRate = 0;
 }
 
 /**
@@ -329,6 +330,7 @@ void ConnectionManager::init()
 	m_lastNetStatsTime = 0;
 	m_runAheadLowSince = 0;
 	m_sentRunAhead = 0;
+	m_sentFrameRate = 0;
 //	if (m_transport == nullptr) {
 //		m_transport = new Transport;
 //	}
@@ -1608,12 +1610,32 @@ void ConnectionManager::printNetStats(Bool atEnd) {
 #endif
 
 static const time_t RUNAHEAD_DOWN_HOLD_TIME = 2000;
+static const time_t FAST_MATCH_METRICS_TIME = 1000;
+
+// TheSuperHackers @feature DarBaala 30/12/2026 Above the normal speed the frame rate falls at once but rises in small steps. A
+// computer that has just caught up shows more frames than it can hold with the higher rate; a jump back would make the others wait
+// for it again. A delay that the largest run-ahead cannot cover at this rate lowers it, else the match would stop at each frame.
+Int ConnectionManager::limitFastFrameRate(Int fps, Int frameRate, Real delay) const {
+	const Int normal = GameInfo::GAME_SPEED_NORMAL;
+	const Int present = std::max<Int>((m_sentFrameRate > 0) ? m_sentFrameRate : frameRate, normal);
+	fps = std::min<Int>(fps, std::max<Int>(present + 1, (present * 11) / 10));
+	if ((fps > normal) && (delay * (Real)fps > (Real)(MAX_FRAMES_AHEAD / 2))) {
+		fps = std::max<Int>(normal, (Int)((Real)(MAX_FRAMES_AHEAD / 2) / delay));
+	}
+	return fps;
+}
 
 void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didSelfSlug, Int nextExecutionFrame) {
 	static time_t lasttimesent = 0;
 	time_t curTime = timeGetTime();
 
-	if ((lasttimesent == 0) || ((curTime - lasttimesent) > TheGlobalData->m_networkRunAheadMetricsTime)) {
+	// TheSuperHackers @feature DarBaala 30/12/2026 In a match that is faster than normal a computer reaches its limit more often:
+	// then the match must follow within seconds, not after two of the 5 second steps of the INI.
+	const Int gameSpeed = TheNetwork->getGameSpeed();
+	const Bool isFasterMatch = gameSpeed > GameInfo::GAME_SPEED_NORMAL;
+	const time_t metricsTime = isFasterMatch ? std::min<time_t>(FAST_MATCH_METRICS_TIME, TheGlobalData->m_networkRunAheadMetricsTime) : TheGlobalData->m_networkRunAheadMetricsTime;
+
+	if ((lasttimesent == 0) || ((curTime - lasttimesent) > metricsTime)) {
 		if (m_localSlot == m_packetRouterSlot) {
 			// We are the packet router, time to compute a new run ahead for this game.
 			m_latencyAverages[m_localSlot] = m_frameMetrics.getAverageLatency();
@@ -1640,13 +1662,17 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			}
 
 			// TheSuperHackers @info this clamps the logic time scale fps in network games
-			minFps = clamp<Int>(MIN_LOGIC_FRAMES, minFps, TheGlobalData->m_framesPerSecondLimit);
+			minFps = clamp<Int>(MIN_LOGIC_FRAMES, minFps, isFasterMatch ? gameSpeed : TheGlobalData->m_framesPerSecondLimit);
 			DEBUG_LOG_LEVEL(DEBUG_LEVEL_NET, ("ConnectionManager::updateRunAhead - minFps after adjustment is %d", minFps));
 
 			// TheSuperHackers @bugfix Mauller 21/08/2025 calculate the runahead so it always follows the latency
 			// The runahead should always be rounded up to the next integer value to prevent variations in latency from causing stutter
 			// The network slack pushes the runahead up to the next value when the latency is within the slack percentage of the current runahead
 			const Real runAheadSlackScale = 1.0f + ( (Real)TheGlobalData->m_networkRunAheadSlack / 100.0f );
+			if (isFasterMatch) {
+				minFps = limitFastFrameRate(minFps, frameRate, getMaximumLatency() * runAheadSlackScale);
+				m_sentFrameRate = minFps;
+			}
 			Int newRunAhead = ceilf( getMaximumLatency() * runAheadSlackScale * (Real)minFps );
 
 			// TheSuperHackers @info if the runahead goes below 3 logic frames it can start to introduce stutter
@@ -1735,8 +1761,8 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 			if (newMinFps == minFps) {
 				newMinFps = minFps + 1;
 			}
-			if (newMinFps > 30) {
-				newMinFps = 30; // Cap FPS to 30.
+			if (newMinFps > gameSpeed) {
+				newMinFps = gameSpeed; // Cap FPS to the speed of the match, normally 30.
 			}
 			msg2->setRunAhead(newRunAhead);
 			msg2->setFrameRate(newMinFps);

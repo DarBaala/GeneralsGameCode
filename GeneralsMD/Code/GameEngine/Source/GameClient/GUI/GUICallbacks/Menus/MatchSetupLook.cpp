@@ -53,6 +53,7 @@ namespace
 	const Real CELL_HEIGHT = 44.0f;
 	const Real SIDE_LEFT = 1414.0f;
 	const Real SIDE_WIDTH = 410.0f;
+	const Real SPEED_WIDTH = 216.0f;
 	const Real FOOTER = 114.0f;				// from its top to the lower edge of the page
 	const Real FOOTER_HEIGHT = 72.0f;
 	const Real SPOT = 38.0f;
@@ -117,6 +118,23 @@ namespace
 	Real getBelowTable()
 	{
 		return getTop() + 532.0f;
+	}
+
+	/// The settings below the map. With the speed there are three: a bit closer together, so that they end above the start button also
+	/// in a room, where the page begins lower.
+	Real getSettingRow()
+	{
+		return s_setup.speedCombo != nullptr ? 54.0f : ROW;
+	}
+
+	Real getChooseMapTop()
+	{
+		return getTop() + (s_setup.speedCombo != nullptr ? 496.0f : 510.0f);
+	}
+
+	Real getSettingsTop()
+	{
+		return getTop() + (s_setup.speedCombo != nullptr ? 556.0f : 584.0f);
 	}
 
 	Real getFooterTop(const Page &page)
@@ -451,10 +469,16 @@ namespace
 		const MapMetaData *map = TheMapCache->findMap(game->getMap());
 		page.text(getShownMapName(GadgetStaticTextGetText(s_setup.mapName), map), SIDE_LEFT, y, SIDE_WIDTH, 42.0f, 29.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
 		page.text(getPlayerCountText(map), SIDE_LEFT, y + 42.0f, SIDE_WIDTH, 30.0f, 21.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-		y = getTop() + 584.0f;
+		const Real row = getSettingRow();
+		y = getSettingsTop();
 		page.line(SIDE_LEFT, y, SIDE_WIDTH, ROW_LINE);
-		page.text(getText(MenuText::START_CASH), SIDE_LEFT, y, SIDE_WIDTH - 166.0f, ROW, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-		page.line(SIDE_LEFT, y + ROW, SIDE_WIDTH, ROW_LINE);
+		page.text(getText(MenuText::START_CASH), SIDE_LEFT, y, SIDE_WIDTH - 166.0f, row, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		page.line(SIDE_LEFT, y + row, SIDE_WIDTH, ROW_LINE);
+		if (s_setup.speedCombo != nullptr)
+		{
+			page.text(getText(MenuText::GAME_SPEED), SIDE_LEFT, y + row, SIDE_WIDTH - SPEED_WIDTH - 8.0f, row, 23.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+			page.line(SIDE_LEFT, y + row * 2.0f, SIDE_WIDTH, ROW_LINE);
+		}
 
 		if (s_setup.readySign != nullptr)
 			paintReadyLine(page, game);
@@ -539,16 +563,25 @@ namespace
 
 		takeControl(s_setup.parent, s_setup.map);
 		placeMap(s_setup.parent, s_setup.map, s_setup.startSpot, SIDE_LEFT, getTop(), SIDE_WIDTH);
-		show(page, s_setup.chooseMap, SIDE_LEFT, getTop() + 510.0f, SIDE_WIDTH, 46.0f);
+		show(page, s_setup.chooseMap, SIDE_LEFT, getChooseMapTop(), SIDE_WIDTH, 46.0f);
 		MenuStyle::Look &choose = MenuStyle::dress(s_setup.chooseMap, MenuStyle::BUTTON);
 		choose.title = getText(MenuText::CHOOSE_MAP);
 		choose.size = 22.0f;
 
-		const Real settings = getTop() + 584.0f;
-		show(page, s_setup.cash, SIDE_LEFT + SIDE_WIDTH - 158.0f, settings + (ROW - CELL_HEIGHT) * 0.5f, 158.0f, CELL_HEIGHT);
+		const Real settings = getSettingsTop();
+		const Real row = getSettingRow();
+		show(page, s_setup.cash, SIDE_LEFT + SIDE_WIDTH - 158.0f, settings + (row - CELL_HEIGHT) * 0.5f, 158.0f, CELL_HEIGHT);
 		MenuStyle::dress(s_setup.cash, MenuStyle::COMBO_CELL);
+		Real limitTop = settings + row;
+		if (s_setup.speedCombo != nullptr)
+		{
+			show(page, s_setup.speedCombo, SIDE_LEFT + SIDE_WIDTH - SPEED_WIDTH, settings + row + (row - CELL_HEIGHT) * 0.5f, SPEED_WIDTH, CELL_HEIGHT);
+			MenuStyle::dress(s_setup.speedCombo, MenuStyle::COMBO_CELL);
+			s_setup.speedCombo->winSetTooltip(getText(MenuText::GAME_SPEED_HINT));
+			limitTop += row;
+		}
 		const Bool contra = GameChoice::isContra();
-		show(page, s_setup.limitSuperweapons, SIDE_LEFT, settings + ROW, SIDE_WIDTH, contra ? 76.0f : ROW);
+		show(page, s_setup.limitSuperweapons, SIDE_LEFT, limitTop, SIDE_WIDTH, contra ? (s_setup.speedCombo != nullptr ? 72.0f : 76.0f) : row);
 		MenuStyle::Look &limit = MenuStyle::dress(s_setup.limitSuperweapons, MenuStyle::SWITCH);
 		limit.title = getText(MenuText::LIMIT_SUPERWEAPONS);
 		if (contra)

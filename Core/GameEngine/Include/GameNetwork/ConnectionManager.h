@@ -174,6 +174,7 @@ private:
 	void processAck(NetCommandMsg *msg);
 	void processFrameInfo(NetFrameCommandMsg *msg);
 	void processRunAheadMetrics(NetRunAheadMetricsCommandMsg *msg);
+	Int limitFastFrameRate(Int fps, Int frameRate, Real delay) const;	///< only for a match that is faster than normal
 	void processDisconnectChat(NetDisconnectChatCommandMsg *msg);
 	void processProgress( NetProgressCommandMsg *msg );
 	void processLoadComplete( NetCommandMsg *msg );
@@ -332,5 +333,6 @@ protected:
 	time_t m_lastNetStatsTime;
 	time_t m_runAheadLowSince;		///< since when the computed run-ahead is lower than the present one
 	Int m_sentRunAhead;				///< the run-ahead this computer sent last as packet router, 0 before the first
+	Int m_sentFrameRate;			///< the frame rate sent with it, only kept in a match that is faster than normal
 	// -----------------------------------------------------------------------------
 };

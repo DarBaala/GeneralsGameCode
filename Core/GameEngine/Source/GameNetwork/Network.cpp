@@ -137,6 +137,7 @@ public:
 	virtual void setLocalAddress(UnsignedInt ip, UnsignedInt port) override;
 	virtual UnsignedInt getRunAhead() override { return m_runAhead; }
 	virtual UnsignedInt getFrameRate() override { return m_frameRate; }
+	virtual Int getGameSpeed() const override { return m_gameSpeed; }
 	virtual UnsignedInt getPacketArrivalCushion() override;								///< Returns the smallest packet arrival cushion since this was last called.
 	virtual Bool isFrameDataReady() override;
 	virtual Bool isStalling() override;
@@ -247,6 +248,7 @@ protected:
 
 	Int m_runAhead;																						///< The current run ahead of the game.
 	Int m_frameRate;
+	Int m_gameSpeed;																					///< The highest frame rate of this match, chosen by the host.
 	Int m_lastExecutionFrame;																	///< The highest frame number that a command could have been executed on.
 	Int m_lastFrameCompleted;
 	Bool m_didSelfSlug;
@@ -475,7 +477,8 @@ void Network::init()
 	m_waitReportTime = 0;
 	m_lastFrame = 0;
 	m_runAhead = min(max(30, MIN_RUNAHEAD), MAX_FRAMES_AHEAD/2); ///< @todo: don't hard-code the run-ahead.
-	m_frameRate = 30;
+	m_frameRate = 30;	// every match starts at the normal speed, a chosen speed comes with the first seconds
+	m_gameSpeed = GameInfo::GAME_SPEED_NORMAL;
 	m_lastExecutionFrame = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_lastFrameCompleted = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_frameDataReady = FALSE;
@@ -1458,7 +1461,7 @@ void Network::decideAbsentPlayers(UnsignedInt frame)
 		anyAbsent = anyAbsent || (m_absentSince[i] != 0);
 	if (!anyAbsent)
 		return;
-	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * LOGICFRAMES_PER_SECOND;
+	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * m_gameSpeed;	// real seconds, also in a faster match
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		if (m_absentSince[i] == 0)
@@ -1999,6 +2002,10 @@ void Network::parseUserList( const GameInfo *game )
 		DEBUG_LOG(("FAILED parseUserList with a null game"));
 		return;
 	}
+
+	m_gameSpeed = game->getGameSpeed();
+	if (m_gameSpeed != GameInfo::GAME_SPEED_NORMAL)
+		MatchLog::event("game speed of this match: %d frames per second", m_gameSpeed);
 
 	m_conMgr->parseUserList(game);
 

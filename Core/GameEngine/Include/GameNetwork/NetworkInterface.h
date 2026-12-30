@@ -65,6 +65,7 @@ public:
 	virtual void startGame() = 0;																	///< Sets the network game frame counter to -1
 	virtual UnsignedInt getRunAhead() = 0;												///< Get the current RunAhead value
 	virtual UnsignedInt getFrameRate() = 0;												///< Get the current allowed frame rate.
+	virtual Int getGameSpeed() const = 0;													///< The frame rate the host chose. The match runs slower when a computer or a line cannot keep up.
 	virtual UnsignedInt getPacketArrivalCushion() = 0;						///< Get the smallest packet arrival cushion since this was last called.
 
 	// Chat functions

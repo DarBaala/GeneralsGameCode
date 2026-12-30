@@ -750,6 +750,21 @@ void CustomMatchPreferences::setStartingCash( const Money & startingCash )
 }
 
 
+static const char gameSpeedKey[] = "GameSpeed";
+Int LANPreferences::getGameSpeed() const
+{
+	const_iterator it = find(gameSpeedKey);
+	return it != end() ? atoi(it->second.str()) : LOGICFRAMES_PER_SECOND;
+}
+
+void LANPreferences::setGameSpeed( Int speed )
+{
+	AsciiString option;
+	option.format("%d", speed);
+	(*this)[gameSpeedKey] = option;
+}
+
+
 static const char limitFactionsKey[] = "LimitArmies";
 
 // Prefers to only use the original 3 sides, not USA Air Force General, GLA Toxin General, et al

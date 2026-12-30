@@ -336,6 +336,7 @@ void GameInfo::reset()
 	m_mapSize = 0;
   m_superweaponRestriction = 0;
   m_startingCash = TheGlobalData->m_defaultStartingCash;
+	m_gameSpeed = GAME_SPEED_NORMAL;
 
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
@@ -723,6 +724,16 @@ void GameInfo::setStartingCash( const Money & startingCash )
   m_startingCash = startingCash;
 }
 
+Bool GameInfo::isGameSpeedValid( Int speed )
+{
+	return speed == GAME_SPEED_NORMAL || speed == GAME_SPEED_FAST || speed == GAME_SPEED_VERY_FAST;
+}
+
+void GameInfo::setGameSpeed( Int speed )
+{
+	m_gameSpeed = isGameSpeedValid( speed ) ? speed : (Int)GAME_SPEED_NORMAL;
+}
+
 Bool GameInfo::isColorTaken(Int colorIdx, Int slotToIgnore ) const
 {
 	for (Int i=0; i<MAX_SLOTS; ++i)
@@ -1013,6 +1024,14 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 		game.getStartingCash().countMoney(), game.oldFactionsOnly() ? 'Y' : 'N' );
 #endif
 
+	// TheSuperHackers @feature DarBaala 30/12/2026 Only when it is not the normal speed: the string of all other matches stays as it was.
+	if (game.getGameSpeed() != GameInfo::GAME_SPEED_NORMAL)
+	{
+		AsciiString speed;
+		speed.format("GS=%d;", game.getGameSpeed());
+		optionsString.concat(speed);
+	}
+
 	//add player info for each slot
 	optionsString.concat(slotListID);
 	optionsString.concat('=');
@@ -1137,6 +1156,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 	Int useStats = TRUE;
   Money startingCash = TheGlobalData->m_defaultStartingCash;
   UnsignedShort restriction = 0; // Always the default
+	Int gameSpeed = GameInfo::GAME_SPEED_NORMAL; // Not in the string when it is this one
 
 	Bool sawMap = FALSE;
 	Bool sawMapCRC = FALSE;
@@ -1266,6 +1286,16 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
       oldFactionsOnly = ( val.compareNoCase( "Y" ) == 0 );
       sawOldFactions = TRUE;
     }
+		else if (key.compare("GS") == 0)
+		{
+			gameSpeed = atoi(val.str());
+			if (!GameInfo::isGameSpeedValid(gameSpeed))
+			{
+				optionsOk = FALSE;
+				DEBUG_LOG(("ParseAsciiStringToGameInfo - saw unknown game speed %d; quitting", gameSpeed));
+				break;
+			}
+		}
 		else if (key.getLength() == 1 && *key.str() == slotListID)
 		{
 			sawSlotlist = true;
@@ -1634,6 +1664,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);
 		game->setOldFactionsOnly(oldFactionsOnly);
+		game->setGameSpeed(gameSpeed);
 
 		return true;
 	}
