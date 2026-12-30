@@ -194,6 +194,7 @@ public:
 	virtual Bool isReturnLoadRequested() const override { return m_returnLoadRequested; }
 	virtual Bool isStartingAsReturner() const override { return m_startAsReturner; }
 	virtual Bool isResyncing() const override { return m_isResyncing; }
+	virtual Bool isChecksumOfReturnerMissing() const override;
 	virtual void describeLinks(char *text, Int size) const override
 	{
 		if (m_conMgr != nullptr)
@@ -325,6 +326,7 @@ protected:
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
 	UnsignedInt m_lastResyncFrame;
+	UnsignedInt m_lastReturnFrame;		///< The last time that a lost player came back.
 	Bool m_spotRepairAllowed;				///< The next mismatch is repaired with a spot repair first.
 	Bool m_lastRepairWasSpot;
 	Bool m_lastRepairSkipped;				///< The last spot repair stopped because the host was lost, the next mismatch tries a spot repair again.
@@ -403,6 +405,7 @@ Network::Network()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_lastReturnFrame = 0;
 	m_spotRepairAllowed = TRUE;
 	m_lastRepairWasSpot = FALSE;
 	m_lastRepairSkipped = FALSE;
@@ -498,6 +501,7 @@ void Network::init()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_lastReturnFrame = 0;
 	m_spotRepairAllowed = TRUE;
 	m_lastRepairWasSpot = FALSE;
 	m_lastRepairSkipped = FALSE;
@@ -740,6 +744,12 @@ void Network::deleteResyncFiles()
 			DeleteFile(getSpotFilePath(i, slot).str());
 	}
 	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+}
+
+// A checksum is compared one run-ahead after it was made. A player who came back in between has not made it.
+Bool Network::isChecksumOfReturnerMissing() const
+{
+	return m_lastReturnFrame > 0 && TheGameLogic->getFrame() <= m_lastReturnFrame + MAX_FRAMES_AHEAD / 2;
 }
 
 Bool Network::requestResync()
@@ -1156,6 +1166,7 @@ Bool Network::performReturn()
 	m_returnRequested = FALSE;
 	++m_resyncCount;
 	m_lastResyncFrame = TheGameLogic->getFrame();
+	m_lastReturnFrame = m_lastResyncFrame;
 	m_resyncGameLost = FALSE;
 	m_resyncHostLost = FALSE;
 	m_resyncBytes = 0;
@@ -1293,6 +1304,7 @@ Bool Network::performReturnAsReturner()
 	const ConnectionManager::ReturnReplyPayload reply = m_returnReply;
 	m_resyncCount = reply.resyncCount;
 	m_lastResyncFrame = reply.returnFrame;
+	m_lastReturnFrame = m_lastResyncFrame;
 	m_resyncGameLost = FALSE;
 	m_resyncHostLost = FALSE;
 	m_resyncBytes = 0;

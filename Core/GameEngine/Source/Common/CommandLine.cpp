@@ -1536,6 +1536,18 @@ Int parseTestLanSpeed(char *args[], int num)
 	return 1;
 }
 
+// TheSuperHackers @test -lanCrcInterval <frames>: how often the checksums of the match of -lanTest are compared, normally every 100.
+Int TheTestLanCrcInterval = 0;
+Int parseTestLanCrcInterval(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestLanCrcInterval = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
 // TheSuperHackers @test -lanLoopFps <n>: the main loop of a headless copy in a network match makes only n rounds a second, like a
 // computer that is too slow.
 Int TheTestLoopFps = 0;
@@ -2159,6 +2171,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-lanLobby", parseTestLanLobby },
 	{ "-returnAsk", parseTestReturnAsk },
 	{ "-lanSpeed", parseTestLanSpeed },
+	{ "-lanCrcInterval", parseTestLanCrcInterval },
 	{ "-lanLoopFps", parseTestLoopFps },
 
 	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.

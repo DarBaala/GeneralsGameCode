@@ -2726,6 +2726,7 @@ void GameLogic::processCommandList( CommandList *list )
 	if (m_shouldValidateCRCs && !TheNetwork->sawCRCMismatch())
 	{
 		Bool sawCRCMismatch = FALSE;
+		Bool isReturnerMissing = FALSE;
 		Int numPlayers = 0;
 		DEBUG_ASSERTCRASH(TheNetwork, ("No Network!"));
 		if (TheNetwork)
@@ -2736,7 +2737,10 @@ void GameLogic::processCommandList( CommandList *list )
 					++numPlayers;
 			}
 
-			if (m_cachedCRCs.size() < numPlayers)
+			// TheSuperHackers @bugfix DarBaala 30/12/2026 A player who has just come back did not make the checksums that are on their way
+			// from before the return. That is no mismatch, the others are still compared.
+			isReturnerMissing = m_cachedCRCs.size() < numPlayers && TheNetwork->isChecksumOfReturnerMissing();
+			if (m_cachedCRCs.size() < numPlayers && !isReturnerMissing)
 			{
 				DEBUG_CRASH(("Not enough CRCs!"));
 				sawCRCMismatch = TRUE;
@@ -2790,6 +2794,11 @@ void GameLogic::processCommandList( CommandList *list )
 					printf(" slot %d %8.8X", slotIndex, it->second);
 				}
 				printf("\n");
+				fflush(stdout);
+			}
+			else if (isReturnerMissing)
+			{
+				printf("Sync check at frame %u: %u checksums for %u players, from before the return\n", m_frame, (unsigned)m_cachedCRCs.size(), (unsigned)numPlayers);
 				fflush(stdout);
 			}
 			else if (m_frame / 1800 != s_lastBlock)

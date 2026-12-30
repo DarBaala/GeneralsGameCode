@@ -735,6 +735,9 @@ static void startCommandLineLanTest()
 	extern Int TheTestLanSpeed;
 	if (TheTestLanSpeed > 0)
 		game->setGameSpeed(TheTestLanSpeed);
+	extern Int TheTestLanCrcInterval;
+	if (TheTestLanCrcInterval > 0)
+		game->setCRCInterval(TheTestLanCrcInterval);
 	game->setMap(mapName);
 	game->setMapCRC(md->m_CRC);
 	game->setMapSize(md->m_filesize);
