@@ -217,6 +217,30 @@ void ArchiveFileSystem::loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool ove
 	}
 }
 
+Bool ArchiveFileSystem::addAlias(ArchiveFile *archive, const AsciiString& filename, const AsciiString& alias)
+{
+	if (!archive->addAlias(filename, alias))
+		return FALSE;
+
+	ArchivedDirectoryInfo *dirInfo = &m_rootDirectory;
+	AsciiString path;
+	AsciiString token;
+	AsciiString tokenizer = alias;
+	tokenizer.toLower();
+	tokenizer.nextToken(&token, "\\/");
+	while (!tokenizer.isEmpty())
+	{
+		path.concat(token);
+		path.concat('\\');
+		dirInfo = &dirInfo->m_directories[token];
+		dirInfo->m_path = path;
+		dirInfo->m_directoryName = token;
+		tokenizer.nextToken(&token, "\\/");
+	}
+	dirInfo->m_files.insert(std::make_pair(token, archive));
+	return TRUE;
+}
+
 Bool ArchiveFileSystem::isModFile(const Char *filename) const
 {
 	if (m_modFiles.empty())

@@ -126,6 +126,23 @@ void ArchiveFile::addFile(const AsciiString& path, const ArchivedFileInfo *fileI
 	dirInfo->m_files[fileInfo->m_filename] = *fileInfo;
 }
 
+Bool ArchiveFile::addAlias(const AsciiString& filename, const AsciiString& alias)
+{
+	const ArchivedFileInfo *source = getArchivedFileInfo(filename);
+	const Char *leaf = alias.reverseFind('\\');
+	if (source == nullptr || leaf == nullptr)
+		return FALSE;
+
+	ArchivedFileInfo fileInfo = *source;
+	fileInfo.m_filename = leaf + 1;
+	fileInfo.m_filename.toLower();
+
+	AsciiString path = alias;
+	path.truncateTo(leaf + 1 - alias.str());
+	addFile(path, &fileInfo);
+	return TRUE;
+}
+
 void ArchiveFile::getFileListInDirectory(const AsciiString& currentDirectory, const AsciiString& originalDirectory, const AsciiString& searchName, FilenameList &filenameList, Bool searchSubdirectories) const
 {
 	const DetailedArchivedDirectoryInfo *dirInfo = &m_rootDirectory;

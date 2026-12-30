@@ -116,6 +116,7 @@ public:
 	void addShippingMap(AsciiString mapName) { mapName.toLower(); m_allowedMaps.insert(mapName); }
 
 private:
+	void addClassicMap(); ///< the Twilight Flame of Zero Hour beside the one of Contra
 	void prepareUnseenMaps(const AsciiString &mapDir);
 	Bool clearUnseenMaps(const AsciiString &mapDir);
 	void loadMapsFromMapCacheINI(const AsciiString &mapDir, const char *cacheName = m_mapCacheName);

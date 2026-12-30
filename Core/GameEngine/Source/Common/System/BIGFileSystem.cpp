@@ -30,7 +30,9 @@
 
 #include "Common/BIGFileSystem.h"
 
+#include "Common/ClassicMap.h"
 #include "Common/CommandLine.h"
+#include "Common/crc.h"
 
 #include "Common/AudioAffect.h"
 #include "Common/ArchiveFile.h"
@@ -415,8 +417,48 @@ Bool BIGFileSystem::loadArchiveFilesFromDirectory(AsciiString dir, AsciiString f
 	return actuallyAdded;
 }
 
+void BIGFileSystem::addClassicMap()
+{
+	AsciiString source = ClassicMap::SOURCE;
+	AsciiString alias = ClassicMap::ALIAS;
+	source.concat(".map");
+	alias.concat(".map");
+	if (doesFileExist(alias.str()))
+		return;
+
+	// Several archives can hold a map of this name: the one of Zero Hour, an older one of Generals, the one of the mod.
+	for (FileInstance instance = 0; ArchiveFile *archive = getArchiveFile(source, instance); ++instance)
+	{
+		FileInfo info;
+		if (!archive->getFileInfo(source, &info) || info.sizeHigh != 0 || info.sizeLow != (Int)ClassicMap::SIZE)
+			continue;
+
+		File *file = archive->openFile(source.str(), File::READ | File::BINARY);
+		if (file == nullptr)
+			continue;
+		CRC crc;
+		UnsignedByte buffer[4096];
+		for (Int length; (length = file->read(buffer, sizeof(buffer))) > 0; )
+			crc.computeCRC(buffer, length);
+		file->close();
+		if (crc.get() != ClassicMap::CHECKSUM)
+			continue;
+
+		addAlias(archive, source, alias);
+		source.truncateBy(4);
+		alias.truncateBy(4);
+		source.concat(".tga");
+		alias.concat(".tga");
+		addAlias(archive, source, alias);
+		return;
+	}
+}
+
 void BIGFileSystem::loadMods()
 {
+	if (GameChoice::isContra())
+		addClassicMap();
+
 	if (TheGlobalData->m_modBIG.isNotEmpty())
 	{
 		ArchiveFile *archiveFile = openArchiveFile(TheGlobalData->m_modBIG.str());
