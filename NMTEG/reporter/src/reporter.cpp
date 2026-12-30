@@ -86,12 +86,27 @@ static ws addSlash(ws p) { if (!p.empty() && p.back() != L'\\' && p.back() != L'
 
 // ------------------------------------------------------------------------------------------------------------- privacy
 static ws g_user, g_pc, g_pcDns, g_profile;
+static std::vector<ws> g_docs;      // the documents and the folder of the game: they may lie in another profile or in the OneDrive of a company
+static std::vector<ws> g_people;    // every name of the player to hide, the longest first: one may be the beginning of another
+// The folder of the profile often has another name than the user (Microsoft accounts: five letters).
+static void collectNames() {
+    g_people.clear();
+    auto add = [](const ws &n) { if (n.empty() || lower(n) == L"public") return; for (auto &x : g_people) if (lower(x) == lower(n)) return; g_people.push_back(n); };
+    add(g_user); add(baseName(g_profile));
+    for (const ws &d : g_docs) for (const wchar_t *key : {L"\\users\\", L"\\onedrive - "}) {
+        size_t p = lower(d).find(key); if (p == ws::npos) continue;
+        p += wcslen(key); const size_t e = d.find(L'\\', p); if (e != ws::npos) add(d.substr(p, e - p));
+    }
+    std::stable_sort(g_people.begin(), g_people.end(), [](const ws &a, const ws &b) { return a.size() > b.size(); });
+}
 static void initPrivacy() {
     wchar_t b[512]; DWORD n = 512;
     if (GetUserNameW(b, &n)) g_user = b;
     n = 512; if (GetComputerNameW(b, &n)) g_pc = b;
     n = 512; if (GetComputerNameExW(ComputerNameDnsFullyQualified, b, &n)) g_pcDns = b;
     n = GetEnvironmentVariableW(L"USERPROFILE", b, 512); if (n && n < 512) g_profile = b;
+    PWSTR docs = nullptr; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) { g_docs.push_back(ws(docs) + L"\\"); CoTaskMemFree(docs); }
+    collectNames();
 }
 static bool isIpChar(wchar_t c) { return (c >= L'0' && c <= L'9') || c == L'.'; }
 static ws stripIPs(const ws &s) {   // a.b.c.d with every part 0..255 -> x.x.x.x
@@ -128,10 +143,15 @@ static void hideName(ws &s, const ws &name, const ws &with, size_t letters) {
     s = out + s.substr(last);
 }
 static ws privacy(ws s, bool ips) {
-    hideName(s, g_profile, L"%USERPROFILE%", baseName(g_profile).size());
-    hideName(s, g_pcDns, L"<PC>", g_pcDns.size());
-    hideName(s, g_user, L"<USER>", g_user.size());
-    hideName(s, g_pc, L"<PC>", g_pc.size());
+    static const wchar_t *const MARKS[3] = {L"\uE0F1", L"\uE0F2", L"\uE0F3"};    // until the end, so no name is found inside "%USERPROFILE%"
+    hideName(s, g_profile, MARKS[0], baseName(g_profile).size());
+    hideName(s, g_pcDns, MARKS[2], g_pcDns.size());
+    for (const ws &n : g_people) hideName(s, n, MARKS[1], n.size());
+    hideName(s, g_pc, MARKS[2], g_pc.size());
+    if (s.find_first_of(L"\uE0F1\uE0F2\uE0F3") != ws::npos) {
+        ws o; for (wchar_t c : s) { if (c == *MARKS[0]) o += L"%USERPROFILE%"; else if (c == *MARKS[1]) o += L"<USER>"; else if (c == *MARKS[2]) o += L"<PC>"; else o += c; }
+        s = o;
+    }
     return ips ? stripIPs(s) : s;
 }
 // Same length replacement of the user and computer name in a binary (minidump copy), any case: UTF-16, ASCII, the code page of Windows, UTF-8.
@@ -569,7 +589,8 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     if (!r.smallDump.empty()) {
         std::vector<BYTE> d;
         if (fileSize(r.smallDump) <= 64ULL * 1048576 && readFile(r.smallDump, d)) {
-            blankNameInBytes(d, g_user); blankNameInBytes(d, g_pc);
+            for (const ws &n : g_people) blankNameInBytes(d, n);
+            blankNameInBytes(d, g_pc);
             if (!writeFile(r.dir + baseName(r.smallDump), d.data(), d.size())) r.smallDump.clear();
         } else r.smallDump.clear();
     }
@@ -1082,12 +1103,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const ws in = next(), out = next(); g_logCut = next() == L"cut"; const RunLog log = readRunLog(in);
             return writeText(out, log.text + fmt(L"left out: %d, bytes: %llu, part: %d\r\n", log.leftOut, log.size, log.skipped ? 1 : 0)) ? 0 : 3;
         }
-        else if (a == L"-user") { g_user = next(); g_profile = L"C:\\Users\\" + g_user; }
+        else if (a == L"-user") { g_user = next(); g_profile = L"C:\\Users\\" + g_user; g_docs.clear(); collectNames(); }
+        else if (a == L"-folder") { g_profile = L"C:\\Users\\" + next(); collectNames(); }     // after -user
+        else if (a == L"-docs") { g_docs.push_back(addSlash(next())); collectNames(); }
         else if (a == L"-pc") { g_pc = next(); g_pcDns = g_pc; }
         else if (a == L"-hide") {   // <file> <text|bytes> <file>: the names of -user and -pc taken out
             std::vector<BYTE> d; readFile(next(), d); const bool text = next() == L"text"; const ws to = next();
             if (text) return writeText(to, privacy(widen(bs((const char *)d.data(), d.size())), true)) ? 0 : 3;
-            blankNameInBytes(d, g_user); blankNameInBytes(d, g_pc); return writeFile(to, d.data(), d.size()) ? 0 : 3;
+            for (const ws &n : g_people) blankNameInBytes(d, n);
+            blankNameInBytes(d, g_pc); return writeFile(to, d.data(), d.size()) ? 0 : 3;
         }
         else if (a == L"-cards") g_testCards = next();
         else if (a == L"-freemb") g_testFree = _wtoi(next().c_str());
@@ -1117,6 +1141,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return runUI(r);
     }
 #endif
+    if (!g.userdata.empty()) { g_docs.push_back(g.userdata); collectNames(); }
     // get the game process
     if (!launchExe.empty()) {
         if (g.exe.empty()) g.exe = launchExe;
