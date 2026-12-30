@@ -19,4 +19,4 @@
 #pragma once
 
 // The version of the NMTEG release. The installer's build.cmd refuses another one.
-#define NMTEG_VERSION "3.2.3"
+#define NMTEG_VERSION "3.3.0"
