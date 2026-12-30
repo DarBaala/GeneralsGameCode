@@ -11,6 +11,7 @@ GTX 600 и новее, AMD Radeon HD 7700 и новее, Intel HD Graphics 5500 
 Что ставится:
 - в папку NMTEG64 внутри папки игры: zh_nmteg64.exe (64-битная игра),
   Shaders.dat (готовые шейдеры, чтобы эффекты появлялись без рывка),
+  NMTEG_Maps.ctr (карты игроков для обеих игр, авторы в THIRD_PARTY.txt),
   библиотеки Visual C++ для неё (msvcp140*.dll, vcruntime140*.dll) и
   NMTEGReport.exe с NMTEGReport.ini - отчёт о вылете. После вылета игра
   предложит отправить отчёт автору. Ничего не отправляется без нажатия
