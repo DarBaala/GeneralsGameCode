@@ -228,19 +228,19 @@ static const wchar_t *const LOG_MODULES = L"|generalszh.exe|zh_nmteg64.exe|ntdll
 static const wchar_t *const LOG_CARD_WORDS = L"|nvidia|geforce|rtx|gtx|gt|gts|mx|ti|super|laptop|gpu|quadro|tesla|titan|max-q|with|design|amd|ati|radeon|(tm)|radeon(tm)|rx|pro|vega|xt|xtx|gre|hd|series|mobile|mobility|"
     L"firepro|graphics|w|r2|r3|r4|r5|r7|r9|m|x|v|d|intel(r)|intel|uhd|hd|iris(r)|iris|xe|plus|arc(tm)|arc|family|core|processor|microsoft|basic|render|display|driver|adapter|remote|virtual|/|";
 
-// The maps in MapsZH.big and Maps.big. The name of any other map comes from a player.
+// The maps in MapsZH.big and Maps.big and the two of NMTEG. The name of any other map comes from a player.
 static const wchar_t *const LOG_MAPS =
     L"|alpine assault|armored fury|barrenbadlands|bear town beatdown|bitter winter|bombardment beach|bridge busters|cairo commandos|chi01|chi02|chi03|chi04|chi05|"
     L"chi06|chi07|chi08|chifinal|cliff|dark mountain|dark night|death valley|defcon6|desert fury|destruction station|dogsofwar|dust devil|eastern everglades|"
     L"el scorcho|fallen empire|final crusade|flash fire|floodedplains|forgottenforestzh|fortress avalanche|free fire zone|gc_airgeneral|gc_chemgeneral|gc_chinaboss|"
     L"gc_demolitiongeneral|gc_lasergeneral|gc_nukegeneral|gc_stealth|gc_superweaponsgeneral|gc_tankgeneral|gla01|gla02|gla04|gla05|gla06|gla07|gla08|golden oasis|"
-    L"green pastures|heartland shield|homeland alliance|hostile dawn|iron dragon|killing fields|leipzig lowlands|lights out|lone eagle|manic aggression|md_chi01|"
+    L"green pastures|heartland shield|homeland alliance|hostile dawn|iron dragon|killing fields|last stand_8|leipzig lowlands|lights out|lone eagle|manic aggression|md_chi01|"
     L"md_chi02|md_chi03|md_chi04|md_chi05|md_chi05_end|md_chi05_intro|md_gla01|md_gla02|md_gla02_cine|md_gla03|md_gla03_cine|md_gla03_end|md_gla04|md_gla04_intro|"
     L"md_gla04_sound|md_gla05|md_gla05_end|md_gla05_intro|md_shellmap|md_usa01|md_usa01_cine|md_usa02|md_usa02_intro|md_usa02_intro_ns|md_usa03|md_usa03_cine|"
     L"md_usa03_end|md_usa03_end1|md_usa03_intro|md_usa03_mid_cine|md_usa04|md_usa04_cine|md_usa04_intro|md_usa05|md_usa06_intro|mountain fox|mountain guns|mountainfox|"
     L"northamerica|overland|red rock|rocky rampage|rogue agent|sand serpent|scorched earth|seaside mutiny|shellmap1|shellmap1low|shellmapmd|silent river|swissmp|"
     L"thefrontline|tournament city|tournament continent|tournament desert|tournament island|tournament lake|tournament plains|tournament tundra|tournament urban|"
-    L"tournamenta|tournamentb|training01|twilight flame|usa01|usa02|usa03|usa04|usa05|usa05_endsconflict|usa05_endsconflict_intro|usa05_endsconflict_intro_n|"
+    L"tournamenta|tournamentb|training01|twilight flame|twilight flame classic|usa01|usa02|usa03|usa04|usa05|usa05_endsconflict|usa05_endsconflict_intro|usa05_endsconflict_intro_n|"
     L"usa06|usa07|usa07-taskforces|usa08|victory valley|wasteland warlords|whiteout|winding river|winter wolf|woodcrest circle|";
 // What failed when Direct3D 12 did not start: Log_Failure in dx12device.cpp and its neighbours.
 static const wchar_t *const LOG_STEPS = L"|close|commandallocator::reset|commandlist::close|commandlist::reset|createcommandallocator|createcommandlist|createcommandqueue|createcommittedresource|"
