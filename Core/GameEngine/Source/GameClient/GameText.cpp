@@ -261,6 +261,7 @@ namespace
 		{ "Chat:Players", nullptr, L"\x041F\x043E\x043A\x0430\x0437\x044B\x0432\x0430\x0442\x044C \x0432\x044B\x0431\x0440\x0430\x043D\x043D\x044B\x0445 \x0438\x0433\x0440\x043E\x043A\x043E\x0432" },
 		{ "Version:GameTitle", nullptr, L"\x0434\x043B\x044F %ls" },
 		{ "CREDITS:CustomIntroPretext", nullptr, L"\x0418\x0433\x0440\x0443 \x0443\x043B\x0443\x0447\x0448\x0438\x043B\x0438" },
+		{ "CONTROLBAR:DeployAAMines", nullptr, L"\x041C\x0438\x043D\x044B \x041F\x0412\x041E" },	// the button of a general's power in Contra
 		{ "Tooltip:LoadProgress", nullptr, L"\x0425\x043E\x0434 \x0437\x0430\x0433\x0440\x0443\x0437\x043A\x0438" },
 	};
 
