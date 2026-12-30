@@ -144,7 +144,19 @@ void INI::parseMapCacheDefinition( INI* ini )
 #else
 	md.m_nameLookupTag = QuotedPrintableToAsciiString(mdr.m_asciiNameLookupTag);
 
-	if (md.m_nameLookupTag.isEmpty())
+	if (md.m_nameLookupTag.isEmpty() && mdr.m_asciiDisplayName.isNotEmpty())
+	{
+		// Only in MapCacheNMTEG.ini. Without the ".map" a copy of the same map in the documents folder keeps its own line in the
+		// list of the player: the lists take two maps with the same name and number of players for one.
+		md.m_displayName = QuotedPrintableToUnicodeString(mdr.m_asciiDisplayName);
+		if (md.m_numPlayers >= 2)
+		{
+			UnicodeString extension;
+			extension.format(L" (%d)", md.m_numPlayers);
+			md.m_displayName.concat(extension);
+		}
+	}
+	else if (md.m_nameLookupTag.isEmpty())
 	{
 		// maps without localized name tags
 		AsciiString tempdisplayname;

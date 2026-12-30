@@ -36,6 +36,7 @@
 #include "Common/ArchiveFile.h"
 #include "Common/file.h"
 #include "Common/GameAudio.h"
+#include "Common/GameChoice.h"
 #include "Common/GameMemory.h"
 #include "Common/LocalFileSystem.h"
 
@@ -440,5 +441,16 @@ void BIGFileSystem::loadMods()
 			ret = TRUE;
 		(void)ret;
 		DEBUG_ASSERTLOG(ret, ("loadArchiveFilesFromDirectory(%s) returned FALSE!", TheGlobalData->m_modDir.str()));
+	}
+
+	// Maps of ours for the original game and for Contra. Files of the game and of the mod go first.
+	const AsciiString mapsArchive = GameChoice::getMapsArchive();
+	if (mapsArchive.isNotEmpty() && m_archiveFileMap.find(mapsArchive) == m_archiveFileMap.end())
+	{
+		if (ArchiveFile *archiveFile = openArchiveFile(mapsArchive.str()))
+		{
+			loadIntoDirectoryTree(archiveFile, FALSE);
+			m_archiveFileMap[mapsArchive] = archiveFile;
+		}
 	}
 }

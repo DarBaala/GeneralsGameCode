@@ -62,6 +62,9 @@ namespace GameChoice
 	/// The folder of Contra with a closing backslash, also while Zero Hour runs. An empty text when it is not installed.
 	const char *getContraDir();
 
+	/// The archive with the maps that came with this version, beside the program. Empty when it is missing or cut off.
+	AsciiString getMapsArchive();
+
 	/// Whether the last start had Russian texts. For what is shown before the texts are loaded.
 	Bool isLastTextRussian();
 

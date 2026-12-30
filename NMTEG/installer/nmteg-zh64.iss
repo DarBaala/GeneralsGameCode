@@ -42,6 +42,10 @@
   ; ready shaders for the renderer, made by pack_shaders.py; the game works without this file
   #define ShadersFile "C:\zh64\release\shaders\Shaders.dat"
 #endif
+#ifndef MapsFile
+  ; maps of players for both games, made by maps\pack_maps.py; the maps belong to their authors, so they are not in git
+  #define MapsFile "C:\zh64\release\maps\NMTEG_Maps.ctr"
+#endif
 #ifndef RoomsDir
   ; made by build.cmd: NMTEGRooms.exe, EOSSDK-Win64-Shipping.dll, NMTEGRooms.ini (product keys, never in git), EOS_THIRD_PARTY.txt
   #define RoomsDir "C:\zh64\release\rooms-pkg"
@@ -213,6 +217,8 @@ Source: "{#GameExe}"; DestDir: "{app}\{#GameSub}"; DestName: "{#ExeName}"; Flags
 Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; DestName: "{#IconName}"; Flags: ignoreversion
 ; ready shaders: no hitch when an effect is seen for the first time
 Source: "{#ShadersFile}"; DestDir: "{app}\{#GameSub}"; DestName: "Shaders.dat"; Flags: ignoreversion
+; maps of players for the original game and for Contra. Not a *.big: the original game would load it, too
+Source: "{#MapsFile}"; DestDir: "{app}\{#GameSub}"; DestName: "NMTEG_Maps.ctr"; Flags: ignoreversion
 ; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
 Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion

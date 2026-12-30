@@ -263,3 +263,12 @@ Contra4_Icons.ctr is an addition by NMTEG GAMES: larger versions of icons, made
 from those of the game and of the mod (partly redrawn with an OpenAI model).
 All rights stay with the authors; the GNU GPL of this program does not cover
 them. The credits of the mod are in NMTEG64\Contra\Readme_Contra.txt.
+
+==============================================================================
+Last Stand_8 (map)
+==============================================================================
+
+Map by Orwaa, a modification of the map "Last Stand".
+https://www.cnclabs.com/downloads/details.aspx?id=2943
+Included in NMTEG_Maps.ctr with the permission of the author, unchanged. All
+rights stay with the author; the GNU GPL of this program does not cover it.

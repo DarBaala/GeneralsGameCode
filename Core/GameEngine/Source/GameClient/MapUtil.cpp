@@ -469,6 +469,8 @@ void MapCache::updateCache()
 	if (m_doLoadStandardMapCacheINI)
 	{
 		loadMapsFromMapCacheINI(mapDir);
+		// The maps of NMTEG_Maps.ctr have a list of their own: the one of the game and the one of Contra stay as they are.
+		loadMapsFromMapCacheINI(mapDir, "MapCacheNMTEG.ini");
 		m_doLoadStandardMapCacheINI = FALSE;
 	}
 }
@@ -512,11 +514,11 @@ Bool MapCache::clearUnseenMaps( const AsciiString &mapDir )
 	return erasedSomething;
 }
 
-void MapCache::loadMapsFromMapCacheINI( const AsciiString &mapDir )
+void MapCache::loadMapsFromMapCacheINI( const AsciiString &mapDir, const char *cacheName )
 {
 	INI ini;
 	AsciiString fname;
-	fname.format("%s\\%s", mapDir.str(), m_mapCacheName);
+	fname.format("%s\\%s", mapDir.str(), cacheName);
 
 	if (TheFileSystem->doesFileExist(fname.str()))
 	{

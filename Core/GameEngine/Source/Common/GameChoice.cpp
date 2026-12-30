@@ -752,6 +752,16 @@ const char *getContraDir()
 	return s_contraDir;
 }
 
+AsciiString getMapsArchive()
+{
+	char dir[_MAX_PATH];
+	if (!getProgramDir(dir, ARRAY_SIZE(dir)))
+		return AsciiString::TheEmptyString;
+	AsciiString path = dir;
+	path.concat("NMTEG_Maps.ctr");
+	return isArchiveComplete(path.str()) ? path : AsciiString::TheEmptyString;
+}
+
 const char *getSplashFile()
 {
 	return isContra() ? s_contraSplash : nullptr;
