@@ -201,6 +201,11 @@ class GameTextManager : public GameTextInterface
 		Bool						readLine( char *buffer, Int max, File *file );
 		Char						readChar( File *file );
 		void						applyRussianTextFixes();
+		void						correctRussianText( const char *label, const WideChar *wrong, const WideChar *right );
+		void						correctRussianMapTexts();
+#if RTS_TEST_SYNC_CHECK
+		void						dumpTexts() const;
+#endif
 };
 
 static int __cdecl			compareLUT ( const void *,  const void*);
@@ -258,6 +263,9 @@ namespace
 		{ "CREDITS:CustomIntroPretext", nullptr, L"\x0418\x0433\x0440\x0443 \x0443\x043B\x0443\x0447\x0448\x0438\x043B\x0438" },
 		{ "Tooltip:LoadProgress", nullptr, L"\x0425\x043E\x0434 \x0437\x0430\x0433\x0440\x0443\x0437\x043A\x0438" },
 	};
+
+	// The spelling mistakes and the texts left in English of both games: s_russianTextCorrections and s_russianMapTexts.
+#include "RussianTextFixes.inl"
 
 	// TheSuperHackers @fix The Russian texts call the GLA the "International" Liberation Army and shorten it accordingly.
 	// It is the Global Liberation Army, and the short name is the usual one, as in Contra. All words keep their endings.
@@ -463,6 +471,9 @@ void GameTextManager::init()
 	qsort( m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT  );
 
 	applyRussianTextFixes();
+#if RTS_TEST_SYNC_CHECK
+	dumpTexts();
+#endif
 }
 
 //============================================================================
@@ -500,15 +511,13 @@ void GameTextManager::applyRussianTextFixes()
 	for (size_t i = 0; i < ARRAY_SIZE(s_russianTextFixes); ++i)
 	{
 		const RussianTextFix &fix = s_russianTextFixes[i];
-		if (fix.wrong == nullptr)
-			continue;
-		AsciiString label = fix.label;
-		StringLookUp key;
-		key.info = nullptr;
-		key.label = &label;
-		StringLookUp *found = (StringLookUp *)bsearch(&key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT);
-		if (found != nullptr && found->info->text.compare(fix.wrong) == 0)
-			found->info->text = fix.right;
+		if (fix.wrong != nullptr)
+			correctRussianText(fix.label, fix.wrong, fix.right);
+	}
+	for (size_t i = 0; i < ARRAY_SIZE(s_russianTextCorrections); ++i)
+	{
+		const RussianTextFix &fix = s_russianTextCorrections[i];
+		correctRussianText(fix.label, fix.wrong, fix.right);
 	}
 
 	for (Int t = 0; t < m_textCount; ++t)
@@ -518,6 +527,81 @@ void GameTextManager::applyRussianTextFixes()
 			m_stringInfo[t].text = text.c_str();
 	}
 }
+
+//============================================================================
+// GameTextManager::correctRussianText
+//============================================================================
+
+void GameTextManager::correctRussianText( const char *label, const WideChar *wrong, const WideChar *right )
+{
+	AsciiString name = label;
+	StringLookUp key;
+	key.info = nullptr;
+	key.label = &name;
+	StringLookUp *found = (StringLookUp *)bsearch(&key, m_stringLUT, m_textCount, sizeof(StringLookUp), compareLUT);
+	if (found == nullptr)
+		return;
+
+	// The file of Contra has some labels twice, and any of them can be the one that is found later.
+	while (found > m_stringLUT && compareLUT(found - 1, &key) == 0)
+		--found;
+	for (const StringLookUp *const end = m_stringLUT + m_textCount; found < end && compareLUT(found, &key) == 0; ++found)
+	{
+		if (found->info->text.compare(wrong) == 0)
+			found->info->text = right;
+	}
+}
+
+//============================================================================
+// GameTextManager::correctRussianMapTexts
+//============================================================================
+
+void GameTextManager::correctRussianMapTexts()
+{
+	if (!m_russianAdditions)
+		return;
+
+	for (Int t = 0; t < m_mapTextCount; ++t)
+	{
+		for (size_t i = 0; i < ARRAY_SIZE(s_russianMapTexts); ++i)
+		{
+			if (m_mapStringInfo[t].text.compare(s_russianMapTexts[i].wrong) == 0)
+			{
+				m_mapStringInfo[t].text = s_russianMapTexts[i].right;
+				break;
+			}
+		}
+	}
+}
+
+#if RTS_TEST_SYNC_CHECK
+//============================================================================
+// GameTextManager::dumpTexts
+//============================================================================
+
+// Test builds only: writes all texts as they are shown (UTF-16) into the file named by TEXTDUMP.
+void GameTextManager::dumpTexts() const
+{
+	const char *const filename = getenv("TEXTDUMP");
+	FILE *const file = filename != nullptr ? fopen(filename, "ab") : nullptr;
+	if (file == nullptr)
+		return;
+	const StringInfo *const lists[] = { m_stringInfo, m_mapStringInfo };
+	const Int counts[] = { m_textCount, m_mapStringInfo != nullptr ? m_mapTextCount : 0 };
+	for (Int l = 0; l < ARRAY_SIZE(lists); ++l)
+	{
+		for (Int t = 0; t < counts[l]; ++t)
+		{
+			UnicodeString line;
+			line.format(L"%d\x01%hs\x01", l, lists[l][t].label.str());
+			line.concat(lists[l][t].text);
+			line.concat(L"\x02");
+			fwrite(line.str(), sizeof(WideChar), line.getLength(), file);
+		}
+	}
+	fclose(file);
+}
+#endif
 
 //============================================================================
 // GameTextManager::deinit
@@ -1282,6 +1366,11 @@ void GameTextManager::initMapStringFile( const AsciiString& filename )
 	}
 
 	qsort( m_mapStringLUT, m_mapTextCount, sizeof(StringLookUp), compareLUT  );
+
+	correctRussianMapTexts();
+#if RTS_TEST_SYNC_CHECK
+	dumpTexts();
+#endif
 }
 
 //============================================================================
