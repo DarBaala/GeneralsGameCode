@@ -66,6 +66,12 @@ The reporter deletes `lastrun_<PID>.txt` after a clean end. After a crash it mov
 - `src\runlog.h` lists every kind of line the game writes. Only a line that fits its pattern is taken; of any other line only the time, the frame and the first word stay. Free texts (programs, graphics cards, maps, modules) are taken only when they are on a list of known names.
 - **A new `MatchLog::event` in the game needs a pattern in `runlog.h` and an example in `src\log_tests.py`.** `run_tests.py logrules` reads the sources of the game and names the lines that have none. Without a pattern the line is left out, nothing leaks.
 
+What the window says stands in `src\explain.h`: one text for every cause, from the exit code, the record, the events of Windows and the disk. The same text goes into `report.txt` (line `Text for the player: ...`); the technical cause and the code stay as they were.
+
+- It reads these texts of the game, so keep them: `device removed` in `device=`, `free commit N MB` in `memory=`, `memory limit:`, the beginnings of `reason=` that `StartProblem.cpp` writes, `Error parsing INI file '<file>' (Line: `, `Direct3D 12 startup` in `where=`, `the main thread worked again` in `watchdog=`.
+- Only what is proven is said as a fact, anything else begins with "It seems". `src\standard_maps.h` lists the maps we bring: another map belongs to the player and may be named as a possible cause. **A map that is new in our setup belongs into that list.**
+- `run_tests.py cause` plays the made-up records of `src\cause_tests.py`.
+
 What the player types into "How can we reach you" stands only in the text that is sent (line `contact: ...` at its top) or copied by hand. It is never written to the disk, also not into `report.txt` or the zip.
 
 The game does not need to read anything from it.

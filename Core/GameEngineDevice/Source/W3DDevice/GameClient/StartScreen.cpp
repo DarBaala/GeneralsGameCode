@@ -18,6 +18,7 @@
 
 #include "W3DDevice/GameClient/StartScreen.h"
 
+#include "Common/FrameShots.h"
 #include "Common/GameChoice.h"
 #include "Common/GlobalData.h"
 #include "Common/NmtegVersion.h"
@@ -27,6 +28,7 @@
 #include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "WW3D2/ww3d.h"
+#include "WW3D2/Backend/DX12/dx12device.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 
 #include <stb_image.h>
@@ -480,6 +482,11 @@ void StartScreen::drawFirstFrame()
 	if (WW3D::Begin_Render(true, true, Vector3(0.0f, 0.0f, 0.0f)) == WW3D_ERROR_OK)
 	{
 		TheDisplay->drawImage(image, 0, 0, TheDisplay->getWidth(), TheDisplay->getHeight());
+#if RTS_TEST_SYNC_CHECK
+		const char *const test = FrameShots::getStartTest();
+		if (test != nullptr && (strcmp(test, "lost") == 0 || strcmp(test, "lostold") == 0))
+			DX12Device::Test_Remove_Device();	// the first Present fails
+#endif
 		WW3D::End_Render();
 	}
 	TheDisplay->freeMaskImage(image);

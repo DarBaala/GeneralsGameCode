@@ -43,6 +43,7 @@ typedef std::string bs;
 static const wchar_t *CONTACT = L"t.me/nmteg";
 static const size_t MAX_ZIP = 5 * 1024 * 1024;
 static bool g_ru = true;
+static ws g_url;                // where reports go; empty: only by hand
 static int g_simDiskFull = 0;   // test build: 1 = the CrashDumps folder cannot be written, 2 = nothing can be written
 
 static const wchar_t *T(const wchar_t *ru, const wchar_t *en) { return g_ru ? ru : en; }
@@ -67,6 +68,7 @@ static ws fmt(const wchar_t *f, ...) {
     wchar_t buf[2048]; va_list a; va_start(a, f); _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, f, a); va_end(a); return buf;
 }
 static ws lower(ws s) { CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
+static ws upper(ws s) { CharUpperBuffW(&s[0], (DWORD)s.size()); return s; }
 static void replaceAllI(ws &s, const ws &what, const ws &with) {
     if (what.size() < 2) return;
     ws ls = lower(s), lw = lower(what); size_t p = 0; ws out; size_t last = 0;
@@ -111,26 +113,59 @@ static ws stripIPs(const ws &s) {   // a.b.c.d with every part 0..255 -> x.x.x.x
     }
     return out;
 }
+// A name of one or two letters stands inside many ordinary words, and a word with a hole in it would tell the name: it is
+// replaced only as a whole word, which a part of a path is too. The letter of a drive stays.
+static bool isWordChar(wchar_t c) { return c == L'_' || IsCharAlphaNumericW(c); }
+static void hideName(ws &s, const ws &name, const ws &with, size_t letters) {
+    if (name.empty()) return;
+    if (letters > 2) { replaceAllI(s, name, with); return; }
+    const ws ls = lower(s), ln = lower(name); ws out; size_t last = 0, p = 0;
+    while ((p = ls.find(ln, p)) != ws::npos) {
+        const size_t e = p + ln.size();
+        if ((p > 0 && isWordChar(s[p - 1])) || (e < s.size() && isWordChar(s[e])) || (name.size() == 1 && e + 1 < s.size() && s[e] == L':' && (s[e + 1] == L'\\' || s[e + 1] == L'/'))) { p++; continue; }
+        out += s.substr(last, p - last) + with; last = p = e;
+    }
+    s = out + s.substr(last);
+}
 static ws privacy(ws s, bool ips) {
-    if (!g_profile.empty()) replaceAllI(s, g_profile, L"%USERPROFILE%");
-    if (!g_pcDns.empty()) replaceAllI(s, g_pcDns, L"<PC>");
-    if (!g_user.empty()) replaceAllI(s, g_user, L"<USER>");
-    if (!g_pc.empty()) replaceAllI(s, g_pc, L"<PC>");
+    hideName(s, g_profile, L"%USERPROFILE%", baseName(g_profile).size());
+    hideName(s, g_pcDns, L"<PC>", g_pcDns.size());
+    hideName(s, g_user, L"<USER>", g_user.size());
+    hideName(s, g_pc, L"<PC>", g_pc.size());
     return ips ? stripIPs(s) : s;
 }
-// same length replacement of the user and computer name in a binary (minidump copy): ASCII and UTF-16, any case
+// Same length replacement of the user and computer name in a binary (minidump copy), any case: UTF-16, ASCII, the code page of Windows, UTF-8.
+// Two letters only as a whole string or a part of a path, one letter only as a part of a path or a value: more would destroy numbers.
 static int blankNameInBytes(std::vector<BYTE> &d, const ws &name) {
-    if (name.size() < 3) return 0;
-    ws ln = lower(name); int cnt = 0; size_t L = ln.size();
-    for (size_t i = 0; i + L <= d.size(); i++) {
-        bool a = true;
-        for (size_t k = 0; k < L && a; k++) { wchar_t c = (wchar_t)d[i + k]; if (towlower(c) != ln[k]) a = false; }
-        if (a) { for (size_t k = 0; k < L; k++) d[i + k] = 'X'; cnt++; continue; }
-        if (i + 2 * L <= d.size()) {
-            bool u = true;
-            for (size_t k = 0; k < L && u; k++) { wchar_t c = (wchar_t)(d[i + 2 * k] | (d[i + 2 * k + 1] << 8)); if (towlower(c) != ln[k]) u = false; }
-            if (u) { for (size_t k = 0; k < L; k++) { d[i + 2 * k] = 'X'; d[i + 2 * k + 1] = 0; } cnt++; }
+    if (name.empty()) return 0;
+    int cnt = 0; const size_t n = name.size(); const ws forms[3] = {name, lower(name), upper(name)};
+    auto blank = [&](const std::vector<std::vector<BYTE>> &same, size_t unit) {     // the same place of the name in small and in capital letters
+        const size_t L = same[0].size();
+        auto edge = [&](size_t i, bool before) {
+            if (i + unit > d.size()) return true;
+            const unsigned c = unit == 2 ? d[i] | d[i + 1] << 8 : d[i];
+            return c == '\\' || c == '/' || (before && c == '=') || (c == 0 && (n == 2 || !before));
+        };
+        for (size_t i = 0; i + L <= d.size(); i++) {
+            bool hit = true;
+            for (size_t k = 0; k < L && hit; k++) { hit = false; for (auto &f : same) if (d[i + k] == f[k]) hit = true; }
+            if (!hit || (n < 3 && !((i < unit ? n == 2 : edge(i - unit, true)) && edge(i + L, false)))) continue;
+            for (size_t k = 0; k < L; k++) d[i + k] = unit == 2 && k % 2 ? 0 : 'X';
+            cnt++; i += L - 1;
         }
+    };
+    std::vector<std::vector<BYTE>> wide;
+    for (auto &f : forms) if (f.size() == n) wide.push_back(std::vector<BYTE>((const BYTE *)f.data(), (const BYTE *)(f.data() + n)));
+    blank(wide, 2);
+    std::vector<std::vector<BYTE>> done;
+    for (UINT page : {(UINT)CP_ACP, (UINT)CP_UTF8}) {
+        std::vector<std::vector<BYTE>> same;
+        for (auto &f : forms) {
+            BYTE b[1024]; BOOL lost = FALSE; const int len = WideCharToMultiByte(page, page == CP_ACP ? WC_NO_BEST_FIT_CHARS : 0, f.data(), (int)f.size(), (LPSTR)b, sizeof(b), nullptr, page == CP_ACP ? &lost : nullptr);
+            if (len > 0 && !lost && (same.empty() || same[0].size() == (size_t)len)) same.push_back(std::vector<BYTE>(b, b + len));
+        }
+        if (!same.empty() && same != done) blank(same, 1);
+        done = same;
     }
     return cnt;
 }
@@ -384,12 +419,23 @@ struct Report {
     ws dir, zip, text, name, version, smallDump, fullDump, replayOrig, replayClean, exitName, lastrunCopy;
     ULONGLONG fullDumpSize = 0; int replayNames = 0; bool fallback = false, noFiles = false;
     DWORD exitCode = 0;
+    ws title, advice, label;    // what the window tells the player, see explain.h
     ws runLog, runLogEnd;   // the cleaned log of the run (runlog.txt in the zip) and its last lines for the letter
 };
+// The record of the game holds paths in the code page of Windows and names of graphics cards in UTF-8: every line for itself.
+static ws widenLines(const bs &s) {
+    ws o; size_t a = 0;
+    while (a < s.size()) {
+        size_t b = s.find('\n', a); b = b == bs::npos ? s.size() : b + 1; const char *l = s.data() + a; const int len = (int)(b - a); UINT cp = CP_UTF8;
+        int n = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, l, len, nullptr, 0); if (!n) { cp = CP_ACP; n = MultiByteToWideChar(cp, 0, l, len, nullptr, 0); }
+        ws w(n, 0); MultiByteToWideChar(cp, 0, l, len, &w[0], n); o += w; a = b;
+    }
+    return o;
+}
 static std::map<ws, ws> readKeyValues(const ws &p, ws *raw) {
     std::map<ws, ws> m; std::vector<BYTE> d; if (!readFile(p, d, 65536)) return m;
     bs s((const char *)d.data(), d.size()); if (s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3);
-    ws w = widen(s); if (raw) *raw = w; size_t a = 0;
+    ws w = widenLines(s); if (raw) *raw = w; size_t a = 0;
     while (a < w.size()) {
         size_t b = w.find(L'\n', a); if (b == ws::npos) b = w.size();
         ws line = trim(w.substr(a, b - a)); size_t eq = line.find(L'=');
@@ -424,6 +470,7 @@ static bool normalEndWithoutRecord(const Game &g, DWORD code, ULONGLONG createT,
 }
 
 #include "runlog.h"
+#include "explain.h"
 
 static const size_t LETTER_LOG = 6000;      // characters of the end of the run log that stand in the letter itself
 static void takeRunLog(const Game &g, ULONGLONG createT, ULONGLONG exitT, Report &r, ws &t) {
@@ -438,6 +485,20 @@ static void takeRunLog(const Game &g, ULONGLONG createT, ULONGLONG exitT, Report
     r.runLogEnd = log.text.substr(from);
 }
 
+#ifdef NMTEG_TEST
+static ws g_testCards;          // -cards 8086:0412,10de:2484 instead of the cards of this PC
+static long long g_testFree = -1;   // -freemb
+#endif
+static std::vector<std::pair<unsigned, unsigned>> workingCards() {
+    std::vector<std::pair<unsigned, unsigned>> v;
+#ifdef NMTEG_TEST
+    for (size_t p = 0; p < g_testCards.size(); p += 10) v.push_back({(unsigned)wcstoul(g_testCards.c_str() + p, nullptr, 16), (unsigned)wcstoul(g_testCards.c_str() + p + 5, nullptr, 16)});
+    if (!v.empty()) return v;
+#endif
+    for (const DisplayCards::Card &c : DisplayCards::read()) if (c.state == DisplayCards::WORKING) v.push_back({c.vendor, c.device});
+    return v;
+}
+
 static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG exitT, Report &r) {
     r.exitCode = code; r.exitName = codeName(code);
     ws dumpDir = addSlash(g.userdata) + L"CrashDumps\\";
@@ -447,10 +508,12 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     r.name = fmt(L"Report-%04d%02d%02d-%02d%02d%02d-pid%u", lt.wYear, lt.wMonth, lt.wDay, lt.wHour, lt.wMinute, lt.wSecond, g.pid);
     // where to write: CrashDumps, else %LOCALAPPDATA%\NMTEGReport, else %TEMP%
     const ws cands[3] = {dumpDir, fallbackDir(false), fallbackDir(true)};
+    Facts facts; facts.code = code; facts.kv = kv; facts.record = !lastrunRaw.empty(); facts.userdata = addSlash(g.userdata);
     for (int i = 0; i < 3; i++) {
         if (cands[i].empty()) continue;
         ws d = cands[i] + r.name + L"\\";
         if (makeDirs(d) && writeText(d + L"probe.tmp", L"x")) { DeleteFileW((d + L"probe.tmp").c_str()); r.dir = d; r.fallback = i > 0; break; }
+        if (i == 0) { const DWORD e = GetLastError(); facts.writeError = e ? e : ERROR_ACCESS_DENIED; }
         RemoveDirectoryW(d.c_str());
     }
     r.noFiles = r.dir.empty();
@@ -465,11 +528,17 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     // text
     ULONGLONG run = exitT > createT ? (exitT - createT) / 10000000ULL : 0;
     MEMORYSTATUSEX ms = {sizeof(ms)}; GlobalMemoryStatusEx(&ms);
-    ULARGE_INTEGER freeB = {}; GetDiskFreeSpaceExW(addSlash(g.userdata).c_str(), &freeB, nullptr, nullptr);
+    ULARGE_INTEGER freeB = {}; if (GetDiskFreeSpaceExW(addSlash(g.userdata).c_str(), &freeB, nullptr, nullptr)) facts.freeMB = freeB.QuadPart / 1048576;
+    facts.events = collectEvents(exitT - 60ULL * 10000000ULL, baseName(g.exe)); facts.cards = workingCards(); facts.canSend = !r.noFiles || g_url.empty();
+#ifdef NMTEG_TEST
+    if (g_testFree >= 0) facts.freeMB = g_testFree;
+#endif
+    const Told told = explain(facts); r.title = told.title; r.advice = told.advice; r.label = told.label;
     ws t;
     t += T(L"Отчёт о вылете игры (NMTEGReport 1.0)\r\n", L"Game crash report (NMTEGReport 1.0)\r\n");
     t += fmt(L"%s: %s\r\n", T(L"Время отчёта", L"Report time"), timeText(nowF).c_str());
     t += fmt(L"%s: 0x%08X (%u) %s\r\n", T(L"Код выхода", L"Exit code"), r.exitCode, r.exitCode, r.exitName.c_str());
+    t += fmt(L"%s: %s %s\r\n", T(L"Текст для игрока", L"Text for the player"), r.title.c_str(), r.advice.c_str());
     t += fmt(L"%s: %s, %s %s, %s %llu:%02llu:%02llu\r\n", T(L"Игра запущена", L"Game started"), timeText(ftOf(createT)).c_str(),
              T(L"закрылась", L"ended"), timeText(ftOf(exitT)).c_str(), T(L"работала", L"ran"), run / 3600, run / 60 % 60, run % 60);
     t += fmt(L"%s: %s\r\n", T(L"Версия игры", L"Game version"), r.version.c_str());
@@ -489,7 +558,7 @@ static int buildReport(const Game &g, DWORD code, ULONGLONG createT, ULONGLONG e
     if (!r.smallDump.empty()) t += fmt(L"  %s (%s) - %s\r\n", baseName(r.smallDump).c_str(), sizeText(fileSize(r.smallDump)).c_str(), T(L"малый, в архиве", L"small, in the zip"));
     if (!r.fullDump.empty()) t += fmt(L"  %s (%s) - %s\r\n", baseName(r.fullDump).c_str(), sizeText(r.fullDumpSize).c_str(), T(L"полный, остаётся на диске, не отправляется", L"full, stays on the disk, never sent"));
     t += fmt(L"%s:\r\n%s", T(L"События Windows (ошибки приложений, WER, видеодрайвер) с минуты перед вылетом", L"Windows events (application errors, WER, display driver) from the minute before"),
-             privacy(collectEvents(exitT - 60ULL * 10000000ULL, baseName(g.exe)), false).c_str());
+             privacy(facts.events, false).c_str());
     if (r.fallback) t += fmt(L"%s\r\n", T(L"Примечание: папка CrashDumps недоступна для записи, отчёт сохранён в запасной папке.", L"Note: the CrashDumps folder could not be written, the report is in a fallback folder."));
     if (r.noFiles) t += fmt(L"%s\r\n", T(L"Примечание: на диск ничего записать не удалось (нет места или прав), отчёт только в памяти.", L"Note: nothing could be written to the disk (no space or permission), the report is in memory only."));
     r.text = t;
@@ -536,7 +605,7 @@ static bool rebuildZip(Report &r, bool withReplay, const ws &comment) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ sending
-static ws g_url; static bool g_sendTest = false; static ws g_handTest;
+static bool g_sendTest = false; static ws g_handTest;
 static bs b64(const std::vector<BYTE> &d) {
     static const char *A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; bs o; o.reserve(d.size() * 4 / 3 + 4);
     for (size_t i = 0; i < d.size(); i += 3) {
@@ -672,7 +741,7 @@ static ws sendByHand(HWND w, Report &r) {
 }
 
 // ----------------------------------------------------------------------------------------------------------------- UI
-enum { ID_COMMENT = 101, ID_REPLAY, ID_PREVIEW, ID_SEND, ID_CLOSE, ID_STATUS, ID_TITLE, ID_INFO, ID_LABEL, ID_NOTE, ID_CODE, ID_CONTACTLABEL, ID_CONTACT, ID_CONTACTNOTE };
+enum { ID_COMMENT = 101, ID_REPLAY, ID_PREVIEW, ID_SEND, ID_CLOSE, ID_STATUS, ID_TITLE, ID_INFO, ID_LABEL, ID_NOTE, ID_CODE, ID_CONTACTLABEL, ID_CONTACT, ID_CONTACTNOTE, ID_TECH };
 static Report *g_r; static HFONT g_font, g_bold, g_small; static bool g_sentOk = false, g_handMode = false, g_busy = false;
 static UINT g_dpi = 96, g_forceDpi = 0;
 static HWND g_main;
@@ -704,8 +773,9 @@ static int place(HWND w, int width, int commentLines, bool move) {
     auto put = [&](int id, HFONT f, int h) { at(id, f, x, y, W, h); y += h + gap; };
     auto text = [&](int id, HFONT f) { put(id, f, measure(GetDlgItem(w, id), f, W, false).cy); };
     text(ID_TITLE, g_bold); y += S(2);
-    text(ID_INFO, g_font); y -= gap - S(2);
-    text(ID_CODE, g_small); y += S(6);
+    text(ID_INFO, g_font); y += S(2);
+    text(ID_TECH, g_small); y -= gap;
+    put(ID_CODE, g_small, measure(GetDlgItem(w, ID_CODE), g_small, W, true).cy); y += S(6);
     text(ID_LABEL, g_font); y -= gap - S(2);
     const int line = measure(GetDlgItem(w, ID_TITLE), g_font, W, true).cy;
     put(ID_COMMENT, g_font, line * commentLines + S(10));
@@ -831,12 +901,13 @@ static LRESULT CALLBACK MainProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_CREATE: {
         g_dpi = g_forceDpi ? g_forceDpi : GetDpiForWindow(w); if (!g_dpi) g_dpi = 96; makeFonts();
         auto mk = [&](const wchar_t *cls, const wchar_t *txt, DWORD st, int id, DWORD ex = 0) { return CreateWindowExW(ex, cls, txt, WS_CHILD | WS_VISIBLE | st, 0, 0, 10, 10, w, (HMENU)(INT_PTR)id, nullptr, nullptr); };
-        mk(L"STATIC", T(L"Игра закрылась с ошибкой. Отправить отчёт автору?", L"The game closed with an error. Send a report to the author?"), SS_NOPREFIX, ID_TITLE);
-        mk(L"STATIC", (ws(T(L"Причина: ", L"Cause: ")) + g_r->exitName).c_str(), SS_NOPREFIX, ID_INFO);
+        mk(L"STATIC", g_r->title.c_str(), SS_NOPREFIX, ID_TITLE);
+        mk(L"STATIC", g_r->advice.c_str(), SS_NOPREFIX, ID_INFO);
+        mk(L"STATIC", (ws(T(L"Техническая причина: ", L"Technical cause: ")) + g_r->exitName).c_str(), SS_NOPREFIX, ID_TECH);
         ws code = fmt(L"%s 0x%08X", T(L"код", L"code"), g_r->exitCode) + L"  ·  " +
                   (g_r->noFiles ? ws(T(L"отчёт не удалось записать на диск", L"the report could not be written to the disk")) : ws(T(L"отчёт сохранён: ", L"report saved: ")) + privacy(g_r->zip, false));
         mk(L"STATIC", code.c_str(), SS_NOPREFIX | SS_PATHELLIPSIS, ID_CODE);
-        mk(L"STATIC", T(L"Что происходило перед вылетом?", L"What happened before the crash?"), SS_NOPREFIX, ID_LABEL);
+        mk(L"STATIC", g_r->label.c_str(), SS_NOPREFIX, ID_LABEL);
         mk(L"EDIT", L"", ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP | ES_WANTRETURN, ID_COMMENT, WS_EX_CLIENTEDGE);
         SendDlgItemMessageW(w, ID_COMMENT, EM_SETLIMITTEXT, 4000, 0);
         mk(L"STATIC", T(L"Как с вами связаться (по желанию)", L"How can we reach you (optional)"), SS_NOPREFIX, ID_CONTACTLABEL);
@@ -863,7 +934,7 @@ static LRESULT CALLBACK MainProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         g_dpi = HIWORD(wp); makeFonts(); RECT *rc = (RECT *)lp;
         SetWindowPos(w, nullptr, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, SWP_NOZORDER | SWP_NOACTIVATE); layout(w); return 0; }
     case WM_CTLCOLORSTATIC: { HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT); int id = GetDlgCtrlID((HWND)lp);
-        if (id == ID_STATUS) SetTextColor(dc, RGB(0, 70, 160)); else if (id == ID_CODE || id == ID_CONTACTNOTE) SetTextColor(dc, RGB(110, 110, 110));
+        if (id == ID_STATUS) SetTextColor(dc, RGB(0, 70, 160)); else if (id == ID_TECH || id == ID_CODE || id == ID_CONTACTNOTE) SetTextColor(dc, RGB(110, 110, 110));
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW); }
     case WM_COMMAND:
         switch (LOWORD(wp)) {
@@ -1011,6 +1082,21 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const ws in = next(), out = next(); g_logCut = next() == L"cut"; const RunLog log = readRunLog(in);
             return writeText(out, log.text + fmt(L"left out: %d, bytes: %llu, part: %d\r\n", log.leftOut, log.size, log.skipped ? 1 : 0)) ? 0 : 3;
         }
+        else if (a == L"-user") { g_user = next(); g_profile = L"C:\\Users\\" + g_user; }
+        else if (a == L"-pc") { g_pc = next(); g_pcDns = g_pc; }
+        else if (a == L"-hide") {   // <file> <text|bytes> <file>: the names of -user and -pc taken out
+            std::vector<BYTE> d; readFile(next(), d); const bool text = next() == L"text"; const ws to = next();
+            if (text) return writeText(to, privacy(widen(bs((const char *)d.data(), d.size())), true)) ? 0 : 3;
+            blankNameInBytes(d, g_user); blankNameInBytes(d, g_pc); return writeFile(to, d.data(), d.size()) ? 0 : 3;
+        }
+        else if (a == L"-cards") g_testCards = next();
+        else if (a == L"-freemb") g_testFree = _wtoi(next().c_str());
+        else if (a == L"-explain") {    // <record or -> <exit code> <file>: only what the window would say
+            const ws in = next(); Facts f; f.code = (DWORD)wcstoul(next().c_str(), nullptr, 16); f.kv = readKeyValues(in, nullptr); f.record = !f.kv.empty(); f.userdata = g.userdata; f.cards = workingCards();
+            if (g_testFree >= 0) f.freeMB = g_testFree;
+            if (g_simDiskFull) f.writeError = g_simDiskFull == 5 ? ERROR_ACCESS_DENIED : ERROR_DISK_FULL;
+            const Told t = explain(f); return writeText(next(), widen(t.id) + L"\r\n" + t.title + L"\r\n" + t.advice + L"\r\n") ? 0 : 3;
+        }
         else if (a == L"-simdiskfull") g_simDiskFull = _wtoi(next().c_str());
 #endif
         else if (a == L"-launch") { launchExe = next(); for (int k = i + 1; k < argc; k++) launchArgs += L" " + quoteArg(argv[k]); break; }
@@ -1023,6 +1109,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         r.exitCode = 0xC0000005;
         { size_t p = r.text.find(T(L"Код выхода: ", L"Exit code: ")); if (p != ws::npos) { p += wcslen(T(L"Код выхода: ", L"Exit code: ")); r.exitCode = (DWORD)wcstoul(r.text.c_str() + p, nullptr, 16); } }
         r.exitName = codeName(r.exitCode);
+        { Facts f; f.code = r.exitCode; f.kv = readKeyValues(showDir + L"lastrun.txt", nullptr); f.record = !f.kv.empty(); f.cards = workingCards(); const Told told = explain(f); r.title = told.title; r.advice = told.advice; r.label = told.label; }
         WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((showDir + L"Crash*.dmp").c_str(), &fd); if (h != INVALID_HANDLE_VALUE) { r.smallDump = showDir + fd.cFileName; FindClose(h); }
         if (fileExists(showDir + L"replay_clean.rep")) r.replayClean = showDir + L"replay_clean.rep";
         if (fileExists(showDir + L"lastrun.txt")) r.lastrunCopy = showDir + L"lastrun.txt";
