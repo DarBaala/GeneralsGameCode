@@ -268,7 +268,5 @@ them. The credits of the mod are in NMTEG64\Contra\Readme_Contra.txt.
 Last Stand_8 (map)
 ==============================================================================
 
-Map by Orwaa, a modification of the map "Last Stand".
-https://www.cnclabs.com/downloads/details.aspx?id=2943
-Included in NMTEG_Maps.ctr with the permission of the author, unchanged. All
+A modification of the map "Last Stand" by another author. Included in NMTEG_Maps.ctr with the permission of the author, unchanged. All
 rights stay with the author; the GNU GPL of this program does not cover it.
