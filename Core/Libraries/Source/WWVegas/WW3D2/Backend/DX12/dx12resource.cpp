@@ -452,6 +452,7 @@ bool DX12TextureClass::Init(unsigned width, unsigned height, WW3DFormat format, 
 	}
 	if (FAILED(hr)) {
 		WWDEBUG_SAY(("DX12: failed to create texture %ux%u format %d levels %u (0x%08X)", Width, Height, (int)Format, LevelCount, (unsigned)hr));
+		DX12Device::Report_Failure("CreateCommittedResource (texture)", hr);
 		Resource = nullptr;
 		return false;
 	}
@@ -551,6 +552,7 @@ bool DX12TextureClass::Init_Target(unsigned width, unsigned height, WW3DFormat f
 		initial_state, optimized_clear, __uuidof(ID3D12Resource), (void **)&Resource);
 	if (FAILED(hr)) {
 		WWDEBUG_SAY(("DX12: failed to create %s target %ux%u (0x%08X)", depth ? "depth" : "render", width, height, (unsigned)hr));
+		DX12Device::Report_Failure("CreateCommittedResource (target)", hr);
 		Resource = nullptr;
 		return false;
 	}

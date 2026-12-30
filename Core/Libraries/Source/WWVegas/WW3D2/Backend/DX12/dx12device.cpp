@@ -605,6 +605,7 @@ DX12Device::FailureKind LastFailureKind = DX12Device::FAILURE_LATER;
 int TestFailInit = -1;	// DX12Device::Test_Fail_Init
 int TestRefuseAdapter = -1;	// DX12Device::Test_Refuse_Adapter
 std::vector<DX12Device::ListedAdapter> ListedAdapters;	// DX12Device::Get_Listed_Adapters
+void (*StartLostHandler)() = nullptr;	// DX12Device::Set_Start_Lost_Handler
 
 void Set_Failure_Reason(const char * format, ...)
 {
@@ -830,6 +831,7 @@ void Log_Failure(const char * what, HRESULT hr)
 		Debug_Log("device removed, reason 0x%08x", (unsigned)D3D->GetDeviceRemovedReason());
 	}
 	Flush_Debug_Log_Now();
+	DX12Device::Check_Start_Lost();
 }
 
 D3D12_RESOURCE_BARRIER Make_Transition(ID3D12Resource * resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
@@ -4606,6 +4608,69 @@ const std::vector<DX12Device::ListedAdapter> & DX12Device::Get_Listed_Adapters()
 bool DX12Device::Is_Removed()
 {
 	return D3D && D3D->GetDeviceRemovedReason() != S_OK;
+}
+
+long DX12Device::Get_Removed_Reason()
+{
+	return D3D ? D3D->GetDeviceRemovedReason() : S_OK;
+}
+
+void DX12Device::Set_Start_Lost_Handler(void (*handler)())
+{
+	StartLostHandler = handler;
+}
+
+void DX12Device::Check_Start_Lost()
+{
+	// A failure on another thread waits for the next one here.
+	if (StartLostHandler == nullptr || !Is_Main_Thread() || !Is_Removed())
+	{
+		return;
+	}
+	void (*handler)() = StartLostHandler;
+	StartLostHandler = nullptr;
+	handler();
+}
+
+void DX12Device::Report_Failure(const char * what, long result)
+{
+	if (StartLostHandler != nullptr && Is_Removed())
+	{
+		Log_Failure(what, result);
+	}
+}
+
+void DX12Device::Finish_First_Frame()
+{
+	if (Fence)
+	{
+		// A few milliseconds. Windows ends a hanging graphics card after 2 seconds, and then the fence is reached as well.
+		const UINT64 value = NextFenceValue - 1;
+		const ULONGLONG end = GetTickCount64() + 10000;
+		while (Fence->GetCompletedValue() < value && GetTickCount64() < end && SUCCEEDED(Fence->SetEventOnCompletion(value, FenceEvent)))
+		{
+			WaitForSingleObject(FenceEvent, 1000);
+		}
+	}
+	if (Is_Removed())
+	{
+		Set_Failure_Reason("the first picture was not finished");
+	}
+	Check_Start_Lost();
+}
+
+void DX12Device::Get_Driver_Version(char * text, size_t size)
+{
+	LARGE_INTEGER version;
+	if (Adapter && SUCCEEDED(Adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+	{
+		snprintf(text, size, "%u.%u.%u.%u", (unsigned)HIWORD(version.HighPart), (unsigned)LOWORD(version.HighPart),
+			(unsigned)HIWORD(version.LowPart), (unsigned)LOWORD(version.LowPart));
+	}
+	else
+	{
+		snprintf(text, size, "unknown");
+	}
 }
 
 void DX12Device::Test_Remove_Device()

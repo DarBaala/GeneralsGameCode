@@ -65,6 +65,7 @@ static void drawFramerateBar();
 #include "GameClient/GraphDraw.h"
 #include "GameClient/Line2D.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/Shell.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Water.h"
 
@@ -880,20 +881,81 @@ static std::wstring logKnownCards(AsciiString &text)
 	return other;
 }
 
+#if RTS_TEST_SYNC_CHECK
+/// -startTest lost|lostold|lostload|lostloadold: the device works until the first picture or until just after it.
+static Bool isLostTest(const char *part)
+{
+	const char *test = FrameShots::getStartTest();
+	return test != nullptr && strncmp(test, "lost", 4) == 0 && strstr(test, part) != nullptr;
+}
+#endif
+
+// Graphics cards that Direct3D 12 still accepts but that are older than the game needs: Intel up to the 4th generation of the
+// processors (Haswell, 2013). Intel itself switched Direct3D 12 off for them in its last drivers, because it is not safe there.
+// Only looked at when the card has failed already: one that works may play.
+static Bool isCardTooOld()
+{
+	unsigned vendor = 0, device = 0;
+	DX12Device::Get_Adapter_Id(vendor, device);
+#if RTS_TEST_SYNC_CHECK
+	if (isLostTest("old"))
+	{
+		vendor = 0x8086;
+		device = 0x0412;
+	}
+#endif
+	if (vendor != 0x8086)
+		return FALSE;
+	static const struct { unsigned first, last; } OLD[] =
+	{
+		{ 0x0042, 0x0046 },	// 1st generation
+		{ 0x0102, 0x0126 },	// 2nd
+		{ 0x0152, 0x016A },	// 3rd, and the Atom of its time
+		{ 0x0F30, 0x0F33 },
+		{ 0x0402, 0x042E },	// 4th
+		{ 0x0A02, 0x0A2E },
+		{ 0x0C02, 0x0C2E },
+		{ 0x0D02, 0x0D2E },
+	};
+	for (size_t i = 0; i < ARRAY_SIZE(OLD); ++i)
+	{
+		if (device >= OLD[i].first && device <= OLD[i].last)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 // TheSuperHackers @feature Direct3D 12 is the only renderer. When it cannot start, the game says what the player can do
 // (no message box in unattended runs). A graphics card without Direct3D 12 or with a broken driver is no crash: the game
 // then ends normally and the crash reporter stays quiet, the reason stands in the log. When the device was there and a
-// later step failed, it may be a fault of the game, so that stays a fatal error with a report.
+// later step failed, it may be a fault of the game, so that stays a fatal error with a report. A device that Windows
+// takes away before the main menu is there counts as a card that cannot start.
 static void failDirect3D12Startup(const char *step)
 {
-	const DX12Device::FailureKind kind = DX12Device::Get_Failure_Kind();
+	const Bool lost = DX12Device::Is_Removed();
+	const DX12Device::FailureKind kind = !lost ? DX12Device::Get_Failure_Kind()
+		: isCardTooOld() ? DX12Device::FAILURE_CARD_TOO_OLD : DX12Device::FAILURE_NO_DEVICE;
 	const char *reason = DX12Device::Get_Failure_Reason();
 	AsciiString details;
 	details.format("%s (%s)", (reason != nullptr && reason[0] != '\0') ? reason : "unknown reason", step);
+	if (lost)
+	{
+		char driver[32];
+		DX12Device::Get_Driver_Version(driver, sizeof(driver));
+		AsciiString more;
+		more.format(", device lost 0x%08x, driver %s", (UnsignedInt)DX12Device::Get_Removed_Reason(), driver);
+		details.concat(more);
+	}
 	const Bool report = kind == DX12Device::FAILURE_LATER;
 	AsciiString cards;
 	logListedCards(&cards);
 	const std::wstring otherCard = logKnownCards(cards);
+	if (lost)
+	{
+		AsciiString all;
+		all.format("%s: %s; %s", DX12Device::Get_Adapter_Name(), details.str(), cards.str());
+		cards = all;
+	}
 	CrashRecord::setCards(cards.str());
 	printf("Graphics cards: %s\n", cards.str());
 	if (report)
@@ -901,7 +963,6 @@ static void failDirect3D12Startup(const char *step)
 	MatchLog::event("Direct3D 12 did not start on '%s': %s", DX12Device::Get_Adapter_Name(), details.str());
 	printf("Direct3D 12 did not start on '%s': %s\n", DX12Device::Get_Adapter_Name(), details.str());
 	fflush(stdout);
-	if (!FrameShots::isUnattended())
 	{
 		const Bool russian = TheGameText != nullptr ? MenuText::isRussian() : GameChoice::isLastTextRussian();
 		wchar_t card[128] = L"";
@@ -923,14 +984,39 @@ static void failDirect3D12Startup(const char *step)
 			message.concat(L"\n\n");
 			message.concat(other);
 		}
-		MessageBoxW(nullptr, message.str(), L"Generals NMTEG", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+#if RTS_TEST_SYNC_CHECK
+		char shown[4000] = "";
+		WideCharToMultiByte(CP_UTF8, 0, message.str(), -1, shown, sizeof(shown) - 1, nullptr, nullptr);
+		for (char *c = shown; *c != '\0'; ++c)
+			if (*c == '\n')
+				*c = '|';
+		MatchLog::event("Message to the player: %s", shown);
+#endif
+		if (lost)
+		{
+			// The game window is there already, and it may have the screen with another resolution.
+			DX8Wrapper::Restore_Display_Mode_After_Crash();
+			::ShowWindow(ApplicationHWnd, SW_HIDE);
+		}
+		if (!FrameShots::isUnattended())
+			MessageBoxW(nullptr, message.str(), L"Generals NMTEG", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
 	}
-	WW3D::Shutdown();
-	WWMath::Shutdown();
+	if (!lost)	// else this stands in the middle of a call of the renderer, and Windows cleans up
+	{
+		WW3D::Shutdown();
+		WWMath::Shutdown();
+	}
 	if (report)
 		ExitProcess(4);
-	CrashRecord::finish(0);
+	CrashRecord::finish(0, lost ? "Direct3D 12 was lost before the main menu" : nullptr);
 	ExitProcess(FrameShots::isUnattended() ? 4 : 0);
+}
+
+static Bool s_isStarting = TRUE;	///< the main menu is not there yet
+
+static void failLostAtStart()
+{
+	failDirect3D12Startup("before the main menu");
 }
 
 // W3DDisplay::init ===========================================================
@@ -1040,6 +1126,10 @@ void W3DDisplay::init()
 		{
 			if (strcmp(test, "refuse0") == 0 || strcmp(test, "refuse1") == 0)
 				DX12Device::Test_Refuse_Adapter(test[6] - '0');
+#if RTS_TEST_SYNC_CHECK
+			else if (isLostTest(""))
+				;	// the device starts
+#endif
 			else
 				DX12Device::Test_Fail_Init(strcmp(test, "oldcard") == 0 || strcmp(test, "othercard") == 0 ? DX12Device::FAILURE_CARD_TOO_OLD
 					: strcmp(test, "nodriver") == 0 ? DX12Device::FAILURE_NO_DEVICE : DX12Device::FAILURE_LATER);
@@ -1051,6 +1141,7 @@ void W3DDisplay::init()
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 		}
 		logListedCards(nullptr);
+		DX12Device::Set_Start_Lost_Handler(&failLostAtStart);
 
 		WW3D::Set_Prelit_Mode( WW3D::PRELIT_MODE_LIGHTMAP_MULTI_PASS );
 		WW3D::Set_Collision_Box_Display_Mask(0x00);	///<set to 0xff to make collision boxes visible
@@ -1220,7 +1311,20 @@ void W3DDisplay::init()
 	// we're now online
 	m_initialized = true;
 	if (!TheGlobalData->m_headless)
+	{
+		// TheSuperHackers @bugfix Some old Intel cards accept Direct3D 12 and hang with the first picture. Everything after this
+		// needs textures, and the first one that was missing ended the game with a crash report and without a word to the player.
 		StartScreen::drawFirstFrame();
+#if RTS_TEST_SYNC_CHECK
+		const Int64 before = getPerformanceCounter();
+		DX12Device::Finish_First_Frame();
+		MatchLog::event("The first picture was finished after %.1f ms more", (double)(getPerformanceCounter() - before) * 1000.0 / (double)getPerformanceCounterFrequency());
+		if (isLostTest("load"))
+			DX12Device::Test_Remove_Device();
+#else
+		DX12Device::Finish_First_Frame();
+#endif
+	}
 	m_lastUpdateTime64 = getPerformanceCounter();
 	if( TheGlobalData->m_displayDebug )
 	{
@@ -2193,6 +2297,7 @@ void W3DDisplay::draw()
 	// End with a crash record instead: after a new start the player can return to the match.
 	if (DX12Device::Is_Removed())
 	{
+		DX12Device::Check_Start_Lost();
 		RELEASE_CRASH("The graphics driver was restarted or the graphics card was lost; the game cannot draw any more");
 		return;
 	}
@@ -2469,6 +2574,12 @@ AGAIN:
 #endif
 				// render is all done!
 				{ FrameProfile::Scope profile(FrameProfile::STAGE_PRESENT); WW3D::End_Render(); }
+				if (s_isStarting && (TheShell->getScreenCount() > 0 || TheGameLogic->isInGame()))
+				{
+					// The main menu was drawn, or a match that was started without it: the start is over.
+					s_isStarting = FALSE;
+					DX12Device::Set_Start_Lost_Handler(nullptr);
+				}
 				takeHitchCounters();
 			}
 			else

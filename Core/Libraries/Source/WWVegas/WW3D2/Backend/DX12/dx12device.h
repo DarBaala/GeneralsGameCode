@@ -306,6 +306,17 @@ public:
 	static bool Is_Active() { return Device != nullptr; }
 	// The driver was restarted or the adapter is gone: nothing can be drawn with this device any more.
 	static bool Is_Removed();
+	// Why, or S_OK while the device works.
+	static long Get_Removed_Reason();
+	// Some old cards get a device, but the first picture ends it. Until the main menu is there, this function is called on the
+	// main thread when a call failed because the device is gone. It ends the game, so that nothing works on without the device.
+	static void Set_Start_Lost_Handler(void (*handler)());
+	static void Check_Start_Lost();
+	// A failed call outside of dx12device.cpp. Only looked at while there is a handler and the device is gone.
+	static void Report_Failure(const char * what, long result);
+	// Waits until the card has drawn everything it got, then checks the device: a hang shows only then.
+	static void Finish_First_Frame();
+	static void Get_Driver_Version(char * text, size_t size);
 	// Test: ends the device as a driver restart does.
 	static void Test_Remove_Device();
 
