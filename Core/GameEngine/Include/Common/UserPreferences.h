@@ -95,4 +95,6 @@ public:
   Money getStartingCash() const;
   void setSuperweaponRestricted( Bool superweaponRestricted);
   void setStartingCash( const Money & startingCash );
+	Int getGameSpeed() const;
+	void setGameSpeed( Int speed );
 };

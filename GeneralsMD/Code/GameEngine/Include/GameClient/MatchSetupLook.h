@@ -50,6 +50,7 @@ namespace MatchSetupLook
 		GameWindow *mapName;
 		GameWindow *chooseMap;
 		GameWindow *cash;
+		GameWindow *speedCombo;						///< network match: the host chooses from a few speeds
 		GameWindow *limitSuperweapons;
 		GameWindow *start;
 		GameWindow *back;

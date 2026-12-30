@@ -48,6 +48,7 @@
 #include "GameClient/GadgetCheckBox.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/MatchSetupLook.h"
+#include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/GameWindowTransitions.h"
@@ -130,6 +131,7 @@ static GameWindow *textEntryChat = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
 static GameWindow *checkboxLimitSuperweapons = nullptr;
 static GameWindow *comboBoxStartingCash = nullptr;
+static GameWindow *comboBoxGameSpeed = nullptr;	///< not in the layout file, only in the new look
 static GameWindow *windowMap = nullptr;
 
 static GameWindow *comboBoxPlayer[MAX_SLOTS] = {0};
@@ -447,6 +449,8 @@ void LANEnableStartButton(Bool enabled)
 		buttonBack->winEnable(TRUE);
 		checkboxLimitSuperweapons->winEnable(TRUE);
 		comboBoxStartingCash->winEnable(TRUE);
+		if (comboBoxGameSpeed != nullptr)
+			comboBoxGameSpeed->winEnable(TRUE);
 	}
 }
 
@@ -468,6 +472,8 @@ void LANDisableButtons()
 	buttonSelectMap->winEnable(false);
 	checkboxLimitSuperweapons->winEnable(false);
 	comboBoxStartingCash->winEnable(false);
+	if (comboBoxGameSpeed != nullptr)
+		comboBoxGameSpeed->winEnable(false);
 
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
@@ -717,6 +723,53 @@ static void handleStartingCashSelection()
   }
 }
 
+static void handleGameSpeedSelection()
+{
+	LANGameInfo *myGame = TheLAN->GetMyGame();
+	Int selIndex = -1;
+	GadgetComboBoxGetSelectedPos(comboBoxGameSpeed, &selIndex);
+	if (myGame == nullptr || !myGame->amIHost() || selIndex < 0)
+		return;
+	const Int speed = (Int)(intptr_t)GadgetComboBoxGetItemData(comboBoxGameSpeed, selIndex);
+	if (speed == myGame->getGameSpeed())
+		return;
+	myGame->setGameSpeed(speed);
+	myGame->resetAccepted();
+	if (!s_isIniting)
+	{
+		TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);
+		lanUpdateSlotList(); // Update the accepted button UI
+	}
+}
+
+static void createGameSpeedComboBox()
+{
+	static const struct { Int speed; MenuText::Id text; } s_speeds[] =
+	{
+		{ GameInfo::GAME_SPEED_NORMAL, MenuText::GAME_SPEED_NORMAL },
+		{ GameInfo::GAME_SPEED_FAST, MenuText::GAME_SPEED_FAST },
+		{ GameInfo::GAME_SPEED_VERY_FAST, MenuText::GAME_SPEED_VERY_FAST },
+	};
+	comboBoxGameSpeed = MenuStyle::isActive() ? MenuStyle::createComboBox(parentLanGameOptions, "LanGameOptionsMenu.wnd:ComboBoxGameSpeedNMTEG", ARRAY_SIZE(s_speeds)) : nullptr;
+	if (comboBoxGameSpeed == nullptr)
+		return;
+	GadgetComboBoxReset(comboBoxGameSpeed);
+	for (Int i = 0; i < (Int)ARRAY_SIZE(s_speeds); ++i)
+	{
+		const Int index = GadgetComboBoxAddEntry(comboBoxGameSpeed, UnicodeString(MenuText::get(s_speeds[i].text)), white);
+		GadgetComboBoxSetItemData(comboBoxGameSpeed, index, (void *)(intptr_t)s_speeds[i].speed);
+	}
+}
+
+static void showGameSpeed(const GameInfo *game)
+{
+	for (Int i = 0; comboBoxGameSpeed != nullptr && i < GadgetComboBoxGetLength(comboBoxGameSpeed); ++i)
+	{
+		if ((Int)(intptr_t)GadgetComboBoxGetItemData(comboBoxGameSpeed, i) == game->getGameSpeed())
+			GadgetComboBoxSetSelectedPos(comboBoxGameSpeed, i, TRUE);
+	}
+}
+
 static void handleLimitSuperweaponsClick()
 {
   LANGameInfo *myGame = TheLAN->GetMyGame();
@@ -806,6 +859,7 @@ void InitLanGameGadgets()
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
+	createGameSpeedComboBox();
 	// TheSuperHackers @tweak DarBaala 26/12/2026 The label of the starting money has no name in the layout and is too narrow
 	// for longer translations (the Russian text wrapped and its second line was cut). It gets the free room to its left.
 	if (comboBoxStartingCash != nullptr && comboBoxStartingCash->winGetParent() != nullptr)
@@ -925,6 +979,7 @@ void InitLanGameGadgets()
 	setup.mapName = textEntryMapDisplay;
 	setup.chooseMap = buttonSelectMap;
 	setup.cash = comboBoxStartingCash;
+	setup.speedCombo = comboBoxGameSpeed;
 	setup.limitSuperweapons = checkboxLimitSuperweapons;
 	setup.start = buttonStart;
 	setup.back = buttonBack;
@@ -947,6 +1002,7 @@ void DeinitLanGameGadgets()
 	textEntryMapDisplay = nullptr;
   checkboxLimitSuperweapons = nullptr;
   comboBoxStartingCash = nullptr;
+	comboBoxGameSpeed = nullptr;
 	if (windowMap)
 	{
 		windowMap->winSetUserData(nullptr);
@@ -1013,6 +1069,7 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		slot->setNATBehavior(FirewallHelperClass::FIREWALL_TYPE_SIMPLE);
 		game->setMap( pref.getPreferredMap() );
     game->setStartingCash( pref.getStartingCash() );
+		game->setGameSpeed( pref.getGameSpeed() );
     game->setSuperweaponRestriction( pref.getSuperweaponRestricted() ? 1 : 0 );
 		AsciiString lowerMap = pref.getPreferredMap();
 		lowerMap.toLower();
@@ -1042,6 +1099,8 @@ void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 		buttonSelectMap->winEnable( FALSE );
     checkboxLimitSuperweapons->winEnable( FALSE ); // Can look but only host can touch
     comboBoxStartingCash->winEnable( FALSE );      // Ditto
+		if (comboBoxGameSpeed != nullptr)
+			comboBoxGameSpeed->winEnable( FALSE );
 		TheLAN->GetMyGame()->setMapCRC( TheLAN->GetMyGame()->getMapCRC() );		// force a recheck
 		TheLAN->GetMyGame()->setMapSize( TheLAN->GetMyGame()->getMapSize() ); // of if we have the map
 		TheLAN->RequestHasMap();
@@ -1114,6 +1173,7 @@ void updateGameOptions()
 		GadgetStaticTextSetText(textEntryMapDisplay, mapDisplayName);
 
     GadgetCheckBoxSetChecked( checkboxLimitSuperweapons, theGame->getSuperweaponRestriction() != 0 );
+		showGameSpeed(theGame);
 		Int itemCount = GadgetComboBoxGetLength(comboBoxStartingCash);
     Int index = 0;
     for ( ; index < itemCount; index++ )
@@ -1315,6 +1375,10 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         {
           handleStartingCashSelection();
         }
+				else if ( comboBoxGameSpeed != nullptr && control == comboBoxGameSpeed )
+				{
+					handleGameSpeedSelection();
+				}
         else
         {
 				  for (Int i = 0; i < MAX_SLOTS; i++)

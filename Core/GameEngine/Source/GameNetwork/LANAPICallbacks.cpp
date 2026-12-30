@@ -245,6 +245,7 @@ void LANAPI::OnGameStart()
     	pref["Map"] = AsciiStringToQuotedPrintable(m_currentGame->getMap());
       pref.setSuperweaponRestricted( m_currentGame->getSuperweaponRestriction() > 0 );
       pref.setStartingCash( m_currentGame->getStartingCash() );
+			pref.setGameSpeed( m_currentGame->getGameSpeed() );
     }
 		pref.write();
 
@@ -299,6 +300,13 @@ void LANAPI::OnGameStart()
 		// send a message to the logic for a new game
 		GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
 		msg->appendIntegerArgument(GAME_LAN);
+		if (m_currentGame->getGameSpeed() != GameInfo::GAME_SPEED_NORMAL)
+		{
+			// for the head of the recording, so that it plays back at this speed; the match itself takes it from the network
+			msg->appendIntegerArgument(DIFFICULTY_NORMAL);
+			msg->appendIntegerArgument(0);
+			msg->appendIntegerArgument(m_currentGame->getGameSpeed());
+		}
 
 		TheWritableGlobalData->m_useFpsLimit = false;
 

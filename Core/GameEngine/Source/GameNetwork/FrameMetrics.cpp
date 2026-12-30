@@ -31,7 +31,9 @@
 
 #include "GameNetwork/FrameMetrics.h"
 #include "GameNetwork/Transport.h"
+#include "Common/FramePacer.h"
 #include "GameClient/Display.h"
+#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/networkutil.h"
 
 FrameMetrics::FrameMetrics()
@@ -92,6 +94,14 @@ void FrameMetrics::reset() {
 	init();
 }
 
+// The pictures per second. A headless copy draws none and always tells the normal rate; in a faster match its main loop counts.
+static Real getMeasuredFps() {
+	if (TheGlobalData->m_headless && (TheNetwork != nullptr) && (TheNetwork->getGameSpeed() > LOGICFRAMES_PER_SECOND)) {
+		return TheFramePacer->getUpdateFps();
+	}
+	return TheDisplay->getAverageFPS();
+}
+
 void FrameMetrics::doPerFrameMetrics(UnsignedInt frame) {
 	// Do the measurement of the fps.
 	time_t curTime = timeGetTime();
@@ -100,7 +110,7 @@ void FrameMetrics::doPerFrameMetrics(UnsignedInt frame) {
 //			DEBUG_LOG(("FrameMetrics::doPerFrameMetrics - adding %f to fps history. average before: %f ", m_fpsList[m_fpsListIndex], m_averageFps));
 //		}
 		m_averageFps -= ((m_fpsList[m_fpsListIndex])) / TheGlobalData->m_networkFPSHistoryLength; // subtract out the old value from the average.
-		m_fpsList[m_fpsListIndex] = TheDisplay->getAverageFPS();
+		m_fpsList[m_fpsListIndex] = getMeasuredFps();
 //		m_fpsList[m_fpsListIndex] = TheGameClient->getFrame() - m_fpsStartingFrame;
 		m_averageFps += ((Real)(m_fpsList[m_fpsListIndex])) / TheGlobalData->m_networkFPSHistoryLength; // add the new value to the average.
 //		DEBUG_LOG(("average after: %f", m_averageFps));
@@ -109,7 +119,7 @@ void FrameMetrics::doPerFrameMetrics(UnsignedInt frame) {
 		m_lastFpsTimeThing = curTime;
 #if !RETAIL_COMPATIBLE_NETWORKING
 		// the median of the last seconds: one slow second (a hitch) does not slow the match, a slow computer does within seconds
-		m_fpsWindow[m_fpsWindowIndex] = TheDisplay->getAverageFPS();
+		m_fpsWindow[m_fpsWindowIndex] = getMeasuredFps();
 		m_fpsWindowIndex = (m_fpsWindowIndex + 1) % FPS_WINDOW;
 		Real sorted[FPS_WINDOW];
 		memcpy(sorted, m_fpsWindow, sizeof(sorted));

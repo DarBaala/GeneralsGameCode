@@ -65,6 +65,7 @@ public:
 	virtual void startGame() = 0;																	///< Sets the network game frame counter to -1
 	virtual UnsignedInt getRunAhead() = 0;												///< Get the current RunAhead value
 	virtual UnsignedInt getFrameRate() = 0;												///< Get the current allowed frame rate.
+	virtual Int getGameSpeed() const = 0;													///< The frame rate the host chose. The match runs slower when a computer or a line cannot keep up.
 	virtual UnsignedInt getPacketArrivalCushion() = 0;						///< Get the smallest packet arrival cushion since this was last called.
 
 	// Chat functions
@@ -109,6 +110,7 @@ public:
 	// TheSuperHackers @feature After a mismatch the match continues from a save of the packet router instead of ending.
 	virtual Bool isResyncRequested() const = 0;									///< A mismatch was found in this logic update.
 	virtual Bool isResyncing() const = 0;
+	virtual Bool isChecksumOfReturnerMissing() const = 0;				///< The checksums of this frame can be older than the last return: the returned player has sent none.
 	virtual void describeLinks(char *text, Int size) const { if (size > 0) text[0] = '\0'; }	///< For the match log.												///< The match is being replaced by the save of the packet router.
 	virtual Bool performResync() = 0;
 	virtual Bool isReturnLoadRequested() const = 0;							///< This lost computer was taken back: load the match now, also while the frame stands (performResync).														///< Call between two logic updates. Returns FALSE when the match is gone.

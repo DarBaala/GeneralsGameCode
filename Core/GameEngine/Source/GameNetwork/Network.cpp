@@ -137,6 +137,7 @@ public:
 	virtual void setLocalAddress(UnsignedInt ip, UnsignedInt port) override;
 	virtual UnsignedInt getRunAhead() override { return m_runAhead; }
 	virtual UnsignedInt getFrameRate() override { return m_frameRate; }
+	virtual Int getGameSpeed() const override { return m_gameSpeed; }
 	virtual UnsignedInt getPacketArrivalCushion() override;								///< Returns the smallest packet arrival cushion since this was last called.
 	virtual Bool isFrameDataReady() override;
 	virtual Bool isStalling() override;
@@ -193,6 +194,7 @@ public:
 	virtual Bool isReturnLoadRequested() const override { return m_returnLoadRequested; }
 	virtual Bool isStartingAsReturner() const override { return m_startAsReturner; }
 	virtual Bool isResyncing() const override { return m_isResyncing; }
+	virtual Bool isChecksumOfReturnerMissing() const override;
 	virtual void describeLinks(char *text, Int size) const override
 	{
 		if (m_conMgr != nullptr)
@@ -247,6 +249,7 @@ protected:
 
 	Int m_runAhead;																						///< The current run ahead of the game.
 	Int m_frameRate;
+	Int m_gameSpeed;																					///< The highest frame rate of this match, chosen by the host.
 	Int m_lastExecutionFrame;																	///< The highest frame number that a command could have been executed on.
 	Int m_lastFrameCompleted;
 	Bool m_didSelfSlug;
@@ -323,6 +326,7 @@ protected:
 	UnsignedInt m_resyncCount;				///< Number of resyncs in this match.
 	UnsignedInt m_resyncFailures;			///< Number of mismatches in a row that came right after a resync.
 	UnsignedInt m_lastResyncFrame;
+	UnsignedInt m_lastReturnFrame;		///< The last time that a lost player came back.
 	Bool m_spotRepairAllowed;				///< The next mismatch is repaired with a spot repair first.
 	Bool m_lastRepairWasSpot;
 	Bool m_lastRepairSkipped;				///< The last spot repair stopped because the host was lost, the next mismatch tries a spot repair again.
@@ -401,6 +405,7 @@ Network::Network()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_lastReturnFrame = 0;
 	m_spotRepairAllowed = TRUE;
 	m_lastRepairWasSpot = FALSE;
 	m_lastRepairSkipped = FALSE;
@@ -475,7 +480,8 @@ void Network::init()
 	m_waitReportTime = 0;
 	m_lastFrame = 0;
 	m_runAhead = min(max(30, MIN_RUNAHEAD), MAX_FRAMES_AHEAD/2); ///< @todo: don't hard-code the run-ahead.
-	m_frameRate = 30;
+	m_frameRate = 30;	// every match starts at the normal speed, a chosen speed comes with the first seconds
+	m_gameSpeed = GameInfo::GAME_SPEED_NORMAL;
 	m_lastExecutionFrame = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_lastFrameCompleted = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_frameDataReady = FALSE;
@@ -495,6 +501,7 @@ void Network::init()
 	m_resyncCount = 0;
 	m_resyncFailures = 0;
 	m_lastResyncFrame = 0;
+	m_lastReturnFrame = 0;
 	m_spotRepairAllowed = TRUE;
 	m_lastRepairWasSpot = FALSE;
 	m_lastRepairSkipped = FALSE;
@@ -737,6 +744,12 @@ void Network::deleteResyncFiles()
 			DeleteFile(getSpotFilePath(i, slot).str());
 	}
 	DeleteFile(TheGameState->getFilePathInSaveDirectory(RESYNC_SAVE_NAME).str());
+}
+
+// A checksum is compared one run-ahead after it was made. A player who came back in between has not made it.
+Bool Network::isChecksumOfReturnerMissing() const
+{
+	return m_lastReturnFrame > 0 && TheGameLogic->getFrame() <= m_lastReturnFrame + MAX_FRAMES_AHEAD / 2;
 }
 
 Bool Network::requestResync()
@@ -1153,6 +1166,7 @@ Bool Network::performReturn()
 	m_returnRequested = FALSE;
 	++m_resyncCount;
 	m_lastResyncFrame = TheGameLogic->getFrame();
+	m_lastReturnFrame = m_lastResyncFrame;
 	m_resyncGameLost = FALSE;
 	m_resyncHostLost = FALSE;
 	m_resyncBytes = 0;
@@ -1290,6 +1304,7 @@ Bool Network::performReturnAsReturner()
 	const ConnectionManager::ReturnReplyPayload reply = m_returnReply;
 	m_resyncCount = reply.resyncCount;
 	m_lastResyncFrame = reply.returnFrame;
+	m_lastReturnFrame = m_lastResyncFrame;
 	m_resyncGameLost = FALSE;
 	m_resyncHostLost = FALSE;
 	m_resyncBytes = 0;
@@ -1458,7 +1473,7 @@ void Network::decideAbsentPlayers(UnsignedInt frame)
 		anyAbsent = anyAbsent || (m_absentSince[i] != 0);
 	if (!anyAbsent)
 		return;
-	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * LOGICFRAMES_PER_SECOND;
+	const UnsignedInt absentFrames = (RETURN_ABSENT_TIME / 1000) * m_gameSpeed;	// real seconds, also in a faster match
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		if (m_absentSince[i] == 0)
@@ -1999,6 +2014,10 @@ void Network::parseUserList( const GameInfo *game )
 		DEBUG_LOG(("FAILED parseUserList with a null game"));
 		return;
 	}
+
+	m_gameSpeed = game->getGameSpeed();
+	if (m_gameSpeed != GameInfo::GAME_SPEED_NORMAL)
+		MatchLog::event("game speed of this match: %d frames per second", m_gameSpeed);
 
 	m_conMgr->parseUserList(game);
 

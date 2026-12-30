@@ -1554,6 +1554,36 @@ GameWindow *createSlider(GameWindow *parent, const char *name, Int minValue, Int
 	return slider;
 }
 
+GameWindow *createComboBox(GameWindow *parent, const char *name, Int maxLines)
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);
+	GameWindow *gadget = TheWindowManager->winGetWindowFromId(parent, id);
+	if (gadget != nullptr)
+		return gadget;
+	WinInstanceData instData;
+	instData.init();
+	BitSet(instData.m_style, GWS_COMBO_BOX | GWS_MOUSE_TRACK);
+	instData.m_owner = parent;
+	ComboBoxData data;
+	memset(&data, 0, sizeof(data));
+	data.maxDisplay = maxLines;
+	data.maxChars = 64;
+	// the parts take these two over and delete them
+	data.entryData = NEW EntryData;
+	memset(data.entryData, 0, sizeof(EntryData));
+	data.entryData->maxTextLen = (Short)data.maxChars;
+	data.listboxData = NEW ListboxData;
+	memset(data.listboxData, 0, sizeof(ListboxData));
+	data.listboxData->listLength = (Short)maxLines;
+	data.listboxData->scrollBar = TRUE;
+	data.listboxData->forceSelect = TRUE;
+	data.listboxData->columns = 1;
+	gadget = TheWindowManager->gogoGadgetComboBox(parent, WIN_STATUS_ENABLED, 0, 0, 300, 40, &instData, &data, nullptr, FALSE);
+	if (gadget != nullptr)
+		gadget->winSetWindowId(id);
+	return gadget;
+}
+
 GameWindow *createEntry(GameWindow *parent, const char *name, Int maxLetters)
 {
 	const NameKeyType id = TheNameKeyGenerator->nameToKey(name);

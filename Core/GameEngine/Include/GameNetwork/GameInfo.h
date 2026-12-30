@@ -204,6 +204,12 @@ public:
   inline const Money & getStartingCash() const;
   void setStartingCash( const Money & startingCash );
 
+	// TheSuperHackers @feature DarBaala 30/12/2026 The speed of a network match, in logic frames per second. The host chooses it.
+	enum { GAME_SPEED_NORMAL = LOGICFRAMES_PER_SECOND, GAME_SPEED_FAST = 45, GAME_SPEED_VERY_FAST = 60 };
+	static Bool isGameSpeedValid( Int speed );
+	Int getGameSpeed() const { return m_gameSpeed; }
+	void setGameSpeed( Int speed );										///< A value that is not offered means the normal speed
+
 	void setSlotPointer( Int index, GameSlot *slot );	///< Set the slot info pointer
 
 	void setLocalIP( UnsignedInt ip ) { m_localIP =ip; }	///< Set the local IP
@@ -255,6 +261,7 @@ protected:
 	Int m_useStats;
   Money         m_startingCash;
   UnsignedShort m_superweaponRestriction;
+	Int m_gameSpeed;
   Bool m_oldFactionsOnly; // Only USA, China, GLA -- not USA Air Force General, GLA Toxic General, et al
 };
 

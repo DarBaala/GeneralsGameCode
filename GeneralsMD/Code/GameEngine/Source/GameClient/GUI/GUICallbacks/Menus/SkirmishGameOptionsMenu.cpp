@@ -732,6 +732,12 @@ static void startCommandLineLanTest()
 	game->setSeed(TheGlobalData->m_fixedSeed >= 0 ? TheGlobalData->m_fixedSeed : COMMAND_LINE_SKIRMISH_SEED);
 	game->setStartingCash(TheMultiplayerSettings->getDefaultStartingMoney());
 	game->setSuperweaponRestriction(0);
+	extern Int TheTestLanSpeed;
+	if (TheTestLanSpeed > 0)
+		game->setGameSpeed(TheTestLanSpeed);
+	extern Int TheTestLanCrcInterval;
+	if (TheTestLanCrcInterval > 0)
+		game->setCRCInterval(TheTestLanCrcInterval);
 	game->setMap(mapName);
 	game->setMapCRC(md->m_CRC);
 	game->setMapSize(md->m_filesize);
