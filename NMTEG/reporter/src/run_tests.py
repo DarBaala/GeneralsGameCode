@@ -360,6 +360,30 @@ def name_cases():
         ok = 'reason=%s by <USER>' % hurt(word.lower()) in report.replace(word, word.lower()).replace('М<USER>', 'м<USER>') and 'reason=' in read('lastrun.txt') and ' by <USER>' in read('lastrun.txt') and read('comment.txt').lower().strip() == (hurt(word.lower()) + ' <USER>').lower()
         ok = ok and keep in read('runlog.txt') and 'lost to <other program>' in read('runlog.txt') and b'HPlayer1,0,' in clean and b'maps/' + word.encode('cp1251') in clean and '<USER>' in report
         rows.append(('name_report_%d_%s' % (len(user), 'latin' if user.isascii() else 'cyrillic'), 'code', '', 'в архиве: ' + ', '.join(z.namelist() if z else []), '', 'OK' if ok else 'ОШИБКА', 'отчёт, запись, журнал, комментарий и повтор: имя скрыто' + ('' if ok else ' %r %r %r' % (read('lastrun.txt'), read('comment.txt'), read('runlog.txt')))))
+        z.close()   # else the next case cannot delete it
+
+    # the folder of the profile has another name than the user, the documents lie in the OneDrive of a company and in a third profile
+    for user, folder, firm, third, word in [('ivanpetrov', 'ivanp', 'Roga Kopyta', 'petya', 'golden'), ('Вася', 'Василий', 'ООО Рога', 'Колян', 'оазис'), ('user', 'us', 'Firma', 'ab', 'dusty')]:
+        kind = 'latin' if user.isascii() else 'cyrillic'; docs = ['-docs', 'C:\\Users\\%s\\OneDrive - %s\\Documents' % (folder, firm), '-docs', 'D:\\Users\\%s\\Documents' % third]
+        lines = ['reason=%s by %s' % (word, user), 'a=C:\\Users\\%s\\OneDrive - %s\\x' % (folder, firm), 'b=D:\\Users\\%s\\x and E:\\Users\\%s\\y' % (third, folder), 'c=%s, %s, %s' % (folder.upper(), user, firm)]
+        want = ['reason=%s by <USER>' % word, 'a=%USERPROFILE%\\OneDrive - <USER>\\x', 'b=D:\\Users\\<USER>\\x and E:\\Users\\<USER>\\y', 'c=<USER>, <USER>, <USER>']
+        if user == 'user': want[2] = want[2].replace('Users', '<USER>s')     # a long name is hidden inside words too, as before
+        rec = os.path.join(T, 'cause_in.txt'); open(rec, 'w', newline='', encoding='utf-8').write('state=fatal\n' + '\n'.join(lines) + '\n')
+        log = os.path.join(T, 'log_name.txt'); open(log, 'w', newline='', encoding='utf-8').write('10:00:01.000 f1 match token made\r\n10:00:02.000 f2 focus: lost to %s.exe, the player switched, the game is in the task bar\r\n' % folder)
+        d = fresh('name'); run_dummy(d, 'code:1', ui=True, logs=['-log', log, '-record', rec], extra=['-norule', '-user', user, '-pc', 'zzpc', '-folder', folder] + docs, opts=['-comment', ' / '.join(lines), '-click', 'sendclose'])
+        z = zip_of(d); read = lambda n: z.read(n).decode('utf-8-sig') if z and n in z.namelist() else ''
+        ok = all(w in read('lastrun.txt') and w in read('report.txt') and w in read('comment.txt') for w in want) and 'match token made' in read('runlog.txt') and 'lost to <other program>' in read('runlog.txt')
+        rows.append(('name_folder_%s' % user, 'code', '', 'имя папки другое, OneDrive фирмы, третий профиль', '', 'OK' if ok else 'ОШИБКА', 'отчёт, запись, журнал, комментарий' + ('' if ok else ' %r %r' % (read('lastrun.txt'), read('comment.txt')))))
+        z.close()
+        bad = []
+        for enc in ('utf-16-le', 'cp1251', 'utf-8'):
+            e = lambda s: s.encode(enc); m = lambda s: 'X' * (len(s) if enc == 'utf-16-le' else len(e(s))); z0 = e('\0')
+            text = lambda f: z0 + e('C:\\Users\\%s\\OneDrive - %s\\Documents' % (f(folder), f(firm) if len(firm) > 2 else firm)) + z0 + e('D:\\Users\\%s\\x' % f(third)) + z0 + e('USERNAME=%s' % f(user)) + z0 + e(word) + z0
+            src = os.path.join(T, 'hide_in.bin'); dst = os.path.join(T, 'hide_out.bin'); open(src, 'wb').write(text(lambda n: n))
+            desk([REP, '-user', user, '-pc', 'zzpc', '-folder', folder] + docs + ['-hide', src, 'bytes', dst]); got = open(dst, 'rb').read(); want_bytes = text(m)
+            if user == 'user': want_bytes = want_bytes.replace(e('\\Users\\'), e('\\XXXXs\\')).replace(e('USERNAME'), e('XXXXNAME'))
+            if got != want_bytes: bad.append(enc)
+        rows.append(('name_folder_dump_%s' % user, '', '', 'UTF-16, 1251, UTF-8', '', 'ОШИБКА' if bad else 'OK', 'байты малого дампа ' + ' '.join(bad)))
 
 def cause_cases():
     """every cause by itself (no window), then those of SHOWN through a dummy game and the window; the text of the window is the text of the letter"""
