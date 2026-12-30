@@ -92,6 +92,7 @@ static const wchar_t *const LOG_LINES[] = {
     // maps and replays
     L"map loads: {map}[ (from a save)]",
     L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}]",
+    L"game speed of this match: {n} frames per second",
     L"the replay of an unfinished match was kept as {replay}",
     L"replay closed: {replay}",
     // the network of a match: slots and numbers
