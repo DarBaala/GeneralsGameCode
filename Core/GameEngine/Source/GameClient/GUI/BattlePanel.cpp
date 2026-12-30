@@ -823,6 +823,8 @@ void searchField(Object *object, void *userData)
 	const ProductionUpdateInterface *production = object->getProductionUpdateInterface();
 	for (const ProductionEntry *entry = production != nullptr ? production->firstProduction() : nullptr; entry != nullptr; entry = production->nextProduction(entry))
 	{
+		if (entry->getProductionType() != PRODUCTION_UNIT)
+			continue;	// an upgrade lies in the same place of the entry and is not a thing
 		const Int percent = (Int)entry->getPercentComplete();
 		if (entry->getProductionObject() != nullptr && contains(*search.wanted, entry->getProductionObject()) && (search.underWay == nullptr || percent > search.percent))
 		{
