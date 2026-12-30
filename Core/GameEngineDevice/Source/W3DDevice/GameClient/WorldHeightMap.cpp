@@ -33,6 +33,7 @@
 #include <limits.h>
 #include "Common/STLTypedefs.h"
 
+#include "Common/ClassicMap.h"
 #include "Common/DataChunk.h"
 //#include "Common/GameFileSystem.h"
 #include "Common/FileSystem.h" // for LOAD_TEST_ASSETS
@@ -1053,6 +1054,23 @@ Bool WorldHeightMap::ParseBlendTileDataChunk(DataChunkInput &file, DataChunkInfo
 	return pThis->ParseBlendTileData(file, info, userData);
 }
 
+/// The file name of the current map without folder and extension. A map from a save game lies in the save folder.
+static AsciiString mapLeafName()
+{
+	AsciiString mapName = TheGlobalData != nullptr ? TheGlobalData->m_mapName : AsciiString::TheEmptyString;
+	if (!mapName.endsWithNoCase(".map"))
+	{
+		return AsciiString::TheEmptyString;
+	}
+	mapName.truncateBy(4);
+	const char *leaf = mapName.str();
+	for (const char *c = leaf; *c != 0; c++)
+	{
+		if (*c == '\\' || *c == '/') leaf = c+1;
+	}
+	return leaf;
+}
+
 /** Function to read in the tiles for a texture class. */
 void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 {
@@ -1062,6 +1080,14 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 
 	// get the file from the description in TheTerrainTypes
 	TerrainType *terrain = TheTerrainTypes->findTerrain( texClass->name );
+	AsciiString texture;
+	if (terrain != nullptr)
+	{
+		texture = terrain->getTexture();
+		// Contra gives the sand that covers half of the Twilight Flame of Zero Hour another picture.
+		if (texClass->name == "SandMediumType6" && mapLeafName().compareNoCase(ClassicMap::ALIAS_LEAF) == 0)
+			texture = "TMSand03a.tga";
+	}
 	char texturePath[ _MAX_PATH ];
 	if (terrain==nullptr)
 	{
@@ -1071,7 +1097,7 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 	}
 	else
 	{
-		snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TERRAIN_TGA_DIR_PATH, terrain->getTexture().str() );
+		snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s", TERRAIN_TGA_DIR_PATH, texture.str() );
 		theFile = TheFileSystem->openFile( texturePath, File::READ|File::BINARY);
 	}
 
@@ -1097,7 +1123,7 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 			// Only the file name counts: a map from a save game lies in the save folder.
 			if (ok && terrain != nullptr)
 			{
-				if (File *fileHD = openTextureHD(terrain->getTexture()))
+				if (File *fileHD = openTextureHD(texture))
 				{
 					GDIFileStream streamHD(fileHD);
 					WorldHeightMap::readTilesHD(&streamHD, tileData+texClass->firstTile, width);
@@ -1386,20 +1412,19 @@ typedef struct {
 /// Count how many tiles come in from a targa file.
 File *WorldHeightMap::openTextureHD(AsciiString name)
 {
-	AsciiString mapName = TheGlobalData != nullptr ? TheGlobalData->m_mapName : AsciiString::TheEmptyString;
-	if (!name.endsWithNoCase(".tga") || !mapName.endsWithNoCase(".map"))
+	AsciiString leaf = mapLeafName();
+	if (!name.endsWithNoCase(".tga") || leaf.isEmpty())
 	{
 		return nullptr;
 	}
 	name.truncateBy(4);
-	mapName.truncateBy(4);
-	const char *leaf = mapName.str();
-	for (const char *c = leaf; *c != 0; c++)
+	// In Contra the map of Zero Hour has another name. The ground, the light and the trees made for it follow this folder.
+	if (leaf.compareNoCase(ClassicMap::ALIAS_LEAF) == 0)
 	{
-		if (*c == '\\' || *c == '/') leaf = c+1;
+		leaf = ClassicMap::SOURCE_LEAF;
 	}
 	char texturePath[ _MAX_PATH ];
-	snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s/%s_HD.tga", TERRAIN_TGA_DIR_PATH, leaf, name.str() );
+	snprintf( texturePath, ARRAY_SIZE(texturePath), "%s%s/%s_HD.tga", TERRAIN_TGA_DIR_PATH, leaf.str(), name.str() );
 	if (!TheFileSystem->doesFileExist(texturePath))
 	{
 		return nullptr;

@@ -30,12 +30,14 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/ClassicMap.h"
 #include "Common/crc.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/file.h"
 #include "Common/GlobalData.h"
 #include "Common/GameState.h"
+#include "Common/GameChoice.h"
 #include "Common/GameEngine.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/DataChunk.h"
@@ -58,6 +60,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/MapUtil.h"
+#include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/FPUControl.h"
 #include "GameNetwork/GameInfo.h"
@@ -471,6 +474,30 @@ void MapCache::updateCache()
 		loadMapsFromMapCacheINI(mapDir);
 		m_doLoadStandardMapCacheINI = FALSE;
 	}
+
+	if (GameChoice::isContra())
+		addClassicMap();
+}
+
+void MapCache::addClassicMap()
+{
+	AsciiString name = ClassicMap::ALIAS;
+	name.concat(".map");
+	AsciiString lowerName = name;
+	lowerName.toLower();
+	if (find(lowerName) != end())
+		return;
+
+	FileInfo fileInfo;
+	if (!TheFileSystem->doesFileExist(name.str()) || !TheFileSystem->getFileInfo(name, &fileInfo))
+		return;
+	addMap(getMapDir(), name, lowerName, fileInfo, TRUE);
+
+	// The label in the map is the one of the redesign, too.
+	MapMetaData &md = (*this)[lowerName];
+	md.m_nameLookupTag.clear();
+	md.m_displayName.format(MenuText::isRussian() ? L"Twilight Flame (\u043a\u043b\u0430\u0441\u0441\u0438\u0447\u0435\u0441\u043a\u0430\u044f) (%d)"
+		: L"Twilight Flame (classic) (%d)", md.m_numPlayers);
 }
 
 void MapCache::prepareUnseenMaps( const AsciiString &mapDir )

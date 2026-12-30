@@ -63,4 +63,7 @@ protected:
 	// Returns TRUE when at least one archive was loaded.
 	Bool loadArchiveFilesFromList(const Char *listFile);
 
+	// Finds the Twilight Flame of Zero Hour and gives it the name that it has in Contra. See ClassicMap.h
+	void addClassicMap();
+
 };

@@ -148,6 +148,9 @@ public:
 	/// TheSuperHackers @bugfix Is this one of the files the running mod brings? Such a file wins over a loose file in the game folder.
 	Bool isModFile(const Char *filename) const;
 
+	/// Gives a file of an archive a second path and name, under which all functions here find it.
+	Bool addAlias(ArchiveFile *archive, const AsciiString& filename, const AsciiString& alias);
+
 	/// The archive that a file comes from, nullptr when it is in none.
 	ArchiveFile* getArchiveFile(const AsciiString& filename, FileInstance instance = 0) const;
 

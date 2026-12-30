@@ -20,6 +20,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/BitFlagsIO.h
 #    Include/Common/BorderColors.h
 #    Include/Common/BuildAssistant.h
+    Include/Common/ClassicMap.h
 #    Include/Common/ClientUpdateModule.h
     Include/Common/CommandLine.h
     Include/Common/crc.h
