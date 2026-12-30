@@ -5,7 +5,7 @@
    python -I run_tests.py [one]  ->  results.md   ("one": only the av case, to prove nothing reaches "Default")"""
 import os, sys, subprocess, time, shutil, glob, json, threading, http.server, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
-import log_tests
+import log_tests, cause_tests
 T = os.environ.get('NMTEG_REPORTER_TEST') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'test')
 LOCAL = os.path.join(T, 'local')    # the fallback folder of the test build
 STOPS = [os.path.join(T, 'STOP'), r'C:\zh64\WINDOW_RUN']
@@ -323,6 +323,42 @@ def layout_cases():
             ok = len(states) == 3 and all(int(a) <= int(b) for s in states for a, b in zip(s[0].split('x'), work.split('x'))) and not bad and glob.glob(d + 'CrashDumps\\Report-*\\replay_clean.rep')
             rows.append((name, 'av', '', 'окно %s' % size, bad or 'всё видно', 'OK' if ok else 'ОШИБКА', 'масштаб %d %%, место на экране %s' % (dpi * 100 // 96, work)))
 
+def cause_cases():
+    """every cause by itself (no window), then those of SHOWN through a dummy game and the window; the text of the window is the text of the letter"""
+    texts = {}; src = os.path.join(T, 'cause_in.txt'); dst = os.path.join(T, 'cause_out.txt')
+    def record(text, path):
+        open(path, 'wb').write(b''.join(l.encode('cp1251' if 'map=' in l or 'reason=' in l else 'utf-8') for l in text.splitlines(True)))    # paths as the game writes them
+    for name, code, text, opts, want, words in cause_tests.CASES:
+        if os.path.exists(src): os.remove(src)
+        if text is not None: record(text, src)
+        got = {}
+        for lang in ('ru', 'en'):
+            if os.path.exists(dst): os.remove(dst)
+            desk([REP, '-lang', lang, '-userdata', 'C:\\ud'] + opts + ['-explain', src, '%X' % code, dst])
+            got[lang] = open(dst, encoding='utf-8-sig').read().splitlines() if os.path.exists(dst) else ['?', '', '']
+        texts[name] = got; ru = ' '.join(got['ru'][1:]); en = ' '.join(got['en'][1:])
+        ok = got['ru'][0] == got['en'][0] == want and all(w in ru for w in words) and not any(c in 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя' for c in en.lower().replace('битва за мост', '')) and '%' not in ru + en
+        rows.append(('cause_' + name, '', '0x%08X' % code, got['ru'][0], '', 'OK' if ok else 'ОШИБКА', ru))
+    json.dump(texts, open(os.path.join(T, 'causes.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    for name, code, text, opts, want, words in cause_tests.CASES:
+        if name not in cause_tests.SHOWN: continue
+        for lang in ('ru', 'en'):
+            d = fresh('cause_' + name); clear_fallback(); seen = os.path.join(T, 'preview.txt'); clip = os.path.join(T, 'clip.txt'); rights = '-simdiskfull' in opts and opts[-1] == '5'
+            for p in (seen, clip): 
+                if os.path.exists(p): os.remove(p)
+            if text is not None: record(text.replace('C:\\ud\\', d), src)
+            if rights: deny(d)
+            run_dummy(d, 'code:%X' % code, ui=True, logs=['-record', src] if text is not None else [], extra=['-norule', '-url', 'http://127.0.0.1:1/exec', '-lang', lang, '-work', '1366x720', '-clip', clip] + (opts[:-2] if rights else opts),
+                      opts=['-preview', seen, '-shot', os.path.join(T, 'cause_%s_%s.bmp' % (name, lang)), '-click', 'close'])
+            if rights: allow(d)
+            reps, out = run_dummy.last; shown = open(seen, encoding='utf-8', newline='').read() if os.path.exists(seen) else ''
+            told = [l.split(': ', 1)[1] for l in shown.split('\r\n') if l.startswith(('Текст для игрока: ', 'Text for the player: '))]
+            want_text = ' '.join(texts[name][lang][1:]).replace('C:', d[:2]) if 'disk' in name else ' '.join(texts[name][lang][1:])
+            fits = open(clip, encoding='utf-8-sig').read().split(' ', 1)[1].strip() if os.path.exists(clip) else 'no window'
+            ok = told == [want_text] and not fits and 'window=none' not in out
+            rows.append(('window_%s_%s' % (name, lang), 'code', '0x%08X' % code, 'код репортёра %s' % reps, fits or 'всё видно', 'OK' if ok else 'ОШИБКА', 'строка в письме та же, что в окне' if told == [want_text] else 'в письме: %s, а надо: %s' % (told, want_text)))
+            clear_fallback()
+
 class Slow(H):
     delay = 6
     def do_GET(self):
@@ -385,6 +421,8 @@ def main():
         contact_cases(); write_results(); return
     if 'fit' in sys.argv:
         layout_cases(); write_results(); return
+    if 'cause' in sys.argv:
+        cause_cases(); write_results(); return
     if 'logrules' in sys.argv:
         logrules(); write_results(); return
     if 'log' in sys.argv:
@@ -483,6 +521,7 @@ def main():
     ui_cases()
     contact_cases()
     layout_cases()
+    cause_cases()
     close_during_send()
     write_results()
 

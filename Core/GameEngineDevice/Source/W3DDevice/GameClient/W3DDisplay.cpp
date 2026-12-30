@@ -890,9 +890,6 @@ static Bool isLostTest(const char *part)
 }
 #endif
 
-// Graphics cards that Direct3D 12 still accepts but that are older than the game needs: Intel up to the 4th generation of the
-// processors (Haswell, 2013). Intel itself switched Direct3D 12 off for them in its last drivers, because it is not safe there.
-// Only looked at when the card has failed already: one that works may play.
 static Bool isCardTooOld()
 {
 	unsigned vendor = 0, device = 0;
@@ -904,25 +901,7 @@ static Bool isCardTooOld()
 		device = 0x0412;
 	}
 #endif
-	if (vendor != 0x8086)
-		return FALSE;
-	static const struct { unsigned first, last; } OLD[] =
-	{
-		{ 0x0042, 0x0046 },	// 1st generation
-		{ 0x0102, 0x0126 },	// 2nd
-		{ 0x0152, 0x016A },	// 3rd, and the Atom of its time
-		{ 0x0F30, 0x0F33 },
-		{ 0x0402, 0x042E },	// 4th
-		{ 0x0A02, 0x0A2E },
-		{ 0x0C02, 0x0C2E },
-		{ 0x0D02, 0x0D2E },
-	};
-	for (size_t i = 0; i < ARRAY_SIZE(OLD); ++i)
-	{
-		if (device >= OLD[i].first && device <= OLD[i].last)
-			return TRUE;
-	}
-	return FALSE;
+	return DisplayCards::isTooOld(vendor, device);
 }
 
 // TheSuperHackers @feature Direct3D 12 is the only renderer. When it cannot start, the game says what the player can do

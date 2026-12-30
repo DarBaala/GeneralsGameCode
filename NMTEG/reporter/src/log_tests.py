@@ -61,7 +61,9 @@ SAMPLES = {
     'Graphics card %s': [["0 '%s', vendor 0x10de, device 0x2206, 10053 MB, flags 0, Direct3D 12: %s" % (c, r)] for c in CARD for r in ('works', 'not asked, software', '0x887a0004')],
     'Windows knows the graphics card %s': [["'%s', vendor 0x10de, device 0x2206: %s, problem code 0" % (c, r)] for c in CARD for r in ('works', 'fault', 'switched off', 'not present')],
     "Direct3D 12 did not start on '%s': %s": [[CARD[0], '%s (%s)' % (r, p)] for p in ('device creation', 'setting up the display mode') for r in ('d3d12.dll could not be loaded', 'd3d12.dll, dxgi.dll or d3dcompiler_47.dll lacks a required function',
-        'CreateCommittedResource (depth buffer) failed (0x8007000e)', 'CommandAllocator::Reset failed (0x887a0005)', 'no graphics card with a driver was found', 'Direct3D 12 at feature level 11_0 was refused, 0x887a0004', 'there is no game window', 'unknown reason')],
+        'CreateCommittedResource (depth buffer) failed (0x8007000e)', 'CommandAllocator::Reset failed (0x887a0005)', 'no graphics card with a driver was found', 'Direct3D 12 at feature level 11_0 was refused, 0x887a0004', 'there is no game window', 'unknown reason')] +
+        [[CARD[0], '%s (%s), device lost 0x887a0006, driver %s' % (r, p, d)] for p in ('setting up the display mode', 'before the main menu') for r in ('Present failed (0x887a0005)', 'unknown reason') for d in ('20.19.15.5171', '32.0.15.9159', 'unknown')],
+    'Message to the player: %s': None,      # only in the test build of the game
     'cursor: %d files could not be loaded, the arrow of Windows is shown instead, first %s, error %u': [['data\\cursors\\SCCPointer.ANI'], ['data\\cursors\\SCCScroll3.ANI']],
     'the replay of an unfinished match was kept as %s': [['C:\\Users\\me\\Documents\\Data\\Replays\\Unfinished_20261229_101112.rep']],
     'replay closed: %s': [['00000000.rep']],

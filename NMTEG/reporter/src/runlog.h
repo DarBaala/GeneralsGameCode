@@ -61,6 +61,9 @@ static const wchar_t *const LOG_LINES[] = {
     L"Direct3D 12 did not start on '{card}': Direct3D 12 at feature level 11_0 was refused, {n} ({=device creation|setting up the display mode})",
     L"Direct3D 12 did not start on '{card}': {=d3d12.dll, dxgi.dll or d3dcompiler_47.dll lacks a required function|no graphics card with a driver was found|"
         L"there is no game window|unknown reason} ({=device creation|setting up the display mode})",
+    L"Direct3D 12 did not start on '{card}': {step} failed ({n}) ({=device creation|setting up the display mode|before the main menu}), device lost {n}, driver {driver}",
+    L"Direct3D 12 did not start on '{card}': unknown reason ({=device creation|setting up the display mode|before the main menu}), device lost {n}, driver {driver}",
+    L"The first picture was finished after {n} ms more",
     // menus
     L"ui: esc -> {control}",
     L"ui: leave button of the waiting strip at {n},{n} size {n},{n}",
@@ -315,6 +318,11 @@ static bool logValue(const ws &kind, const ws &v, bool cut, ws &out) {
         else if (!cut && listed(LOG_MAPS, stem) && l == L"maps\\" + stem + L"\\" + name) out = v;
         else out = l.find(L"\\save\\") != ws::npos ? L"<map of a save>" : l.find(L':') != ws::npos ? L"<own map>" : L"<other map>";
         return true;
+    }
+    if (kind == L"driver") {    // 32.0.15.9159; four numbers that could be an address are not taken
+        if (v == L"unknown") { out = v; return true; }
+        const bool number = !v.empty() && v.find_first_not_of(L"0123456789.") == ws::npos; if (!number && !cut) return false;
+        out = plain(v, !cut && number && v.size() <= 23 && std::count(v.begin(), v.end(), L'.') == 3, L"<driver>"); return true;
     }
     if (kind == L"replay") {
         const ws name = baseName(v), n = lower(name); const bool rep = endsWith(n, L".rep"); const ws stem = rep ? n.substr(0, n.size() - 4) : n;
