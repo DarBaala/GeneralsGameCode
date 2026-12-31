@@ -101,6 +101,33 @@
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
+// TheSuperHackers @bugfix The scripted camera effects count in logic frames. They advanced by a whole frame with every picture,
+// so a turn of ten seconds took five at 60 pictures per second. These helpers advance them by the part of a logic frame that a
+// picture stands for. While a script lets the time run fast, every update is a whole logic frame.
+static Real getCameraFrameStep()
+{
+	return TheFramePacer->isScriptFastForward() ? 1.0f : TheFramePacer->getLogicFramesPerRenderUpdate();
+}
+
+/** Does not step over the last frame of the movement, so that the movement always reaches its end value. A movement of one frame is
+	* a jump and ends at once: a script often starts the next movement from there in the following frame. */
+static void advanceCameraFrame(Real &curFrame, Int numFrames)
+{
+	const Real prevFrame = curFrame;
+	curFrame += (numFrames <= 1 && prevFrame < numFrames) ? 1.0f : getCameraFrameStep();
+	if (prevFrame < numFrames && curFrame > numFrames)
+		curFrame = (Real)numFrames;
+}
+
+/** The share of the way that is left to go in this picture, for a movement that goes the given share in every logic frame. */
+static Real getCameraFrameShare(Real sharePerLogicFrame)
+{
+	const Real step = getCameraFrameStep();
+	if (step >= 1.0f || sharePerLogicFrame >= 1.0f)
+		return sharePerLogicFrame;
+	return 1.0f - powf(1.0f - sharePerLogicFrame, step);
+}
+
 // 30 fps
 Real TheW3DFrameLengthInMsec = MSEC_PER_LOGICFRAME_REAL; // default is 33msec/frame == 30fps. but we may change it depending on sys config.
 static const Real DRAWABLE_OVERSCAN = 75.0f;  ///< 3D world coords of how much to overscan in the 3D screen region
@@ -1438,7 +1465,7 @@ void W3DView::update()
 			if (followFactor<0) {
 				followFactor = 0.05f;
 			} else {
-				followFactor += 0.05f;
+				followFactor += 0.05f * getCameraFrameStep();
 				if (followFactor>1.0f) followFactor = 1.0f;
 			}
 			if (getCameraLockDrawable() != nullptr)
@@ -1474,7 +1501,7 @@ void W3DView::update()
 
 						Vector3 tranDiff = (camtran - prevCamTran);	//vector old position to new position.
 
-						camtran = prevCamTran + tranDiff * 0.1f;	//slowly move camera to new position.
+						camtran = prevCamTran + tranDiff * getCameraFrameShare(0.1f);	//slowly move camera to new position.
 
 						Matrix3D camXForm;
 						camXForm.Look_At(camtran,objPos,0);
@@ -1508,13 +1535,14 @@ void W3DView::update()
 							Real ratio = 1.0f - snapThreshSqr/curDistSqr;
 
 							// move halfway there.
-							curpos.x += dx*ratio*0.5f;
-							curpos.y += dy*ratio*0.5f;
+							ratio = getCameraFrameShare(ratio*0.5f);
+							curpos.x += dx*ratio;
+							curpos.y += dy*ratio;
 						}
 						else
 						{
 							// we're inside our 'play' tolerance.  Move slowly to the obj
-							Real ratio = 0.01f * m_lockDist;
+							Real ratio = getCameraFrameShare(0.01f * m_lockDist);
 							Real dx = objpos.x-curpos.x;
 							Real dy = objpos.y-curpos.y;
 							curpos.x += dx*ratio;
@@ -1523,8 +1551,9 @@ void W3DView::update()
 					}
 					else
 					{
-						curpos.x += dx*followFactor;
-						curpos.y += dy*followFactor;
+						const Real ratio = getCameraFrameShare(followFactor);
+						curpos.x += dx*ratio;
+						curpos.y += dy*ratio;
 					}
 				}
 				if (!(TheScriptEngine->isTimeFrozenDebug() || TheScriptEngine->isTimeFrozenScript()) && !TheGameLogic->isGamePaused()) {
@@ -1551,7 +1580,7 @@ void W3DView::update()
 							normAngle(oldZRot);
 							Real diffRot = idealZRot - oldZRot;
 							normAngle(diffRot);
-							View::setAngle(m_angle + diffRot * 0.1f);
+							View::setAngle(m_angle + diffRot * getCameraFrameShare(0.1f));
 						}
 					}
 				}
@@ -3378,7 +3407,7 @@ static Real makeQuadraticS(Real t)
 // ------------------------------------------------------------------------------------------------
 void W3DView::rotateCameraOneFrame()
 {
-	m_rcInfo.curFrame++;
+	advanceCameraFrame(m_rcInfo.curFrame, m_rcInfo.numFrames);
 	if (TheGlobalData->m_disableCameraMovement) {
 		if (m_rcInfo.curFrame >= m_rcInfo.numFrames + m_rcInfo.numHoldFrames) {
 			removeScriptedState(Scripted_Rotate);
@@ -3415,7 +3444,7 @@ void W3DView::rotateCameraOneFrame()
 					Real factor = m_rcInfo.ease(((Real)m_rcInfo.curFrame)/m_rcInfo.numFrames);
 					Real angleDiff = angle - m_angle;
 					normAngle(angleDiff);
-					angleDiff *= factor;
+					angleDiff *= getCameraFrameShare(factor);
 					View::setAngle(m_angle + angleDiff);
 					m_timeMultiplier = m_rcInfo.startTimeMultiplier + REAL_TO_INT_FLOOR(0.5 + (m_rcInfo.endTimeMultiplier-m_rcInfo.startTimeMultiplier)*factor);
 				}
@@ -3449,7 +3478,7 @@ void W3DView::rotateCameraOneFrame()
 // ------------------------------------------------------------------------------------------------
 void W3DView::zoomCameraOneFrame()
 {
-	m_zcInfo.curFrame++;
+	advanceCameraFrame(m_zcInfo.curFrame, m_zcInfo.numFrames);
 	if (TheGlobalData->m_disableCameraMovement) {
 		if (m_zcInfo.curFrame >= m_zcInfo.numFrames) {
 			removeScriptedState(Scripted_Zoom);
@@ -3475,7 +3504,7 @@ void W3DView::zoomCameraOneFrame()
 // ------------------------------------------------------------------------------------------------
 void W3DView::pitchCameraOneFrame()
 {
-	m_pcInfo.curFrame++;
+	advanceCameraFrame(m_pcInfo.curFrame, m_pcInfo.numFrames);
 	if (TheGlobalData->m_disableCameraMovement) {
 		if (m_pcInfo.curFrame >= m_pcInfo.numFrames) {
 			removeScriptedState(Scripted_Pitch);
@@ -3594,14 +3623,20 @@ void W3DView::moveAlongWaypointPath(Real milliseconds)
 		}
 	}
 	Real avgFactor = 1.0/m_mcwpInfo.rollingAverageFrames;
-	m_mcwpInfo.curShutter--;
-	if (m_mcwpInfo.curShutter>0) {
-		return;
+	// A shutter of one frame moves the camera with every picture, a longer one holds it for that many logic frames.
+	if (m_mcwpInfo.shutter > 1) {
+		m_mcwpInfo.curShutter -= getCameraFrameStep();
+		if (m_mcwpInfo.curShutter>0) {
+			return;
+		}
+		m_mcwpInfo.curShutter = m_mcwpInfo.shutter;
 	}
-	m_mcwpInfo.curShutter = m_mcwpInfo.shutter;
 	Real factor = m_mcwpInfo.curSegDistance / m_mcwpInfo.waySegLength[m_mcwpInfo.curSegment];
 	if (m_mcwpInfo.curSegment == m_mcwpInfo.numWaypoints-1) {
 		avgFactor = avgFactor + (1.0-avgFactor)*factor;
+	}
+	if (m_mcwpInfo.shutter <= 1) {
+		avgFactor = getCameraFrameShare(avgFactor);
 	}
 	Real factor1;
 	Real factor2;

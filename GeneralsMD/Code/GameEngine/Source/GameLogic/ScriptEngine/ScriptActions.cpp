@@ -7217,28 +7217,24 @@ void ScriptActions::executeAction( ScriptAction *pAction )
 			doSetStoppingDistance(pAction->getParameter(0)->getString(), pAction->getParameter(1)->getReal());
 			return;
 		case ScriptAction::SET_FPS_LIMIT:
-			if (!pAction->getParameter(0)->getInt())
-			{
-				TheFramePacer->setFramesPerSecondLimit(TheGlobalData->getDefaultRenderFpsLimit());
-			}
-			else
-			{
-				TheFramePacer->setFramesPerSecondLimit(pAction->getParameter(0)->getInt());
-			}
-			// Setting the fps limit doesn't do much good if we don't use it.  jba.
-			TheWritableGlobalData->m_useFpsLimit = true;
-			// TheSuperHackers @fix In retail the logic ran once per render frame, so this action also set the
-			// game speed. Campaign cinematics use it to run at film rate. Set the logic time scale to match.
-			if (!pAction->getParameter(0)->getInt())
+		{
+			// TheSuperHackers @bugfix In retail the logic ran once per picture, so this action set the game speed: campaign cinematics
+			// run at film rate and the challenge maps of Contra have a switch for half, normal and double speed. Only the speed is
+			// set now. The pictures per second stay as the player has them, the map no longer holds them at 30 for the whole battle.
+			const Int MAX_SCRIPT_GAME_SPEED = 60;
+			const Int fps = pAction->getParameter(0)->getInt();
+			if (fps <= 0)
 			{
 				TheFramePacer->setLogicTimeScaleFps(LOGICFRAMES_PER_SECOND);
 			}
-			else
+			else if (fps <= MAX_SCRIPT_GAME_SPEED)
 			{
-				TheFramePacer->setLogicTimeScaleFps(pAction->getParameter(0)->getInt());
+				TheFramePacer->setLogicTimeScaleFps(fps);
 			}
+			// Else the map asks for more pictures ("lag reducer" with 100), not for a battle three times as fast.
 			TheFramePacer->enableLogicTimeScale(TRUE);
 			return;
+		}
 
 		case ScriptAction::DISABLE_SPECIAL_POWER_DISPLAY:
 			doDisableSpecialPowerDisplay();
