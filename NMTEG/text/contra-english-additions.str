@@ -1,0 +1,199 @@
+// English texts of Contra 009 that the English file of the mod (Contra009Final_Patch3_EN) does not have, but the Russian one does.
+// Those that Zero Hour has too are its own words. pack_contra_english.py puts them behind the texts of the mod.
+
+SCIENCE:USAParaDrop1
+"Para Drop 1"
+END
+
+SCIENCE:USAParaDrop2
+"Para Drop 2"
+END
+
+SCIENCE:USAParaDrop3
+"Para Drop 3"
+END
+
+OBJECT:ToxinTruck2
+"Toxin Tractor"
+END
+
+MAP:ArmoredFury
+"Armored Fury"
+END
+
+SCRIPT:GLA03Objective01a
+"MISSION OBJECTIVES: \n Claim the Command Center to the East to begin production \n Kill 200 traitors"
+END
+
+SCRIPT:GLA03Objective02a
+"MISSION OBJECTIVE: \n Use Toxin Tractors to kill 200 traitors"
+END
+
+INI:FactionChinaBossGeneral
+"China Boss General"
+END
+
+SIDE:UN
+"UN"
+END
+
+SCIENCE:USASpectreGunship1
+"Spectre Gunship"
+END
+
+DIALOGEVENT:EvaChina_DefeatSubtitle1
+"*We have been defeated"
+END
+
+DIALOGEVENT:EvaChina_VictorySubtitle1
+"*We are victorious"
+END
+
+DIALOGEVENT:EvaGLA_DefeatSubtitle1
+"*We have been defeated"
+END
+
+DIALOGEVENT:EvaGLA_VictorySubtitle1
+"*We are victorious"
+END
+
+DIALOGEVENT:EvaUSA_DefeatSubtitle1
+"*You have been defeated"
+END
+
+DIALOGEVENT:EvaUSA_LaserDefenseSpeechSubtitle1
+"*General, our opponent has a stronghold in the middle of the city. His laser defense system is devastating, but requires lots of power. He will be forced to divert his power to one point of defense at a time. Use this to your advantage"
+END
+
+DIALOGEVENT:EvaUSA_VictorySubtitle1
+"*You are victorious"
+END
+
+DIALOGEVENT:MisUSAChatter01Subtitle
+"*Get in formation, right now!"
+END
+
+DIALOGEVENT:Taunts_AirTrafficControl01Subtitle1
+"***"
+END
+
+DIALOGEVENT:Taunts_Stealth105Subtitle1
+"***"
+END
+
+DIALOGEVENT:Taunts_Stealth106Subtitle1
+"***"
+END
+
+DIALOGEVENT:Taunts_Stealth107Subtitle1
+"***"
+END
+
+CONTROLBAR:ToolTipPlaceSignalMine
+"Calls in an artillery strike when an enemy comes near."
+END
+
+CONTROLBAR:TooltipGLAChinaECMPowerInfa
+"ECM units can disable buildings and several enemy units at once. Gattling howitzers can fire disabling shells."
+END
+
+UPGRADE:TankCannon
+"Tank Cannon"
+END
+
+SCRIPT:RescueCurrent
+"Civilians rescued:"
+END
+
+CONTROLBAR:BenzinSpoil
+"Spill Gasoline (&P)"
+END
+
+CONTROLBAR:TooltipChinaBenzinSpoil
+"Spills gasoline around the unit. It can be set on fire later. \n \n Countdown Timer: 2:00"
+END
+
+MAP:Road
+"Road"
+END
+
+SCRIPT:GLAMap1Intro1
+"General, your task here is to free our chemist Ahmad and to seize the chemicals."
+END
+
+SCRIPT:GLAMap1Intro2
+"You have been given all the resources we have. Use them wisely."
+END
+
+SCRIPT:GLAMap1Reinforce
+"Many brave warriors were captured by the infidels. Free them."
+END
+
+SCRIPT:GLAMap1FactoryWarning
+"Careful, commander! The factory guards will warn their base and call for reinforcements."
+END
+
+SCRIPT:GLAMap1BringVIP
+"Well done! Bring Ahmad to the evacuation zone."
+END
+
+SCRIPT:GLAMap1BringTrucks
+"Now bring all 5 trucks to the evacuation zone."
+END
+
+SCRIPT:GLAMap6Counter
+"Enemy units destroyed:"
+END
+
+SCRIPT:GLAMap6Factory
+"Your mission is to destroy all enemy factories on the hill."
+END
+
+SCRIPT:GLAMap6Kill100
+"Destroy 100 enemy units to draw the guards away from the factories."
+END
+
+SCRIPT:GLAMap6Detection
+"Time left:"
+END
+
+SCRIPT:GLAMap6Warning
+"You have 20 seconds to hide."
+END
+
+CONTROLBAR:Infa_ToolTipChinaBuildAPC
+"Fast armored transport. \n Holds 8 infantry, but cannot attack. \n Comes with 4 Tank Hunters and 4 Red Guards."
+END
+
+MAP:ThirstySnake
+"Thirsty Snake"
+END
+
+MAP:Campsites
+"Campsites"
+END
+
+CONTROLBAR:ToolTipGLABuildBombTruckBoss
+"Improved suicide bomb truck. Has damage bonus vs. buildings. \n \n Strong vs. infantry, tanks, buildings \n Weak vs. aircraft"
+END
+
+MAP:boraborastorm
+"Tournament Island (Storm)"
+END
+
+CONTROLBAR:ToolTipUSABuildDozerSW
+"Builds all USA structures and repairs buildings."
+END
+
+SCIENCE:MosquitoSwarm
+"Mosquito Swarm"
+END
+
+CONTROLBAR:ClusterTomahawk
+"Cluster Tomahawk (&C)"
+END
+
+CONTROLBAR:ToolTipCybrClusterTomahawk
+"Scatters cluster bombs over a large area."
+END
+

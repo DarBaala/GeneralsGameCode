@@ -29,8 +29,9 @@ What is installed:
 If one of these files was already in the game folder, the setup keeps a copy and
 puts it back on uninstall. Saves, replays and game settings (Options.ini) are
 not changed, except the line CameraWASD (tick box "camera with W, A, S, D") and,
-on the first install, the line Resolution: the game gets the resolution of the
-screen. An update does not change it. If there is no Options.ini yet, one with
+on the first install, the line Resolution (the game gets the resolution of the
+screen) and the lines TextLanguage and VoiceLanguage. An update does not change
+them. If there is no Options.ini yet, one with
 high graphics and the screen resolution is created.
 
 The original generalszh.exe is not changed. If the old 32-bit NMTEG Patch is
@@ -52,12 +53,17 @@ publisher". That does not mean the file is harmful, but whether to trust it
 is your decision.
 Uninstall: Windows Settings - Apps - Generals NMTEG.
 
+Language: the setup asks for the language of the texts (English or Russian) and
+of the voices on the first install. To change it later: in the game, Settings,
+"Language". Only voices that are in your game are offered. Players with
+different languages can play together.
+
 Camera with W, A, S and D: a tick box in the setup. The arrow keys work too.
 Orders on these letters then need Alt, for example stop = Alt+S. To change it
-later: in the game, Options, check box "Camera on WASD".
+later: in the game, Settings, "WASD camera".
 
-Camera on the mouse wheel: in the game, Options, check box "Camera on mouse
-wheel" (off at first). Hold the wheel button and move the mouse: the map follows
+Camera on the mouse wheel: in the game, Settings, "Mouse wheel camera"
+(off at first). Hold the wheel button and move the mouse: the map follows
 the cursor. When off, the held button rotates the camera as before. When on,
 rotate with 4 and 6 on the number pad. A click of the wheel button resets the view.
 
