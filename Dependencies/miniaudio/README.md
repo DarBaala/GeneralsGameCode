@@ -8,7 +8,9 @@ The sound library under `MiniaudioAudioDevice` (`Core/GameEngineDevice`), built 
   - https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/miniaudio.c
   - https://raw.githubusercontent.com/mackron/miniaudio/0.11.26/LICENSE
 - License: public domain (Unlicense) or MIT No Attribution, at the user's choice (see `LICENSE`)
-- The files are unchanged. The build compiles them from here and fetches nothing.
+- `miniaudio.h` has one change of ours, marked `NMTEG`: an access violation of Windows inside of `IAudioRenderClient::GetBuffer()`
+  or `ReleaseBuffer()` stops the device instead of the game (`ma_device_get_fault()`). The other files are unchanged. The table shows
+  the files as downloaded. The build compiles them from here and fetches nothing.
 
 | File | Bytes | SHA-256 |
 |---|---:|---|

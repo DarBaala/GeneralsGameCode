@@ -1609,6 +1609,9 @@ AudioDevice *MilesAudioManager::chooseAudioDevice()
 			// TheSuperHackers @feature -audioTestDeviceLoss A[,B]: the output stops as if by itself A seconds after the
 			// open, and the real device comes back B seconds later (never without B). Works on the null backend too.
 			CommandLine::getAudioTestDeviceLoss(&options.testLossAfterSeconds, &options.testBackAfterSeconds);
+#if RTS_NETWORK_SIMULATION
+			CommandLine::getAudioTestFault(&options.testFaultAfterSeconds, &options.testFaultCount, &options.testFaultEverySeconds, &options.testFaultKind);
+#endif
 			m_miniaudioDevice = NEW MiniaudioAudioDevice(options);
 		}
 		device = m_miniaudioDevice;
