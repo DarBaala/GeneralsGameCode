@@ -48,6 +48,7 @@
 #include "PreRTS.h"
 #include "Common/ArchiveFile.h"
 #include "Common/ArchiveFileSystem.h"
+#include "Common/GameLanguage.h"
 #include "Common/AsciiString.h"
 #include "Common/PerfTimer.h"
 
@@ -126,6 +127,12 @@ void ArchiveFileSystem::loadIntoDirectoryTree(ArchiveFile *archiveFile, Bool ove
 
 	while (it != filenameList.end())
 	{
+		if (GameLanguage::isFileSkipped(archiveFile->getName().str(), it->str()))
+		{
+			it++;
+			continue;
+		}
+
 		ArchivedDirectoryInfo *dirInfo = &m_rootDirectory;
 
 		AsciiString path;

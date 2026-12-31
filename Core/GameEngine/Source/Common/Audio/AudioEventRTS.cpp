@@ -45,6 +45,7 @@
 #include "Common/AudioSettings.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/GameLanguage.h"
 #include "Common/GameSounds.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -774,7 +775,7 @@ AsciiString AudioEventRTS::generateFilenamePrefix( AudioType audioTypeToPlay, Bo
 	retStr.concat("\\");
 
 	if (localized) {
-		retStr.concat(GetRegistryLanguage());
+		retStr.concat(GameLanguage::getVoiceFolder());
 		retStr.concat("\\");
 	}
 
@@ -805,6 +806,18 @@ void AudioEventRTS::adjustForLocalization(AsciiString &strToAdjust)
 
 	if (TheFileSystem->doesFileExist(localizedFilePath.str())) {
 		strToAdjust = localizedFilePath;
+		return;
+	}
+
+	// TheSuperHackers @feature DarBaala 31/12/2026 A line that the chosen voices do not have is heard in the language of the game.
+	if (GameLanguage::getVoiceFolder().compareNoCase(GetRegistryLanguage()) != 0) {
+		GameLanguage::OriginalVoiceScope original(TRUE);
+		localizedFilePath = generateFilenamePrefix(m_eventInfo->m_soundType, TRUE);
+		localizedFilePath.concat(filename);
+		if (TheFileSystem->doesFileExist(localizedFilePath.str())) {
+			strToAdjust = localizedFilePath;
+			return;
+		}
 	}
 	// else there was no localized version, so leave the path we received unchanged
 }

@@ -77,6 +77,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "WWDownload/Registry.h"
 #include "GameClient/MessageBox.h"
+#include "Common/GameLanguage.h"
 
 #include "WW3D2/ww3d.h"
 #include "WW3D2/texturefilter.h"
@@ -442,10 +443,41 @@ Bool SwitchResolution(const DisplaySettings &settings)
 	return TRUE;
 }
 
+// TheSuperHackers @feature DarBaala 31/12/2026 The language of the texts and the one of the voices, see GameLanguage. Both lists
+// show what is in the game folder.
+static GameWindow *comboBoxTextLanguage = nullptr;
+static GameWindow *comboBoxVoiceLanguage = nullptr;
+static std::vector<GameLanguage::TextLanguage> s_textLanguages;
+static Int s_textLanguageShown = -1;
+static Bool s_textLanguageChanged = FALSE;	///< the player is asked after the settings are closed
+
+static void saveLanguages()
+{
+	Int index = -1;
+	if (comboBoxTextLanguage != nullptr && comboBoxTextLanguage->winGetEnabled())
+	{
+		GadgetComboBoxGetSelectedPos(comboBoxTextLanguage, &index);
+		if (index >= 0 && index < (Int)s_textLanguages.size() && index != s_textLanguageShown)
+		{
+			(*pref)["TextLanguage"] = s_textLanguages[index].russian ? "Russian" : "English";
+			s_textLanguageChanged = TRUE;
+		}
+	}
+	index = -1;
+	if (comboBoxVoiceLanguage != nullptr)
+		GadgetComboBoxGetSelectedPos(comboBoxVoiceLanguage, &index);
+	if (index >= 0 && index < (Int)GameLanguage::getVoiceSets().size() && index != GameLanguage::getVoiceIndex())
+	{
+		(*pref)["VoiceLanguage"] = GameLanguage::getVoiceSets()[index].id;
+		GameLanguage::setVoiceIndex(index);
+	}
+}
+
 static void saveOptions()
 {
 	Int index;
 	Int val;
+	saveLanguages();
 	//-------------------------------------------------------------------------------------------------
 //	// provider type
 //	Bool isChecked = GadgetCheckBoxIsChecked(checkAudioHardware);
@@ -1213,6 +1245,7 @@ enum OptionsSection
 	SECTION_SOUND,
 	SECTION_CONTROLS,
 	SECTION_NETWORK,
+	SECTION_LANGUAGE,
 	SECTION_COUNT
 };
 
@@ -1238,7 +1271,7 @@ static GameWindow *textEntryFirewallPort = nullptr;
 static GameWindow *s_optionsParent = nullptr;	///< null: the old look
 static OptionsSection s_section = SECTION_SCREEN;
 
-static const OptionsRow s_optionsRows[] =
+static OptionsRow s_optionsRows[] =
 {
 	{ SECTION_SCREEN, &comboBoxResolution, MenuStyle::COMBO, MenuText::RESOLUTION, MenuText::COUNT, 440.0f },
 	{ SECTION_SCREEN, &sliderGamma, MenuStyle::SLIDER, MenuText::BRIGHTNESS, MenuText::COUNT, 616.0f },
@@ -1259,6 +1292,8 @@ static const OptionsRow s_optionsRows[] =
 	{ SECTION_NETWORK, &comboBoxLANIP, MenuStyle::COMBO, MenuText::LAN_ADDRESS, MenuText::LAN_ADDRESS_HINT, 380.0f },
 	{ SECTION_NETWORK, &textEntryFirewallPort, MenuStyle::ENTRY, MenuText::FIREWALL_PORT, MenuText::FIREWALL_PORT_HINT, 380.0f },
 	{ SECTION_NETWORK, &buttonFirewallRefresh, MenuStyle::BUTTON, MenuText::NAT, MenuText::NAT_HINT, 200.0f },
+	{ SECTION_LANGUAGE, &comboBoxTextLanguage, MenuStyle::COMBO, MenuText::TEXT_LANGUAGE, MenuText::TEXT_LANGUAGE_HINT, 380.0f },
+	{ SECTION_LANGUAGE, &comboBoxVoiceLanguage, MenuStyle::COMBO, MenuText::VOICE_LANGUAGE, MenuText::VOICE_LANGUAGE_HINT, 380.0f },
 };
 
 /// The own detail settings, line by line from left to right.
@@ -1284,6 +1319,7 @@ static const char *const s_sectionNames[SECTION_COUNT] =
 	"OptionsMenu.wnd:ButtonSectionSoundNMTEG",
 	"OptionsMenu.wnd:ButtonSectionControlsNMTEG",
 	"OptionsMenu.wnd:ButtonSectionNetworkNMTEG",
+	"OptionsMenu.wnd:ButtonSectionLanguageNMTEG",
 };
 
 static UnicodeString getOptionsText(MenuText::Id id)
@@ -1419,7 +1455,7 @@ static void showOptionsSection(OptionsSection section)
 	TheWindowManager->winSetLoneWindow(nullptr);	// closes an open list
 	MenuStyle::hideAll(s_optionsParent);
 
-	static const MenuText::Id s_titles[SECTION_COUNT] = { MenuText::SCREEN, MenuText::SOUND, MenuText::CONTROLS, MenuText::NET };
+	static const MenuText::Id s_titles[SECTION_COUNT] = { MenuText::SCREEN, MenuText::SOUND, MenuText::CONTROLS, MenuText::NET, MenuText::LANGUAGE };
 	Int i = 0;
 	for (; i < SECTION_COUNT; ++i)
 	{
@@ -1478,8 +1514,59 @@ static void showOptionsSection(OptionsSection section)
 	}
 }
 
+static void setOptionsHint(GameWindow **control, MenuText::Id hint)
+{
+	for (Int i = 0; i < (Int)ARRAY_SIZE(s_optionsRows); ++i)
+	{
+		if (s_optionsRows[i].control == control)
+			s_optionsRows[i].hint = hint;
+	}
+}
+
+static void initLanguages(GameWindow *parent)
+{
+	const Color white = GameMakeColor(255, 255, 255, 255);
+	s_textLanguages = GameLanguage::getTextLanguages();
+	s_textLanguageShown = -1;
+	if (!s_textLanguages.empty())
+		comboBoxTextLanguage = MenuStyle::createComboBox(parent, "OptionsMenu.wnd:ComboBoxTextLanguageNMTEG", 2);
+	if (comboBoxTextLanguage != nullptr)
+	{
+		// what was chosen, also when the game was not opened again since then
+		const AsciiString chosen = pref->find("TextLanguage") != pref->end() ? (*pref)["TextLanguage"] : AsciiString::TheEmptyString;
+		const Bool russian = chosen.isEmpty() ? GameLanguage::isRussianText() : chosen.compareNoCase("Russian") == 0;
+		GadgetComboBoxReset(comboBoxTextLanguage);
+		for (size_t i = 0; i < s_textLanguages.size(); ++i)
+		{
+			GadgetComboBoxAddEntry(comboBoxTextLanguage, s_textLanguages[i].name, white);
+			if (s_textLanguages[i].russian == russian || s_textLanguages.size() == 1)
+				s_textLanguageShown = (Int)i;
+		}
+		GadgetComboBoxSetSelectedPos(comboBoxTextLanguage, s_textLanguageShown);
+		// a new start in the middle of a match would end it
+		if ((TheGameLogic->isInGame() && TheGameLogic->getGameMode() != GAME_SHELL) || TheGameSpyInfo)
+			comboBoxTextLanguage->winEnable(FALSE);
+		setOptionsHint(&comboBoxTextLanguage, s_textLanguages.size() > 1 ? MenuText::TEXT_LANGUAGE_HINT : MenuText::TEXT_LANGUAGE_ONLY);
+	}
+
+	const std::vector<GameLanguage::VoiceSet> &voices = GameLanguage::getVoiceSets();
+	if (!voices.empty())
+		comboBoxVoiceLanguage = MenuStyle::createComboBox(parent, "OptionsMenu.wnd:ComboBoxVoiceLanguageNMTEG", (Int)min(voices.size(), (size_t)8));
+	if (comboBoxVoiceLanguage != nullptr)
+	{
+		GadgetComboBoxReset(comboBoxVoiceLanguage);
+		for (size_t i = 0; i < voices.size(); ++i)
+			GadgetComboBoxAddEntry(comboBoxVoiceLanguage, voices[i].name, white);
+		GadgetComboBoxSetSelectedPos(comboBoxVoiceLanguage, GameLanguage::getVoiceIndex());
+		setOptionsHint(&comboBoxVoiceLanguage, voices.size() > 1 ? MenuText::VOICE_LANGUAGE_HINT : MenuText::VOICE_LANGUAGE_ONLY);
+	}
+}
+
 static void styleOptions(GameWindow *parent)
 {
+	comboBoxTextLanguage = nullptr;
+	comboBoxVoiceLanguage = nullptr;
+	s_textLanguageChanged = FALSE;
 	s_optionsParent = nullptr;
 	checkShowFps = nullptr;
 	checkNewPanel = nullptr;
@@ -1487,6 +1574,7 @@ static void styleOptions(GameWindow *parent)
 	if (!MenuStyle::isActive() || parent == nullptr)
 		return;
 	s_optionsParent = parent;
+	initLanguages(parent);
 	checkShowFps = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckShowFpsNMTEG");
 	if (checkShowFps != nullptr)
 		GadgetCheckBoxSetChecked(checkShowFps, TheGlobalData->m_showFps);
@@ -2278,6 +2366,14 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 				{
 					TellResolutionFailed();
 				}
+				// Not both questions at once: the next start brings the language anyway.
+				else if (s_textLanguageChanged)
+				{
+					extern void RestartGameForLanguage();
+					MessageBoxYesNo(UnicodeString(MenuText::get(MenuText::LANGUAGE)), UnicodeString(MenuText::get(MenuText::LANGUAGE_RESTART)),
+						RestartGameForLanguage, nullptr);
+				}
+				s_textLanguageChanged = FALSE;
 				dispFailed = FALSE;
 
 			}

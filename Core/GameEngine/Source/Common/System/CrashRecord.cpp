@@ -367,8 +367,8 @@ namespace
 		MultiByteToWideChar(CP_ACP, 0, GitShortSHA1, -1, version, 64);
 
 		static WCHAR commandLine[4 * MAX_PATH + 256];
-		swprintf_s(commandLine, L"\"%s\" -watch -handle %llu -pid %lu -ctime %llu -userdata \"%s\" -exe \"%s\" -ver \"%s\"",
-			reporterPath, (unsigned long long)(uintptr_t)self, GetCurrentProcessId(), creationTime, userData, exePath, version);
+		swprintf_s(commandLine, L"\"%s\" -watch -handle %llu -pid %lu -ctime %llu -userdata \"%s\" -exe \"%s\" -ver \"%s\" -lang %s",
+			reporterPath, (unsigned long long)(uintptr_t)self, GetCurrentProcessId(), creationTime, userData, exePath, version, GameChoice::isLastTextRussian() ? L"ru" : L"en");
 
 		SIZE_T attributeSize = 0;
 		InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeSize);

@@ -1154,10 +1154,30 @@ Bool RecorderClass::replayMatchesGameVersion(AsciiString filename)
 	return FALSE;
 }
 
+// TheSuperHackers @bugfix DarBaala 31/12/2026 The version text comes from the texts of the game, so a replay of a player with
+// another language counted as one of another version. The numbers in it are the same in every language.
+static Bool isSameVersionText(const UnicodeString &a, const UnicodeString &b)
+{
+	const WideChar *p = a.str(), *q = b.str();
+	for (;;)
+	{
+		while (*p != 0 && !(*p >= L'0' && *p <= L'9'))
+			++p;
+		while (*q != 0 && !(*q >= L'0' && *q <= L'9'))
+			++q;
+		if (*p == 0 || *q == 0)
+			return *p == *q;
+		while (*p >= L'0' && *p <= L'9' && *p == *q)
+			++p, ++q;
+		if ((*p >= L'0' && *p <= L'9') || (*q >= L'0' && *q <= L'9'))
+			return FALSE;
+	}
+}
+
 Bool RecorderClass::replayMatchesGameVersion(const ReplayHeader& header)
 {
 	// TheSuperHackers @fix No longer checks the build time here to prevent incorrect Replay playback incompatibility messages when the Replay playback would actually be technically compatible.
-	if (header.versionString != TheVersion->getUnicodeVersion())
+	if (!isSameVersionText(header.versionString, TheVersion->getUnicodeVersion()))
 		return false;
 	if (header.versionNumber != TheVersion->getVersionNumber())
 		return false;
@@ -1245,7 +1265,7 @@ Bool RecorderClass::playbackFile(AsciiString filename)
 	}
 
 #ifdef DEBUG_CRASHING
-	Bool versionStringDiff = header.versionString != TheVersion->getUnicodeVersion();
+	Bool versionStringDiff = !isSameVersionText(header.versionString, TheVersion->getUnicodeVersion());
 	Bool versionTimeStringDiff = header.versionTimeString != TheVersion->getUnicodeBuildTime();
 	Bool versionNumberDiff = header.versionNumber != TheVersion->getVersionNumber();
 	Bool exeCRCDiff = header.exeCRC != TheGlobalData->m_exeCRC;

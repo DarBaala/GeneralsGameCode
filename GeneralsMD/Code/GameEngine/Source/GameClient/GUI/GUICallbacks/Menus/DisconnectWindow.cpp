@@ -32,6 +32,7 @@
 
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameText.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/Display.h"
@@ -94,7 +95,7 @@ static void InitDisconnectWindow()
 	if (stripTextWindow != nullptr)
 		stripTextWindow->winSetEnabledTextColors(GameMakeColor(255, 230, 160, 255), GameMakeColor(0, 0, 0, 255));
 	if (buttonQuitWindow != nullptr)
-		GadgetButtonSetText(buttonQuitWindow, UnicodeString(L"\x0412\x044B\x0439\x0442\x0438 \x0438\x0437 \x0431\x043E\x044F"));
+		GadgetButtonSetText(buttonQuitWindow, UnicodeString(MenuText::get(MenuText::ESC_LEAVE)));
 }
 
 /// Two lines of text and the button, in the middle of the top edge, for the current size of the screen.

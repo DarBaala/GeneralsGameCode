@@ -55,6 +55,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
 #include "Common/GameMusic.h"
+#include "Common/GameLanguage.h"
 #include "Common/GameSounds.h"
 #include "Common/MatchLog.h"
 #include "Common/MiscAudio.h"
@@ -1123,6 +1124,8 @@ Real AudioManager::getAudioLengthMS( const AudioEventRTS *event )
 
 	AudioEventRTS tmpEvent = *event;
 
+	// Only scripts ask for it. A campaign waits for the end of what is heard; everything else has to be the same for all players.
+	const GameLanguage::OriginalVoiceScope original(TheGameLogic == nullptr || !TheGameLogic->isInSinglePlayerGame());
 	tmpEvent.generateFilename();
 	tmpEvent.generatePlayInfo();
 	const Real totalMS = getFileLengthMS(tmpEvent.getAttackFilename()) +

@@ -103,10 +103,17 @@ namespace
 		return ok;
 	}
 
+	Bool isRussian()
+	{
+		return TheGameText != nullptr ? MenuText::isRussian() : GameChoice::isLastTextRussian();
+	}
+
 	Bool readArt(Pixels &art)
 	{
 		const char *const old = GameChoice::getSplashFile();
-		AsciiString path = "StartScreen_ZeroHour.jpg";
+		// the name of the game in this picture is a part of it
+		AsciiString path = isRussian() || GetFileAttributesA("StartScreen_ZeroHour_EN.jpg") == INVALID_FILE_ATTRIBUTES
+			? "StartScreen_ZeroHour.jpg" : "StartScreen_ZeroHour_EN.jpg";
 		if (old != nullptr)
 		{
 			path = old;
@@ -277,11 +284,6 @@ namespace
 		HDC m_dc;
 		Real m_scale;
 	};
-
-	Bool isRussian()
-	{
-		return TheGameText != nullptr ? MenuText::isRussian() : GameChoice::isLastTextRussian();
-	}
 
 	/// The bitmap and its pixels. status: START_GAME, or COUNT for none.
 	HBITMAP compose(Int width, Int height, MenuText::Id status, UnsignedInt *&pixels)

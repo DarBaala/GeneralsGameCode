@@ -31,6 +31,7 @@
 #include "Common/Recorder.h"
 #include "GameClient/DisconnectMenu.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/InternetState.h"
@@ -1234,7 +1235,7 @@ Int DisconnectManager::countOthers(ConnectionManager *conMgr) {
 void DisconnectManager::updateLostState(ConnectionManager *conMgr, time_t now, time_t stalledTime) {
 	const Bool tooLong = (countOthers(conMgr) <= 1) ? (stalledTime > (time_t)RETURN_ABSENT_TIME) : ((now - m_lostSince) > (time_t)RETURN_LOST_WAIT_LIMIT);
 	if (tooLong == TRUE) {
-		requestLeave("lost: no link to the others in time", UnicodeString(L"\x0421\x0432\x044F\x0437\x044C \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438 \x043D\x0435 \x0432\x0435\x0440\x043D\x0443\x043B\x0430\x0441\x044C \x0437\x0430 5 \x043C\x0438\x043D\x0443\x0442, \x0431\x043E\x0439 \x0437\x0430\x043A\x043E\x043D\x0447\x0435\x043D."));
+		requestLeave("lost: no link to the others in time", UnicodeString(MenuText::get(MenuText::NET_LOST_END)));
 	}
 }
 
@@ -1273,22 +1274,22 @@ void DisconnectManager::updateWaitText(ConnectionManager *conMgr) {
 	const Bool alone = (m_hearsNoOne == TRUE) || (m_lostSince != 0);
 	UnicodeString text;
 	if (InternetState::isLost()) {
-		text.format(L"\x041D\x0430 \x044D\x0442\x043E\x043C \x043A\x043E\x043C\x043F\x044C\x044E\x0442\x0435\x0440\x0435 \x043F\x0440\x043E\x043F\x0430\x043B\x0430 \x0441\x0435\x0442\x044C. \x0416\x0434\x0451\x043C, \x043F\x043E\x043A\x0430 \x043E\x043D\x0430 \x0432\x0435\x0440\x043D\x0451\x0442\x0441\x044F: %d:%02d", left / 60, left % 60);
+		text.format(MenuText::get(MenuText::NET_NO_NETWORK), left / 60, left % 60);
 	} else if (alone && pair && (missingCount > 0)) {
-		text.format(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0438\x0433\x0440\x043E\x043A\x043E\x043C \x00AB%ls\x00BB. \x0416\x0434\x0451\x043C, \x0431\x043E\x0439 \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x0442\x0441\x044F \x0441\x0430\x043C: %d:%02d", missing.str(), left / 60, left % 60);
+		text.format(MenuText::get(MenuText::NET_PAIR_LOST), missing.str(), left / 60, left % 60);
 	} else if (alone) {
-		text.format(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0434\x0440\x0443\x0433\x0438\x043C\x0438 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438. \x0418\x0433\x0440\x0430 \x0432\x0435\x0440\x043D\x0451\x0442\x0441\x044F \x0432 \x0431\x043E\x0439 \x0441\x0430\x043C\x0430, \x043E\x0441\x0442\x0430\x043B\x043E\x0441\x044C %d:%02d", left / 60, left % 60);
+		text.format(MenuText::get(MenuText::NET_ALONE), left / 60, left % 60);
 	} else if (missingCount > 0) {
 		const Int seconds = (Int)max((time_t)0, (m_removalIn + 999) / 1000);
 		if (missingCount == 1) {
-			text.format(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0438\x0433\x0440\x043E\x043A\x043E\x043C \x00AB%ls\x00BB. \x0427\x0435\x0440\x0435\x0437 %d \x0441 \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x043C \x0431\x0435\x0437 \x043D\x0435\x0433\x043E, \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x043C\x043E\x0436\x043D\x043E \x0431\x0443\x0434\x0435\x0442 \x0435\x0449\x0451 5 \x043C\x0438\x043D\x0443\x0442", missing.str(), seconds);
+			text.format(MenuText::get(MenuText::NET_ONE_LOST), missing.str(), seconds);
 		} else {
-			text.format(L"\x041D\x0435\x0442 \x0441\x0432\x044F\x0437\x0438 \x0441 \x0438\x0433\x0440\x043E\x043A\x0430\x043C\x0438: %ls. \x0427\x0435\x0440\x0435\x0437 %d \x0441 \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x043C \x0431\x0435\x0437 \x043D\x0438\x0445, \x0432\x0435\x0440\x043D\x0443\x0442\x044C\x0441\x044F \x043C\x043E\x0436\x043D\x043E \x0431\x0443\x0434\x0435\x0442 \x0435\x0449\x0451 5 \x043C\x0438\x043D\x0443\x0442", missing.str(), seconds);
+			text.format(MenuText::get(MenuText::NET_SOME_LOST), missing.str(), seconds);
 		}
 	} else if (!busy.isEmpty()) {
-		text.format(L"\x0423 \x0438\x0433\x0440\x043E\x043A\x0430 \x00AB%ls\x00BB \x0438\x0433\x0440\x0430 \x0437\x0430\x043D\x044F\x0442\x0430, \x0436\x0434\x0451\x043C", busy.str());
+		text.format(MenuText::get(MenuText::NET_BUSY), busy.str());
 	} else {
-		text = L"\x0421\x0432\x044F\x0437\x044C \x0435\x0441\x0442\x044C, \x0441\x0435\x0439\x0447\x0430\x0441 \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x043C...";
+		text = MenuText::get(MenuText::NET_GOES_ON);
 	}
 	TheDisconnectMenu->setWaitText(text);
 }

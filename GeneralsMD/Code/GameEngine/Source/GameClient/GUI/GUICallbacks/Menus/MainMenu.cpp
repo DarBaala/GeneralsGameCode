@@ -725,6 +725,17 @@ static void switchGameYes()
 	MessageBoxOk(title, body, nullptr);
 }
 
+// TheSuperHackers @feature DarBaala 31/12/2026 The same for another language of the texts, asked by the settings.
+void RestartGameForLanguage()
+{
+	if (GameChoice::restartGame())
+	{
+		quitCallback();
+		return;
+	}
+	MessageBoxOk(UnicodeString(MenuText::get(MenuText::LANGUAGE)), UnicodeString(MenuText::get(MenuText::LANGUAGE_RESTART_FAILED)), nullptr);
+}
+
 /// The map editor beside the game: its own one, or the one of TheSuperHackers. Null when there is none.
 static const char *findMapEditor()
 {

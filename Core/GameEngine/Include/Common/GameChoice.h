@@ -52,6 +52,8 @@ namespace GameChoice
 	/// Starts this program again as the other game, without the choice window. TRUE: the new process waits for the end of this one,
 	/// which must quit now. FALSE: it did not start, this game goes on.
 	Bool switchGame();
+	/// The same for the game that runs, after a change of the language.
+	Bool restartGame();
 
 	/// Points the program to the files and the folder of the chosen game. Call once, before the archives are opened.
 	void apply();
@@ -62,10 +64,15 @@ namespace GameChoice
 	/// The folder of Contra with a closing backslash, also while Zero Hour runs. An empty text when it is not installed.
 	const char *getContraDir();
 
+	/// The folder for voices of ours, beside the program. It needs not be there.
+	AsciiString getVoiceDir();
+	/// The archive is there and was not cut off.
+	Bool isArchiveComplete(const char *file);
+
 	/// The archive with the maps that came with this version, beside the program. Empty when it is missing or cut off.
 	AsciiString getMapsArchive();
 
-	/// Whether the last start had Russian texts. For what is shown before the texts are loaded.
+	/// Whether the texts will be Russian: the choice of the player, or else the last start. For what is shown before they are loaded.
 	Bool isLastTextRussian();
 
 	/// The picture shown while the game loads, nullptr for the one of the original game.

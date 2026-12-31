@@ -63,6 +63,11 @@ protected:
 	// Returns TRUE when at least one archive was loaded.
 	Bool loadArchiveFilesFromList(const Char *listFile);
 
+	// TheSuperHackers @feature DarBaala 31/12/2026 The voices of our own archives, each set in the folder of its name. Only sounds
+	// and movies are taken from them: the file lists of the game (rules, maps) never see these archives.
+	void loadVoiceArchives();
+	std::vector<ArchiveFile *> m_voiceArchives;
+
 	// Finds the Twilight Flame of Zero Hour and gives it the name that it has in Contra. See ClassicMap.h
 	void addClassicMap();
 

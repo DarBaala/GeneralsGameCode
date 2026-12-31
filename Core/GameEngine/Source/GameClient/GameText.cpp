@@ -49,6 +49,8 @@
 
 #include "GameClient/GameText.h"
 #include "Common/Language.h"
+#include "Common/GameLanguage.h"
+#include "Common/MatchLog.h"
 #include "Common/Registry.h"
 #include "GameClient/LanguageFilter.h"
 #include "Common/Debug.h"
@@ -393,6 +395,9 @@ void GameTextManager::init()
 {
 	AsciiString csfFile;
 	csfFile.format(g_csfFile, GetRegistryLanguage().str());
+	const AsciiString ownFile = GameLanguage::getTextFile();
+	const Char *const strFile = ownFile.isNotEmpty() ? ownFile.str() : g_strFile;
+	MatchLog::event("language: texts %s, voices %s", GameLanguage::isRussianText() ? "Russian" : "of the game", GameLanguage::getVoiceFolder().str());
 	Int format;
 
 	if ( m_initialized )
@@ -411,7 +416,7 @@ void GameTextManager::init()
 	}
 #endif
 
-	if ( m_useStringFile && getStringCount( g_strFile, m_textCount ) )
+	if ( m_useStringFile && getStringCount( strFile, m_textCount ) )
 	{
 		format = STRING_FILE;
 	}
@@ -441,7 +446,7 @@ void GameTextManager::init()
 
 	if ( format == STRING_FILE )
 	{
-		if( parseStringFile( g_strFile ) == FALSE )
+		if( parseStringFile( strFile ) == FALSE )
 		{
 			deinit();
 			return;

@@ -63,6 +63,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/MenuText.h"
 #include "GameClient/View.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/SpotRepair.h"
@@ -882,13 +883,13 @@ void Network::updateResyncStrip(UnsignedInt now, UnsignedInt waited)
 	}
 	UnicodeString text;
 	if (m_resyncReturnSlot >= 0)
-		text.format(L"\x00AB%ls\x00BB \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x0442\x0441\x044F \x0432 \x0431\x043E\x0439, \x0436\x0434\x0451\x043C: %u \x0441", m_conMgr->getPlayerName(m_resyncReturnSlot).str(), waited / 1000);
+		text.format(MenuText::get(MenuText::NET_RETURNS), m_conMgr->getPlayerName(m_resyncReturnSlot).str(), waited / 1000);
 	else if (m_resyncReturnSlot == -2)
-		text.format(L"\x0412\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x043C\x0441\x044F \x0432 \x0431\x043E\x0439. \x0416\x0434\x0451\x043C: %u \x0441", waited / 1000);
+		text.format(MenuText::get(MenuText::NET_SELF_RETURNS), waited / 1000);
 	else if (!silent.isEmpty())
-		text.format(L"\x0412\x043E\x0441\x0441\x0442\x0430\x043D\x0430\x0432\x043B\x0438\x0432\x0430\x0435\x043C \x0431\x043E\x0439. \x041D\x0435 \x043E\x0442\x0432\x0435\x0447\x0430\x0435\x0442: %ls. \x0416\x0434\x0451\x043C: %u \x0441", silent.str(), waited / 1000);
+		text.format(MenuText::get(MenuText::NET_REPAIR_SILENT), silent.str(), waited / 1000);
 	else
-		text.format(L"\x0418\x0433\x0440\x044B \x0440\x0430\x0437\x043E\x0448\x043B\x0438\x0441\x044C. \x0412\x043E\x0441\x0441\x0442\x0430\x043D\x0430\x0432\x043B\x0438\x0432\x0430\x0435\x043C \x0431\x043E\x0439, \x043E\x043D \x043F\x0440\x043E\x0434\x043E\x043B\x0436\x0438\x0442\x0441\x044F \x0441\x0430\x043C. \x0416\x0434\x0451\x043C: %u \x0441", waited / 1000);
+		text.format(MenuText::get(MenuText::NET_REPAIR), waited / 1000);
 	TheDisconnectMenu->setWaitText(text);
 }
 
@@ -948,7 +949,7 @@ void Network::updateReturn()
 			m_returnLoadRequested = TRUE;
 			m_conMgr->setQuiet(FALSE);	// the save comes in chunks that want acknowledgements
 			MatchLog::event("Reconnect: slot %d takes this computer back at frame %u", from, reply.returnFrame);
-			if (TheDisconnectMenu != nullptr) TheDisconnectMenu->setWaitText(UnicodeString(L"\x0421\x0432\x044F\x0437\x044C \x0432\x0435\x0440\x043D\x0443\x043B\x0430\x0441\x044C, \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x043C\x0441\x044F \x0432 \x0431\x043E\x0439..."));
+			if (TheDisconnectMenu != nullptr) TheDisconnectMenu->setWaitText(UnicodeString(MenuText::get(MenuText::NET_LINK_BACK)));
 			if (FrameShots::getLanTestSlot() >= 0) { printf("RJ %u: accepted by %d, frame %u\n", now, from, reply.returnFrame); fflush(stdout); }
 			break;
 		}
@@ -1183,9 +1184,9 @@ Bool Network::performReturn()
 	m_conMgr->beginResync(m_lastResyncFrame);
 	m_conMgr->readdPlayer(slot);
 	{
-		UnicodeString text = m_conMgr->getPlayerName(slot);
-		text.concat(L" \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0430\x0435\x0442\x0441\x044F \x0432 \x043C\x0430\x0442\x0447\x2026 / comes back into the match\x2026");
-		TheInGameUI->message(text);
+		UnicodeString text;
+		text.format(MenuText::get(MenuText::NET_PLAYER_BACK), m_conMgr->getPlayerName(slot).str());
+		TheInGameUI->messageNoFormat(text);
 	}
 
 	const AsciiString path = getResyncFilePath(m_resyncCount);
@@ -1401,7 +1402,7 @@ Bool Network::performReturnAsReturner()
 	m_lastFrameCompleted = m_lastResyncFrame - 1;
 	m_lastExecutionFrame = m_lastResyncFrame - 1;
 	m_conMgr->finishReturn();
-	TheInGameUI->message(UnicodeString(L"\x0421\x043D\x043E\x0432\x0430 \x0432 \x043C\x0430\x0442\x0447\x0435. / Back in the match."));
+	TheInGameUI->message(UnicodeString(MenuText::get(MenuText::NET_SELF_BACK)));
 	if (m_startAsReturner)
 	{
 		m_startAsReturner = FALSE;
@@ -2353,7 +2354,7 @@ void Network::processDestroyPlayerCommand(NetDestroyPlayerCommandMsg *msg)
 			if (gone != nullptr)
 			{
 				UnicodeString line;
-				line.format(L"\x00AB%ls\x00BB \x0441\x0435\x0439\x0447\x0430\x0441 \x043D\x0435 \x0432 \x0431\x043E\x044E. \x0410\x0440\x043C\x0438\x044F \x0436\x0434\x0451\x0442 \x0432\x043E\x0437\x0432\x0440\x0430\x0449\x0435\x043D\x0438\x044F 5 \x043C\x0438\x043D\x0443\x0442.", gone->getName().str());
+				line.format(MenuText::get(MenuText::NET_ABSENT), gone->getName().str());
 				TheInGameUI->messageNoFormat(line);
 			}
 		}

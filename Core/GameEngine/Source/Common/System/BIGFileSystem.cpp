@@ -39,6 +39,7 @@
 #include "Common/file.h"
 #include "Common/GameAudio.h"
 #include "Common/GameChoice.h"
+#include "Common/GameLanguage.h"
 #include "Common/GameMemory.h"
 #include "Common/LocalFileSystem.h"
 
@@ -149,6 +150,9 @@ BIGFileSystem::BIGFileSystem() : ArchiveFileSystem() {
 }
 
 BIGFileSystem::~BIGFileSystem() {
+	for (size_t i = 0; i < m_voiceArchives.size(); ++i) {
+		delete m_voiceArchives[i];
+	}
 }
 
 void BIGFileSystem::init() {
@@ -164,6 +168,7 @@ void BIGFileSystem::init() {
 	{
 		if (loadArchiveFilesFromList(listFile))
 		{
+			loadVoiceArchives();
 			return;
 		}
 		DEBUG_LOG(("BIGFileSystem::init - no archive could be loaded from %s, searching for archives instead.", listFile));
@@ -193,6 +198,42 @@ void BIGFileSystem::init() {
         loadArchiveFilesFromDirectory(generalsDir, "*.big");
     }
 #endif
+	loadVoiceArchives();
+}
+
+void BIGFileSystem::loadVoiceArchives() {
+	const std::vector<GameLanguage::VoiceSet> &sets = GameLanguage::getVoiceSets();
+	for (size_t i = 0; i < sets.size(); ++i) {
+		if (sets[i].archive.isEmpty()) {
+			continue;
+		}
+		ArchiveFile *archive = openArchiveFile(sets[i].archive.str());
+		if (archive == nullptr) {
+			continue;
+		}
+		m_voiceArchives.push_back(archive);
+
+		FilenameList names;
+		archive->getFileListInDirectory("", "", "*", names, TRUE);
+		for (FilenameListIter it = names.begin(); it != names.end(); ++it) {
+			// Data\Audio\Speech\<any>\x.wav, Data\Audio\Sounds\<any>\x.wav and Data\<any>\Movies\x.bik, also without the folder <any>
+			AsciiString path = *it;
+			path.toLower();
+			const char *const leaf = getFileName(path.str());
+			AsciiString alias;
+			if (path.startsWith("data\\audio\\speech\\")) {
+				alias.format("data\\audio\\speech\\%s\\%s", sets[i].id.str(), leaf);
+			} else if (path.startsWith("data\\audio\\sounds\\")) {
+				alias.format("data\\audio\\sounds\\%s\\%s", sets[i].id.str(), leaf);
+			} else if (path.startsWith("data\\") && strstr(path.str(), "movies\\") != nullptr) {
+				alias.format("data\\%s\\movies\\%s", sets[i].id.str(), leaf);
+			} else {
+				continue;
+			}
+			alias.toLower();
+			addAlias(archive, *it, alias);
+		}
+	}
 }
 
 void BIGFileSystem::reset() {
@@ -362,6 +403,9 @@ Bool BIGFileSystem::loadArchiveFilesFromList(const Char *listFile) {
 			DEBUG_LOG(("BIGFileSystem::loadArchiveFilesFromList - listed archive %s does not exist.", path.str()));
 			continue;
 		}
+		if (GameLanguage::isArchiveSkipped(path.str())) {
+			continue;
+		}
 
 		ArchiveFile *archiveFile = openArchiveFile(path.str());
 		if (archiveFile != nullptr) {
@@ -400,6 +444,11 @@ Bool BIGFileSystem::loadArchiveFilesFromDirectory(AsciiString dir, AsciiString f
 			continue;
 		}
 #endif
+
+		if (!overwrite && GameLanguage::isArchiveSkipped((*it).str())) {
+			it++;
+			continue;
+		}
 
 		ArchiveFile *archiveFile = openArchiveFile((*it).str());
 

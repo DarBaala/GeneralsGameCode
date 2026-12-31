@@ -21,6 +21,7 @@
 #include "Common/GameChoice.h"
 
 #include "Common/CommandLine.h"
+#include "Common/GameLanguage.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
 #include "Common/NmtegVersion.h"
@@ -82,19 +83,6 @@ namespace
 	const DWORD RUNNING_WAIT_MS = 10000;	///< a game that closes needs a few seconds, one that loads up to its first picture too
 
 	Int scale(Int value) { return MulDiv(value, s_dpi, 96); }
-
-	/// The size in the head of an archive is the one of the whole file: a copy that was cut off is found without reading it all.
-	Bool isArchiveComplete(const char *file)
-	{
-		HANDLE handle = CreateFileA(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (handle == INVALID_HANDLE_VALUE)
-			return FALSE;
-		DWORD head[2] = {}, length = 0;
-		const Bool ok = ReadFile(handle, head, sizeof(head), &length, nullptr) && length == sizeof(head)
-			&& memcmp(head, "BIGF", 4) == 0 && head[1] == GetFileSize(handle, nullptr);
-		CloseHandle(handle);
-		return ok;
-	}
 
 	Bool areArchivesComplete(const char *dir)
 	{
@@ -570,8 +558,8 @@ namespace
 		line += L'"';
 	}
 
-	/// The command line of this process for the other game. Everything the player gave stays, only the game is another one.
-	std::wstring makeSwitchCommandLine(const wchar_t *program)
+	/// The command line of this process for the next one. Everything the player gave stays, only the game can be another one.
+	std::wstring makeSwitchCommandLine(const wchar_t *program, Bool contra)
 	{
 		std::wstring line;
 		appendArgument(line, program);
@@ -586,7 +574,7 @@ namespace
 		}
 		LocalFree(arguments);
 		wchar_t own[80];
-		swprintf_s(own, L" -game %s -switchFrom %lu", isContra() ? L"original" : L"contra", GetCurrentProcessId());
+		swprintf_s(own, L" -game %s -switchFrom %lu", contra ? L"contra" : L"original", GetCurrentProcessId());
 		return line + own;
 	}
 }
@@ -620,9 +608,9 @@ Bool canSwitch()
 	return isAvailable(GAME_CONTRA);
 }
 
-Bool switchGame()
+static Bool startNext(Bool contra)
 {
-	const char *const target = isContra() ? "Zero Hour" : "Contra";
+	const char *const target = contra ? "Contra" : "Zero Hour";
 	wchar_t program[1024], name[64];
 	const DWORD length = GetModuleFileNameW(nullptr, program, ARRAY_SIZE(program));
 	if (length == 0 || length >= ARRAY_SIZE(program))
@@ -633,7 +621,7 @@ Bool switchGame()
 		return FALSE;
 	ResetEvent(ready);
 
-	std::wstring line = makeSwitchCommandLine(program);
+	std::wstring line = makeSwitchCommandLine(program, contra);
 	STARTUPINFOW startup = { sizeof(startup) };
 	PROCESS_INFORMATION process = {};
 	if (!CreateProcessW(program, &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
@@ -659,6 +647,16 @@ Bool switchGame()
 	CloseHandle(process.hProcess);
 	CloseHandle(ready);
 	return isReady;
+}
+
+Bool switchGame()
+{
+	return startNext(!isContra());
+}
+
+Bool restartGame()
+{
+	return startNext(isContra());
 }
 
 Bool choose(HINSTANCE__ *instance, void (*cover)(Bool show))
@@ -743,6 +741,8 @@ const char *getCommonUserDataDir()
 
 Bool isLastTextRussian()
 {
+	if (GameLanguage::getTextChoice() >= 0)
+		return GameLanguage::getTextChoice() == 1;
 	readLastLanguage();
 	return s_lastTextRussian >= 0 ? s_lastTextRussian != 0 : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
 }
@@ -750,6 +750,29 @@ Bool isLastTextRussian()
 const char *getContraDir()
 {
 	return s_contraDir;
+}
+
+/// The size in the head of an archive is the one of the whole file: a copy that was cut off is found without reading it all.
+Bool isArchiveComplete(const char *file)
+{
+	HANDLE handle = CreateFileA(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (handle == INVALID_HANDLE_VALUE)
+		return FALSE;
+	DWORD head[2] = {}, length = 0;
+	const Bool ok = ReadFile(handle, head, sizeof(head), &length, nullptr) && length == sizeof(head)
+		&& memcmp(head, "BIGF", 4) == 0 && head[1] == GetFileSize(handle, nullptr);
+	CloseHandle(handle);
+	return ok;
+}
+
+AsciiString getVoiceDir()
+{
+	char dir[_MAX_PATH];
+	if (!getProgramDir(dir, ARRAY_SIZE(dir)))
+		return AsciiString::TheEmptyString;
+	AsciiString path = dir;
+	path.concat("Voices\\");
+	return path;
 }
 
 AsciiString getMapsArchive()
