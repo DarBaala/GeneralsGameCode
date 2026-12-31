@@ -53,7 +53,7 @@ Int TheTestMapDrawTime = 0;
 // needs on a slow line, and every computer counted its own two minutes, so one could give up while another started the match.
 static const UnsignedInt STUCK_TIME = 60 * 1000;					// host: the percent of nobody moved for so long
 static const UnsignedInt FILE_TIME_LIMIT = 10 * 60 * 1000;	// host: a file never takes longer
-static const UnsignedInt HOST_LOST_TIME = 90 * 1000;			// others: nothing moved and the host did not decide. Longer than STUCK_TIME
+static const UnsignedInt HOST_LOST_TIME = 70 * 1000;			// others: nothing moved and the host did not decide. Longer than STUCK_TIME
 static const UnsignedInt CANCEL_ANSWER_TIME = 5 * 1000;		// others: after Cancel the host has so long to answer
 static const UnsignedInt STOP_FLUSH_TIME = 3 * 1000;			// host: so long for its decision to arrive
 static const UnsignedInt LOG_PROGRESS_TIME = 10 * 1000;
@@ -81,8 +81,12 @@ static AsciiString getTransferProgressText(const AsciiString &filename)
 	{
 		if (isReceiver(i))
 		{
+			const Int value = TheNetwork->getFileTransferProgress(i, filename);
 			AsciiString player;
-			player.format("%splayer %d %d%%", text.isEmpty() ? "" : ", ", i + 1, TheNetwork->getFileTransferProgress(i, filename));
+			if (value == FILE_PROGRESS_CANCELLED || value == FILE_PROGRESS_REFUSED)
+				player.format("%splayer %d %s", text.isEmpty() ? "" : ", ", i + 1, value == FILE_PROGRESS_CANCELLED ? "cancelled" : "refused");
+			else
+				player.format("%splayer %d %d%%", text.isEmpty() ? "" : ", ", i + 1, value);
 			text.concat(player);
 		}
 	}

@@ -2172,6 +2172,12 @@ void MapTransferLoadScreen::setCancelling()
 Bool MapTransferLoadScreen::isCancelClicked()
 {
 	extern HWND ApplicationHWnd;
+#if RTS_NETWORK_SIMULATION
+	ICoord2D test;
+	const Bool isTestClick = FrameShots::serviceLoopRequests(&test);
+	if (m_cancelButton == nullptr && isTestClick)
+		return TRUE;	// a test copy without graphics has no button, there every click is this one
+#endif
 	if (m_cancelButton == nullptr || s_transfer.isCancelling)
 		return FALSE;
 
@@ -2179,8 +2185,7 @@ Bool MapTransferLoadScreen::isCancelClicked()
 	m_cancelButton->winGetScreenPosition(&x, &y);
 	m_cancelButton->winGetSize(&width, &height);
 #if RTS_NETWORK_SIMULATION
-	ICoord2D test;
-	if (FrameShots::serviceLoopRequests(&test) && test.x >= x && test.x < x + width && test.y >= y && test.y < y + height)
+	if (isTestClick && test.x >= x && test.x < x + width && test.y >= y && test.y < y + height)
 		return TRUE;
 #endif
 	if (ApplicationHWnd == nullptr)
