@@ -1247,26 +1247,34 @@ static void serviceShotRequest()
 // TheSuperHackers @test <userData>click.req with "x y": a left click at that pixel, put into the message stream where the mouse puts
 // its messages (position, button down, button up). The window system then hit-tests and handles it as a real click; no window
 // message of the operating system is needed (a hidden test desktop delivers none to the game).
-static void serviceClickRequest()
+static Bool takeClickRequest(ICoord2D &pos)
 {
 	static UnsignedInt s_lastCheck = 0;
 	const UnsignedInt now = timeGetTime();
 	if (now - s_lastCheck < 500 || TheMessageStream == nullptr)
-		return;
+		return FALSE;
 	s_lastCheck = now;
 	AsciiString request = TheGlobalData->getPath_UserData();
 	request.concat("click.req");
 	FILE *f = fopen(request.str(), "rb");
 	if (f == nullptr)
-		return;
+		return FALSE;
 	char text[32] = {};
 	fread(text, 1, sizeof(text) - 1, f);
 	fclose(f);
 	DeleteFileA(request.str());
-	ICoord2D pos;
 	if (sscanf(text, "%d %d", &pos.x, &pos.y) != 2 || pos.x < 0 || pos.y < 0 || pos.x > 16384 || pos.y > 16384)
-		return;
+		return FALSE;
 	MatchLog::event("test: left click at %d,%d", pos.x, pos.y);
+	return TRUE;
+}
+
+static void serviceClickRequest()
+{
+	ICoord2D pos;
+	if (!takeClickRequest(pos))
+		return;
+	const UnsignedInt now = timeGetTime();
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_POSITION);
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
@@ -1278,6 +1286,14 @@ static void serviceClickRequest()
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
 	msg->appendIntegerArgument((Int)now + 50);
+}
+
+Bool FrameShots::serviceLoopRequests(ICoord2D *click)
+{
+	if (s_lanTestSlot < 0)
+		return FALSE;
+	serviceShotRequest();
+	return takeClickRequest(*click);
 }
 #endif
 

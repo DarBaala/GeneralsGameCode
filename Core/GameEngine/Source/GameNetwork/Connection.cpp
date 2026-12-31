@@ -806,6 +806,17 @@ void Connection::setBulkTransfer(Bool bulkTransfer) {
 	m_bulkTransfer = bulkTransfer;
 }
 
+void Connection::dropFileChunks() {
+	NetCommandRef *next = nullptr;
+	for (NetCommandRef *ref = m_netCommandList->getFirstMessage(); ref != nullptr; ref = next) {
+		next = ref->getNext();
+		if (isFileChunk(ref)) {
+			m_netCommandList->removeMessage(ref);
+			deleteInstance(ref);
+		}
+	}
+}
+
 void Connection::doRetryMetrics() {
 	static Int numSeconds = 0;
 	time_t curTime = timeGetTime();

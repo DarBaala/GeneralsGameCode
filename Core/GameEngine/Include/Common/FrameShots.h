@@ -53,6 +53,10 @@ public:
 	/// joins such a match without the menus. Copy <slot> has the address 127.0.<net>.<slot + 1>. The copies order their first unit
 	/// around. The player in slot <observer> watches.
 	static void setLanTest(const char *slotAndPlayers);
+#if RTS_NETWORK_SIMULATION
+	/// For loops that hold the game: takes shot.req, and click.req into *click (TRUE then).
+	static Bool serviceLoopRequests(ICoord2D *click);
+#endif
 	static Int getLanTestSlot() { return s_lanTestSlot; } ///< -1 without -lanTest.
 	/// -roomTest: the slot follows the number that the room gave to this copy.
 	static void setLanTestSlot(Int slot) { s_lanTestSlot = slot; }

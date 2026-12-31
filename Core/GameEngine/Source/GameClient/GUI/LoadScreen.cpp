@@ -57,9 +57,11 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/GameAudio.h"
+#include "Common/FrameShots.h"
 #include "Common/GameEngine.h"
 #include "Common/GameLOD.h"
 #include "Common/GameState.h"
+#include "Common/MatchLog.h"
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/Player.h"
@@ -1934,19 +1936,108 @@ void GameSpyLoadScreen::processProgress(Int playerId, Int percentage)
 
 // MapTransferLoadScreen Class //////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 31/12/2026 The old picture showed file names, bars without numbers and a countdown of two minutes. Now:
+// that a map is sent, which one, to whom, how much of it, and that nobody has to do anything. In the look of the menus.
+namespace
+{
+	const UnsignedInt TRANSFER_DRAW_TIME = 33;					// the network is served more often than the picture is drawn
+	const UnsignedInt TRANSFER_SILENT_TIME = 10 * 1000;	// a bar that does not move for so long: no answer
+	const Real TRANSFER_LEFT = 96.0f;
+	const Real TRANSFER_TOP = 250.0f;
+	const Real TRANSFER_ROW = 74.0f;
+	const Real TRANSFER_BAR_LEFT = 500.0f;
+	const Real TRANSFER_BAR_WIDTH = 640.0f;
+
+	struct TransferRow
+	{
+		Int slot;
+		UnicodeString name;
+		Int percent;
+		UnsignedInt moveTime;
+	};
+	struct TransferPicture
+	{
+		TransferPicture() : isReceiver(FALSE), isMap(FALSE), isCancelling(FALSE), mapSize(0), rowCount(0) {}
+		UnicodeString mapName;
+		Bool isReceiver;
+		Bool isMap;
+		Bool isCancelling;
+		UnsignedInt mapSize;
+		TransferRow rows[MAX_SLOTS];
+		Int rowCount;
+	};
+	TransferPicture s_transfer;
+
+	/// In tenths of a megabyte, never 0,0 of 0,0 for a small map.
+	Int getTenths(UnsignedInt bytes, Bool isTotal)
+	{
+		const Int tenths = (Int)(((Real)bytes * 10.0f) / (1024.0f * 1024.0f) + (isTotal ? 0.95f : 0.0f));
+		return max(isTotal ? 1 : 0, tenths);
+	}
+
+	void paintTransfer(GameWindow *, const MenuStyle::Page &page)
+	{
+		const Int width = TheDisplay->getWidth();
+		const Int height = TheDisplay->getHeight();
+		TheDisplay->drawFillRect(0, 0, width, height, MenuStyle::SHADE);
+		const Image *background = TheMappedImageCollection->findImageByName("MainMenuBackdrop");
+		if (background != nullptr)
+			TheDisplay->drawImage(background, 0, 0, width, height);
+		page.shade(0.9f);
+
+		page.text(UnicodeString(MenuText::get(s_transfer.isReceiver ? MenuText::MAP_GETTING : MenuText::MAP_SENDING)), TRANSFER_LEFT, 52.0f, 1728.0f, 76.0f, 50.0f,
+			MenuStyle::LIGHT, MenuStyle::WHITE);
+		page.text(s_transfer.mapName, TRANSFER_LEFT, 138.0f, 1728.0f, 40.0f, 28.0f, MenuStyle::SEMIBOLD, MenuStyle::ACCENT);
+
+		const UnsignedInt now = timeGetTime();
+		Real y = TRANSFER_TOP;
+		for (Int i = 0; i < s_transfer.rowCount; ++i, y += TRANSFER_ROW)
+		{
+			const TransferRow &row = s_transfer.rows[i];
+			const Bool isReady = s_transfer.isMap && row.percent >= 100;
+			const Int percent = s_transfer.isMap ? row.percent : 0;
+			page.text(row.name, TRANSFER_LEFT, y, TRANSFER_BAR_LEFT - TRANSFER_LEFT - 24.0f, 44.0f, 28.0f, MenuStyle::REGULAR, MenuStyle::WHITE);
+			page.fill(TRANSFER_BAR_LEFT, y + 16.0f, TRANSFER_BAR_WIDTH, 12.0f, (Color)0x2EFFFFFF);
+			if (percent > 0)
+				page.fill(TRANSFER_BAR_LEFT, y + 16.0f, TRANSFER_BAR_WIDTH * (Real)percent / 100.0f, 12.0f, MenuStyle::ACCENT);
+
+			const Real textLeft = TRANSFER_BAR_LEFT + TRANSFER_BAR_WIDTH + 32.0f;
+			if (isReady)
+			{
+				page.text(UnicodeString(MenuText::get(MenuText::MAP_READY)), textLeft, y, 520.0f, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+				continue;
+			}
+			const Bool isSilent = now - row.moveTime > TRANSFER_SILENT_TIME;
+			if (!s_transfer.isMap)
+			{
+				page.text(UnicodeString(MenuText::get(isSilent ? MenuText::MAP_SILENT : MenuText::MAP_PREPARING)), textLeft, y, 520.0f, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+				continue;
+			}
+			UnicodeString text;
+			text.format(MenuText::isRussian() ? L"%d\u00A0%%" : L"%d%%", percent);
+			page.text(text, textLeft, y, 100.0f, 44.0f, 28.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+			if (isSilent)
+				text = MenuText::get(MenuText::MAP_SILENT);
+			else if (s_transfer.mapSize > 0)
+			{
+				const Int total = getTenths(s_transfer.mapSize, TRUE);
+				const Int got = min(total, getTenths((UnsignedInt)((Real)s_transfer.mapSize * percent / 100.0f), FALSE));
+				text.format(MenuText::get(MenuText::MAP_AMOUNT), got / 10, got % 10, total / 10, total % 10);
+			}
+			else
+				text.clear();
+			page.text(text, textLeft + 116.0f, y, 400.0f, 44.0f, 26.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
+		}
+		page.text(UnicodeString(MenuText::get(s_transfer.isCancelling ? MenuText::MAP_CANCELLING : MenuText::MAP_WAIT_HINT)), TRANSFER_LEFT, y + 28.0f, 1728.0f, 40.0f, 26.0f,
+			MenuStyle::REGULAR, MenuStyle::TEXT);
+	}
+}
+
 MapTransferLoadScreen::MapTransferLoadScreen()
 {
-	m_oldTimeout = 0;
-	for(Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		m_progressBars[i] = nullptr;
-		m_playerNames[i] = nullptr;
-		m_progressText[i]= nullptr;
-		m_playerLookup[i] = -1;
-		m_oldProgress[i] = -1;
-	}
-	m_fileNameText = nullptr;
-	m_timeoutText = nullptr;
+	m_cancelButton = nullptr;
+	m_mouseWasDown = TRUE;	// a button held since before does not count as a click
+	m_lastDraw = 0;
 }
 
 MapTransferLoadScreen::~MapTransferLoadScreen()
@@ -1963,85 +2054,69 @@ void MapTransferLoadScreen::init( GameInfo *game )
 
 	m_loadScreen->winHide(FALSE);
 	m_loadScreen->winBringToTop();
+	initLook(game);
+}
 
-	DEBUG_ASSERTCRASH(TheNetwork, ("Where the Heck is the Network?!!!!"));
-	DEBUG_LOG(("NumPlayers %d", TheNetwork->getNumPlayers()));
+void MapTransferLoadScreen::initLook( GameInfo *game )
+{
+	s_transfer = TransferPicture();
+	if (!MenuStyle::isActive())
+		return;
 
-	AsciiString winName;
-	Int i;
-
-	// Load the Filename Text
-	m_fileNameText = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "MapTransferScreen.wnd:StaticTextCurrentFile" ));
-	DEBUG_ASSERTCRASH(m_fileNameText, ("Can't initialize the filename for the map transfer loadscreen"));
-
-	// Load the Timeout Text
-	m_timeoutText = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "MapTransferScreen.wnd:StaticTextTimeout" ));
-	DEBUG_ASSERTCRASH(m_timeoutText, ("Can't initialize the timeout for the map transfer loadscreen"));
-
-	Int netSlot = 0;
-	// Loop through and make the loadscreen look all good.
-	for (i = 0; i < MAX_SLOTS; ++i)
+	const MapMetaData *map = TheMapCache->findMap(game->getMap());
+	if (map != nullptr)
 	{
-		// Load the Progress Bar
-		winName.format( "MapTransferScreen.wnd:ProgressLoad%d",i);
-		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressBars[i], ("Can't initialize the progressbars for the map transfer loadscreen"));
-		// set the progressbar to zero
-		GadgetProgressBarSetProgress(m_progressBars[i], 0 );
-
-		// Load the Player's name
-		winName.format( "MapTransferScreen.wnd:StaticTextPlayer%d",i);
-		m_playerNames[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_playerNames[i], ("Can't initialize the Names for the map transfer loadscreen"));
-
-		// Load the Progress Text
-		winName.format( "MapTransferScreen.wnd:StaticTextProgress%d",i);
-		m_progressText[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
-		DEBUG_ASSERTCRASH(m_progressText[i], ("Can't initialize the progress text for the map transfer loadscreen"));
-
-		// get the slot man!
-		GameSlot *slot = game->getSlot(i);
-		if (!slot || !slot->isHuman())
+		s_transfer.mapName = map->m_displayName;
+	}
+	else
+	{
+		// a player without the map knows only the name of the file
+		AsciiString name = TheGameState->getMapLeafName(game->getMap());
+		if (name.endsWithNoCase(".map"))
+			name.truncateBy(4);
+		s_transfer.mapName.translate(name);
+	}
+	s_transfer.mapSize = game->getMapSize();
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 1; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		if (slot == nullptr || !slot->isHuman() || slot->hasMap())
 			continue;
-		Color houseColor = TheMultiplayerSettings->getColor(slot->getApparentColor())->getColor();
-		GadgetProgressBarSetEnabledBarColor(m_progressBars[netSlot], houseColor );
-
-		UnicodeString name = slot->getName();
-		GadgetStaticTextSetText(m_playerNames[netSlot], name );
-		m_playerNames[netSlot]->winSetEnabledTextColors(houseColor, m_playerNames[netSlot]->winGetEnabledTextBorderColor());
-
-		GadgetStaticTextSetText(m_progressText[netSlot], UnicodeString::TheEmptyString );
-		m_progressText[netSlot]->winSetEnabledTextColors(houseColor, m_progressText[netSlot]->winGetEnabledTextBorderColor());
-
-		if ((i == 0 || (TheGameInfo->getConstSlot(i)->isHuman() && TheGameInfo->getConstSlot(i)->hasMap())) && m_progressBars[netSlot])
-			m_progressBars[netSlot]->winHide(TRUE);
-
-		m_playerLookup[i] = netSlot; // save our mapping so we can update progress correctly
-
-		netSlot++;
+		TransferRow &row = s_transfer.rows[s_transfer.rowCount++];
+		row.slot = i;
+		row.name = slot->getName();
+		row.percent = 0;
+		row.moveTime = now;
+		if (i == game->getLocalSlotNum())
+			s_transfer.isReceiver = TRUE;
 	}
 
-	for(i = netSlot; i < MAX_SLOTS; ++i)
+	const MenuStyle::Page page;
+	MenuStyle::hideAll(m_loadScreen);
+	MenuStyle::Page::placeFullScreen(m_loadScreen);
+	MenuStyle::dress(m_loadScreen, MenuStyle::PAGE).paint = paintTransfer;
+	m_cancelButton = MenuStyle::createButton(m_loadScreen, "MapTransferScreen.wnd:ButtonCancelNMTEG");
+	if (m_cancelButton != nullptr)
 	{
-		m_progressBars[i]->winHide(TRUE);
-		m_playerNames[i]->winHide(TRUE);
-		m_progressText[i]->winHide(TRUE);
+		page.place(m_cancelButton, TRANSFER_LEFT, page.height() - 134.0f, 280.0f, 66.0f);
+		MenuStyle::dress(m_cancelButton, MenuStyle::BUTTON).title = MenuText::get(MenuText::CANCEL);
+		m_cancelButton->winHide(FALSE);
 	}
+	TheMouse->setCursor(Mouse::ARROW);
+	Int x = 0, y = 0, width = 0, height = 0;
+	if (m_cancelButton != nullptr)
+	{
+		m_cancelButton->winGetScreenPosition(&x, &y);
+		m_cancelButton->winGetSize(&width, &height);
+	}
+	MatchLog::event("ui: cancel button of the map transfer at %d,%d size %d,%d", x, y, width, height);
 }
 
 void MapTransferLoadScreen::reset()
 {
 	setLoadScreen(nullptr);
-	for(Int i = 0; i < MAX_SLOTS; ++i)
-	{
-		m_progressBars[i] = nullptr;
-		m_playerNames[i] = nullptr;
-		m_progressText[i]= nullptr;
-		m_playerLookup[i] = -1;
-		m_oldProgress[i] = -1;
-	}
-	m_fileNameText = nullptr;
-	m_timeoutText = nullptr;
+	m_cancelButton = nullptr;
 }
 
 void MapTransferLoadScreen::update( Int percent )
@@ -2051,54 +2126,79 @@ void MapTransferLoadScreen::update( Int percent )
 		TheNetwork->liteupdate();
 	}
 
+	const UnsignedInt now = timeGetTime();
+	if (now - m_lastDraw < TRANSFER_DRAW_TIME)
+	{
+		Sleep(1);
+		return;
+	}
+	m_lastDraw = now;
 	TheMouse->setCursorTooltip(UnicodeString::TheEmptyString);
 
 	// Do this last!
 	LoadScreen::update( percent );
 }
 
-void MapTransferLoadScreen::processProgress(Int playerId, Int percentage, AsciiString stateStr)
+void MapTransferLoadScreen::setFile(const AsciiString &filename, Bool isMap)
 {
-
-	if( percentage < 0 || percentage > 100 || playerId >= MAX_SLOTS || playerId < 0 || m_playerLookup[playerId] == -1)
+	s_transfer.isMap = isMap;
+	const UnsignedInt now = timeGetTime();
+	for (Int i = 0; i < s_transfer.rowCount; ++i)
 	{
-		DEBUG_CRASH(("Percentage %d was passed in for Player %d", percentage, playerId));
-		return;
-	}
-
-	if (m_oldProgress[playerId] == percentage)
-		return;
-	m_oldProgress[playerId] = percentage;
-
-	Int translatedSlot = m_playerLookup[playerId];
-	if(m_progressBars[translatedSlot])
-		GadgetProgressBarSetProgress(m_progressBars[translatedSlot], percentage );
-	if (m_progressText[translatedSlot])
-		GadgetStaticTextSetText(m_progressText[translatedSlot], TheGameText->fetch(stateStr));
-}
-
-void MapTransferLoadScreen::processTimeout(Int secondsLeft)
-{
-	if (m_oldTimeout == secondsLeft)
-		return;
-	m_oldTimeout = secondsLeft;
-
-	if (m_timeoutText)
-	{
-		UnicodeString txt;
-		txt.format(TheGameText->fetch("MapTransfer:Timeout"), (secondsLeft/60), (secondsLeft%60));
-		GadgetStaticTextSetText(m_timeoutText, txt);
+		s_transfer.rows[i].percent = 0;
+		s_transfer.rows[i].moveTime = now;
 	}
 }
 
-void MapTransferLoadScreen::setCurrentFilename(AsciiString filename)
+void MapTransferLoadScreen::setProgress(Int slot, Int percent)
 {
-	if (m_fileNameText)
+	for (Int i = 0; i < s_transfer.rowCount; ++i)
 	{
-		UnicodeString txt;
-		txt.translate(TheGameState->getMapLeafName(filename));
-		txt.format(TheGameText->fetch("MapTransfer:CurrentFile"), txt.str());
-		GadgetStaticTextSetText(m_fileNameText, txt);
+		TransferRow &row = s_transfer.rows[i];
+		if (row.slot != slot || row.percent == percent)
+			continue;
+		row.percent = percent;
+		row.moveTime = timeGetTime();
 	}
 }
 
+void MapTransferLoadScreen::setCancelling()
+{
+	s_transfer.isCancelling = TRUE;
+	if (m_cancelButton != nullptr)
+		m_cancelButton->winHide(TRUE);
+}
+
+Bool MapTransferLoadScreen::isCancelClicked()
+{
+	extern HWND ApplicationHWnd;
+	if (m_cancelButton == nullptr || s_transfer.isCancelling)
+		return FALSE;
+
+	Int x = 0, y = 0, width = 0, height = 0;
+	m_cancelButton->winGetScreenPosition(&x, &y);
+	m_cancelButton->winGetSize(&width, &height);
+#if RTS_NETWORK_SIMULATION
+	ICoord2D test;
+	if (FrameShots::serviceLoopRequests(&test) && test.x >= x && test.x < x + width && test.y >= y && test.y < y + height)
+		return TRUE;
+#endif
+	if (ApplicationHWnd == nullptr)
+		return FALSE;
+	const Bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+	const Bool pressed = down && !m_mouseWasDown;
+	m_mouseWasDown = down;
+
+	POINT p;
+	RECT client;
+	Bool isOver = FALSE;
+	if (GetForegroundWindow() == ApplicationHWnd && GetCursorPos(&p) && ScreenToClient(ApplicationHWnd, &p) && GetClientRect(ApplicationHWnd, &client)
+		&& client.right > 0 && client.bottom > 0)
+	{
+		const Int mouseX = p.x * TheDisplay->getWidth() / client.right;
+		const Int mouseY = p.y * TheDisplay->getHeight() / client.bottom;
+		isOver = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+	}
+	m_cancelButton->winSetHiliteState(isOver);
+	return pressed && isOver;
+}

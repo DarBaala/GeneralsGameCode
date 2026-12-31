@@ -670,6 +670,7 @@ static void startCommandLineLanTest()
 	if (TheTestReturnAsk)
 	{
 		TheWritableGlobalData->m_defaultIP = firstIP + localSlot;
+		TheWritableGlobalData->m_initialFile.clear();	// or the shell stays away when it is called back
 		TheShell->push("Menus/MainMenu.wnd");
 		return;
 	}

@@ -83,6 +83,9 @@ public:
 	void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID);
 	UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask);
 	Int getFileTransferProgress(Int playerID, AsciiString path);
+	Bool sendFileProgress(const AsciiString &path, Int progress);
+	void setFileTransferMode(Bool on);
+	void dropFileChunks();
 	UnsignedInt getLastFileAckTime(Int slot) const;	///< the last file chunk this player acknowledged, 0 = none
 	Bool isFileStillMoving(const AsciiString &path, Int progress, UnsignedInt stuckTime);	///< some receiver without the file acknowledged a chunk within stuckTime
 	Bool areAllQueuesEmpty();
@@ -184,6 +187,7 @@ private:
 
 	void processFile(NetFileCommandMsg *ref);
 	void processFileAnnounce(NetFileAnnounceCommandMsg *ref);
+	void sendFileProgress(UnsignedShort fileID, Int progress);
 	void processFileProgress(NetFileProgressCommandMsg *ref);
 
 	//	void doPerFrameMetrics(UnsignedInt frame);

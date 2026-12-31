@@ -151,6 +151,9 @@ public:
 	virtual void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID) override;
 	virtual UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask) override;
 	virtual Int getFileTransferProgress(Int playerID, AsciiString path) override;
+	virtual Bool sendFileProgress(AsciiString path, Int progress) override { return m_conMgr->sendFileProgress(path, progress); }
+	virtual void setFileTransferMode(Bool on) override { m_conMgr->setFileTransferMode(on); }
+	virtual void dropFileChunks() override { m_conMgr->dropFileChunks(); }
 	virtual Bool areAllQueuesEmpty() override;
 
 	virtual void quitGame() override;

@@ -45,6 +45,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/MessageBox.h"
 #include "GameNetwork/ConnectionManager.h"
+#include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NAT.h"
@@ -225,6 +226,21 @@ static Bool hasValidTransferFileContent(const AsciiString& filePath, const Unsig
 	}
 
 	return true;
+}
+
+// TheSuperHackers @bugfix DarBaala 31/12/2026 The rules of the receiver, asked by the host before it offers a file.
+Bool CanTransferFile(const AsciiString &path)
+{
+	if (!hasValidTransferFileExtension(path))
+		return FALSE;
+	File *file = TheFileSystem->openFile(path.str());
+	if (file == nullptr)
+		return FALSE;
+	const Int size = file->size();
+	char *data = file->readEntireAndClose();
+	const Bool isValid = data != nullptr && size > 0 && hasValidTransferFileContent(path, (const UnsignedByte *)data, size);
+	delete[] data;
+	return isValid;
 }
 
 /**
@@ -915,7 +931,8 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 	{
 		// TheSuperHackers @security slurmlord 18/06/2025 As the file name/path from the NetFileCommandMsg failed to normalize,
 		// in other words is bogus and points outside of the approved target directory, avoid an arbitrary file overwrite vulnerability
-		// by simply returning and let the transfer time out.
+		// by simply returning.
+		sendFileProgress(msg->getID(), FILE_PROGRESS_REFUSED);
 		DEBUG_LOG(("Got a file name transferred that failed to normalize: '%s'!", msg->getPortableFilename().str()));
 		return;
 	}
@@ -924,6 +941,7 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 	if (!hasValidTransferFileExtension(realFileName))
 	{
 		DEBUG_LOG(("File '%s' has invalid extension for transfer operations.", realFileName.str()));
+		sendFileProgress(msg->getID(), FILE_PROGRESS_REFUSED);
 		return;
 	}
 
@@ -984,13 +1002,18 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 			buf = nullptr;
 		}
 #endif // COMPRESS_TARGAS
+		// TheSuperHackers @bugfix DarBaala 31/12/2026 Without an answer all players stood in the map transfer for the full two minutes.
+		MatchLog::event("received file refused: its content is not valid, %d bytes", len);
+		if (!isResyncFile(realFileName))
+			sendFileProgress(msg->getID(), FILE_PROGRESS_REFUSED);
 		return;
 	}
 
+	Bool isWritten = FALSE;
 	File *fp = TheFileSystem->openFile(realFileName.str(), File::CREATE | File::BINARY | File::WRITE);
 	if (fp)
 	{
-		fp->write(buf, len);
+		isWritten = fp->write(buf, len) == len;
 		fp->close();
 		fp = nullptr;
 		DEBUG_LOG(("Wrote %d bytes to file %s!", len, realFileName.str()));
@@ -1003,24 +1026,11 @@ void ConnectionManager::processFile(NetFileCommandMsg *msg)
 
 	DEBUG_LOG(("ConnectionManager::processFile() - sending a NetFileProgressCommandMsg"));
 
-	Int commandID = msg->getID();
-	Int newProgress = 100;
-
-	s_fileProgressMap[m_localSlot][commandID] = newProgress;
-
-	Int progressMask = 0xff ^ (1 << m_localSlot);
-	NetFileProgressCommandMsg *progressMsg = newInstance(NetFileProgressCommandMsg);
-	progressMsg->setPlayerID(m_localSlot);
-	progressMsg->setID(0);
-	if (DoesCommandRequireACommandID(progressMsg->getNetCommandType()))
-	{
-		progressMsg->setID(GenerateNextCommandID());
-	}
-	progressMsg->setFileID(commandID);
-	progressMsg->setProgress(newProgress);
-	sendLocalCommand(progressMsg, progressMask);
-	processFileProgress(progressMsg);
-	progressMsg->detach();
+	// TheSuperHackers @bugfix DarBaala 31/12/2026 A map that could not be written counted as received: the others started without this player.
+	if (!isWritten)
+		MatchLog::event("received file could not be written, %d bytes", len);
+	const Bool isRefused = !isWritten && !isResyncFile(realFileName);
+	sendFileProgress(msg->getID(), isRefused ? FILE_PROGRESS_REFUSED : 100);
 
 #ifdef COMPRESS_TARGAS
 	if (deleteBuf)
@@ -1043,6 +1053,9 @@ void ConnectionManager::processFileAnnounce(NetFileAnnounceCommandMsg *msg)
 
 	for (Int i=0; i<MAX_SLOTS; ++i)
 	{
+		// an answer above 100 can arrive before a repeated announcement and must not be lost
+		if (s_fileProgressMap[i][msg->getFileID()] > 100)
+			continue;
 		if ( (1<<i) & msg->getPlayerMask() )
 		{
 			s_fileProgressMap[i][msg->getFileID()] = 0;
@@ -2731,6 +2744,52 @@ void ConnectionManager::sendFile(AsciiString path, UnsignedByte playerMask, Unsi
 	sendLocalCommand(fileMsg, playerMask);
 
 	fileMsg->detach();
+}
+
+// TheSuperHackers @feature DarBaala 31/12/2026 The same message that tells the percent also carries the answers of FileTransfer.h (above 100).
+Bool ConnectionManager::sendFileProgress(const AsciiString &path, Int progress)
+{
+	for (FileCommandMap::const_iterator it = s_fileCommandMap.begin(); it != s_fileCommandMap.end(); ++it)
+	{
+		if (it->second == path)
+		{
+			sendFileProgress(it->first, progress);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+void ConnectionManager::sendFileProgress(UnsignedShort fileID, Int progress)
+{
+	NetFileProgressCommandMsg *msg = newInstance(NetFileProgressCommandMsg);
+	msg->setPlayerID(m_localSlot);
+	msg->setID(0);
+	if (DoesCommandRequireACommandID(msg->getNetCommandType()))
+		msg->setID(GenerateNextCommandID());
+	msg->setFileID(fileID);
+	msg->setProgress(progress);
+	sendLocalCommand(msg, 0xff ^ (1 << m_localSlot));
+	processFileProgress(msg);
+	msg->detach();
+}
+
+void ConnectionManager::setFileTransferMode(Bool on)
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_connections[i] != nullptr)
+			m_connections[i]->setBulkTransfer(on);
+	}
+}
+
+void ConnectionManager::dropFileChunks()
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_connections[i] != nullptr)
+			m_connections[i]->dropFileChunks();
+	}
 }
 
 Int ConnectionManager::getFileTransferProgress(Int playerID, AsciiString path)

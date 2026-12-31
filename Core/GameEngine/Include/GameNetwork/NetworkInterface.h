@@ -75,6 +75,9 @@ public:
 	virtual void sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID) = 0;
 	virtual UnsignedShort sendFileAnnounce(AsciiString path, UnsignedByte playerMask) = 0;
 	virtual Int getFileTransferProgress(Int playerID, AsciiString path) = 0;
+	virtual Bool sendFileProgress(AsciiString path, Int progress) = 0;	///< tells everybody a value of this player for the file; FALSE while the file is not announced
+	virtual void setFileTransferMode(Bool on) = 0;											///< the paced fast sending of file data
+	virtual void dropFileChunks() = 0;																	///< what is still to be sent of files is forgotten
 	virtual Bool areAllQueuesEmpty() = 0;
 
 	virtual void quitGame() = 0;																			///< Quit the game right now.
