@@ -24,6 +24,8 @@ var
   LangDir: String;
   { what is written into Options.ini, in the order of the list }
   LangTexts, LangVoices: TStringList;
+  { the voice of the game that is Russian under another name; empty when there is none }
+  RussianVoice: String;
   LangReady: TNewStaticText;
 
 { A line of Options.ini; empty when it is not there. }
@@ -59,6 +61,60 @@ begin
   end;
 end;
 
+{ The Russian editions of the game keep their voices under the name "English". Their lines have other lengths than the English ones,
+  so the list of files at the start of the archive tells them apart. The same lines stand in GameLanguage.cpp. }
+function IsRussianVoices(const FileName: String): Boolean;
+var
+  F: TFileStream;
+  Data: AnsiString;
+  Names, Sizes: TStringList;
+  I, P, Size, Found: Integer;
+begin
+  Result := False;
+  SetLength(Data, 262144);
+  try
+    F := TFileStream.Create(FileName, fmOpenRead or fmShareDenyNone);
+    try
+      P := F.Read(Data, Length(Data));
+    finally
+      F.Free;
+    end;
+  except
+    Log('Voices not read: ' + FileName + ': ' + GetExceptionMessage);
+    exit;
+  end;
+  SetLength(Data, P);
+  Found := 0;
+  Names := SplitNames('dxxoc003.wav|dxxoc014.wav|dxxoc016.wav|dxxoc031.wav|dxxou001.wav|dxxou009.wav|dxxou015.wav|dxxou017.wav|dxxou026.wav|ttoxi104.wav|');
+  Sizes := SplitNames('172092|223292|212540|155196|164924|181820|207420|225340|205884|175676|');
+  try
+    for I := 0 to Names.Count - 1 do
+    begin
+      { an entry: place (4 bytes), size (4 bytes, the high one first), Data\Audio\Speech\English\<name> }
+      P := Pos(AnsiString(Names[I]), Data) - 26;
+      if P > 4 then
+      begin
+        Size := Ord(Data[P - 4]) * 16777216 + Ord(Data[P - 3]) * 65536 + Ord(Data[P - 2]) * 256 + Ord(Data[P - 1]);
+        if Size = StrToInt(Sizes[I]) then
+          Found := Found + 1;
+      end;
+    end;
+  finally
+    Names.Free;
+    Sizes.Free;
+  end;
+  Result := Found >= 7;
+end;
+
+{ What the list says for a voice: the one in the folder of the game can be Russian and be called "English". }
+function VoiceName(const Id: String): String;
+begin
+  if CompareText(Id, RussianVoice) = 0 then
+    Result := LanguageName('Russian')
+  else
+    Result := LanguageName(Id);
+end;
+
 procedure AddVoice(const Id: String);
 var
   I: Integer;
@@ -85,6 +141,7 @@ begin
   Dir := AddBackslash(LangDir);
 
   LangVoices.Clear;
+  RussianVoice := '';
   if FindFirst(Dir + 'Speech*ZH.big', Find) then
   try
     repeat
@@ -93,6 +150,9 @@ begin
   finally
     FindClose(Find);
   end;
+  for I := 0 to LangVoices.Count - 1 do
+    if (CompareText(LangVoices[I], 'Russian') <> 0) and IsRussianVoices(Dir + 'Speech' + LangVoices[I] + 'ZH.big') then
+      RussianVoice := LangVoices[I];
   { the texts of the game itself have the language of its voices }
   Own := 'English';
   if LangVoices.Count > 0 then
@@ -131,11 +191,11 @@ begin
   Chosen := 0;
   Old := ReadOption('VoiceLanguage');
   for I := 0 to LangVoices.Count - 1 do
-    if (CompareText(LangVoices[I], Old) = 0) or ((Old = '') and (CompareText(LangVoices[I], 'Russian') = 0)) then
+    if (CompareText(LangVoices[I], Old) = 0) or ((Old = '') and ((CompareText(LangVoices[I], 'Russian') = 0) or (CompareText(LangVoices[I], RussianVoice) = 0))) then
       Chosen := I;
   LangPage.CheckListBox.AddGroup(CustomMessage('LookLangVoices'), '', 0, nil);
   for I := 0 to LangVoices.Count - 1 do
-    LangPage.CheckListBox.AddRadioButton(LanguageName(LangVoices[I]), '', 1, I = Chosen, True, nil);
+    LangPage.CheckListBox.AddRadioButton(VoiceName(LangVoices[I]), '', 1, I = Chosen, True, nil);
 end;
 
 { The line of the list for a text or for a voice. }
@@ -268,7 +328,7 @@ begin
     begin
       FillLanguages;
       if ChosenVoice >= 0 then
-        LangReady.Caption := FmtMessage(CustomMessage('LookLangReady'), [LangPage.CheckListBox.ItemCaption[TextLine(ChosenText)], LanguageName(LangVoices[ChosenVoice])])
+        LangReady.Caption := FmtMessage(CustomMessage('LookLangReady'), [LangPage.CheckListBox.ItemCaption[TextLine(ChosenText)], VoiceName(LangVoices[ChosenVoice])])
       else
         LangReady.Caption := FmtMessage(CustomMessage('LookLangReadyTexts'), [LangPage.CheckListBox.ItemCaption[TextLine(ChosenText)]]);
     end;
@@ -282,5 +342,5 @@ begin
   SetOption('TextLanguage', LangTexts[ChosenText], True);
   if ChosenVoice >= 0 then
     SetOption('VoiceLanguage', LangVoices[ChosenVoice], True);
-  Log('Language: texts ' + LangTexts[ChosenText] + ', voices ' + IntToStr(ChosenVoice) + ' of ' + IntToStr(LangVoices.Count));
+  Log('Language: texts ' + LangTexts[ChosenText] + ', voices ' + IntToStr(ChosenVoice) + ' of ' + IntToStr(LangVoices.Count) + ', Russian under the name "' + RussianVoice + '"');
 end;

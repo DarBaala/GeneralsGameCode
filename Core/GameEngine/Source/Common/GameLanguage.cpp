@@ -63,6 +63,27 @@ namespace
 		{ "Ukrainian", L"\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430" },
 	};
 
+	/// Lines of the Russian voices of Zero Hour and how long their files are.
+	struct VoiceLine
+	{
+		const char *file;
+		UnsignedInt size;
+	};
+	const VoiceLine s_russianLines[] =
+	{
+		{ "dxxoc003.wav", 172092 },
+		{ "dxxoc014.wav", 223292 },
+		{ "dxxoc016.wav", 212540 },
+		{ "dxxoc031.wav", 155196 },
+		{ "dxxou001.wav", 164924 },
+		{ "dxxou009.wav", 181820 },
+		{ "dxxou015.wav", 207420 },
+		{ "dxxou017.wav", 225340 },
+		{ "dxxou026.wav", 205884 },
+		{ "ttoxi104.wav", 175676 },
+	};
+	const Int RUSSIAN_LINES_NEEDED = 7;
+
 	Bool s_isLoaded = FALSE;
 	Int s_textChoice = -1;
 	Bool s_isRussianThere = FALSE;
@@ -118,6 +139,54 @@ namespace
 		return name;
 	}
 
+	UnsignedInt readBigEndian(const UnsignedByte *data)
+	{
+		return ((UnsignedInt)data[0] << 24) | ((UnsignedInt)data[1] << 16) | ((UnsignedInt)data[2] << 8) | data[3];
+	}
+
+	/// The Russian editions of the game keep their voices under the name "English". Their lines have other lengths than the English
+	/// ones, so the list of files at the start of the archive tells them apart.
+	Bool isRussianVoiceArchive(const char *path)
+	{
+		const UnsignedInt MAX_LIST = 4 * 1024 * 1024;
+		FILE *file = fopen(path, "rb");
+		if (file == nullptr)
+			return FALSE;
+		UnsignedByte head[16];
+		std::vector<UnsignedByte> list;
+		UnsignedInt count = 0;
+		if (fread(head, 1, sizeof(head), file) == sizeof(head) && memcmp(head, "BIGF", 4) == 0)
+		{
+			count = readBigEndian(head + 8);
+			const UnsignedInt end = readBigEndian(head + 12);
+			if (end > sizeof(head) && end <= MAX_LIST)
+			{
+				list.resize(end - sizeof(head));
+				list.resize(fread(&list[0], 1, list.size(), file));
+			}
+		}
+		fclose(file);
+
+		Int found = 0;
+		size_t pos = 0;
+		for (UnsignedInt i = 0; i < count && pos + 8 < list.size(); ++i)
+		{
+			const UnsignedInt size = readBigEndian(&list[pos + 4]);
+			const char *const name = (const char *)&list[pos + 8];
+			const void *const end = memchr(name, 0, list.size() - (pos + 8));
+			if (end == nullptr)
+				break;
+			const char *const leaf = getLeaf(name);
+			for (size_t j = 0; j < ARRAY_SIZE(s_russianLines); ++j)
+			{
+				if (size == s_russianLines[j].size && stricmp(leaf, s_russianLines[j].file) == 0)
+					++found;
+			}
+			pos = (const UnsignedByte *)end - &list[0] + 1;
+		}
+		return found >= RUSSIAN_LINES_NEEDED;
+	}
+
 	void addVoiceSet(const AsciiString &id, const AsciiString &archive)
 	{
 		for (size_t i = 0; i < voices().sets.size(); ++i)
@@ -129,6 +198,19 @@ namespace
 		set.id = id;
 		set.archive = archive;
 		set.name = getOwnName(id);
+		if (archive.isEmpty())
+		{
+			AsciiString path;
+			path.format("Speech%sZH.big", id.str());
+			if (isRussianVoiceArchive(path.str()))
+				set.name = getOwnName("Russian");
+		}
+		// one Russian line in the list is enough
+		for (size_t i = 0; i < voices().sets.size(); ++i)
+		{
+			if (voices().sets[i].name.compare(set.name) == 0)
+				return;
+		}
 		voices().sets.push_back(set);
 	}
 
