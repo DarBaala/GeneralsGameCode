@@ -4394,6 +4394,8 @@ void GameLogic::exitGame()
 
 // ------------------------------------------------------------------------------------------------
 
+extern HWND ApplicationHWnd;
+
 void GameLogic::quit(Bool toDesktop)
 {
 	const Bool isNotLoading = (!isLoadingMap() && !isLoadingSave());
@@ -4402,8 +4404,9 @@ void GameLogic::quit(Bool toDesktop)
 	{
 		if (isInInteractiveGame())
 		{
-			// closed from the task bar: nobody would see the menu
-			if (TheGameEngine->isActive() && canOpenQuitMenu())
+			// closed from the task bar: nobody would see the menu. Windows can call a minimized game active while it closes it.
+			const Bool isMinimized = ApplicationHWnd != nullptr && ::IsIconic(ApplicationHWnd);
+			if (TheGameEngine->isActive() && !isMinimized && canOpenQuitMenu())
 			{
 				ToggleQuitMenu();
 				return;

@@ -33,6 +33,7 @@
 
 #include "Win32Device/Common/Win32GameEngine.h"
 #include "Common/PerfTimer.h"
+#include "Common/MessageStream.h"
 #include "Common/CrashRecord.h"
 #include "Common/FrameProfile.h"
 
@@ -112,6 +113,12 @@ void Win32GameEngine::update()
 			// iconic.  jba.
 			if (TheGameEngine->getQuitting() || TheGameLogic->isInInternetGame() || TheGameLogic->isInLanGame()) {
 				break; // keep running.
+			}
+
+			// TheSuperHackers @bugfix DarBaala 31/12/2026 Closed from the task bar: the wish to quit is a message that only the normal
+			// update reads. In here it waited for ever, and Windows reported a game that does not answer and ended it.
+			if (TheMessageStream != nullptr && TheMessageStream->containsMessageOfType(GameMessage::MSG_META_DEMO_INSTANT_QUIT)) {
+				break;
 			}
 		}
 

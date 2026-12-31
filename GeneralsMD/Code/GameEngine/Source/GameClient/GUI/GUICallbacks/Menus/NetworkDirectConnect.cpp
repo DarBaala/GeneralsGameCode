@@ -297,6 +297,7 @@ static Bool s_roomsLanAsGuest = FALSE;		///< the LAN of the room was started to 
 static Bool s_roomsAfterMatch = FALSE;		///< a match of this room is over and the room goes on
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
+static UnsignedInt s_roomsHostGoneTime = 0;	///< since when the room has another owner than the game this player is in, 0: it has not
 
 // TheSuperHackers @feature DarBaala 29/12/2026 Open rooms: everybody sees them in the list on the right and joins with one click.
 // Only the new look has the list and the choice; without it the screen makes code rooms as before.
@@ -448,6 +449,7 @@ Bool NetworkDirectConnectJoinRefused(Int reason)
 
 static void roomsDeleteLan()
 {
+	s_roomsHostGoneTime = 0;
 	delete TheLAN;
 	TheLAN = nullptr;
 	s_roomsLanStarted = FALSE;
@@ -634,6 +636,25 @@ static void roomsUpdate()
 		return;
 	const Int me = RoomLink::getMyNumber();
 	const Int owner = RoomLink::getOwnerNumber();
+	// TheSuperHackers @bugfix DarBaala 31/12/2026 The host closed its game or lost its network in the setup screen, and its last message did
+	// not arrive. The room has another owner then, but this player stayed in the setup screen of a game without a host for up to 160 seconds.
+	const UnsignedInt HOST_GONE_WAIT = 2000;	// the message of the host itself usually comes first
+	LANGameInfo *game = TheLAN->GetMyGame();
+	if (game != nullptr && !game->isGameInProgress() && owner != 0 && game->getIP(0) != 0 && game->getIP(0) != RoomLink::addressOf(owner))
+	{
+		if (s_roomsHostGoneTime == 0)
+		{
+			s_roomsHostGoneTime = max(now, 1u);
+		}
+		else if (now - s_roomsHostGoneTime >= HOST_GONE_WAIT && !LANbuttonPushed)
+		{
+			MatchLog::event("rooms: the host of the setup screen is gone, the owner is now %d", owner);
+			s_roomsHostGoneTime = 0;
+			TheLAN->leaveGameOfLostHost();
+		}
+		return;
+	}
+	s_roomsHostGoneTime = 0;
 	if (me == owner && s_roomsLanAsGuest && TheLAN->GetMyGame() == nullptr && s_roomsGuestOf == 0)
 	{
 		// TheSuperHackers @bugfix DarBaala 29/12/2026 The owner left before this player was in its game, so the room fell to this player.
