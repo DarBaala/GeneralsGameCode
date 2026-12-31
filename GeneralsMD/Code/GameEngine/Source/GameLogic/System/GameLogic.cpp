@@ -4402,7 +4402,8 @@ void GameLogic::quit(Bool toDesktop)
 	{
 		if (isInInteractiveGame())
 		{
-			if (canOpenQuitMenu())
+			// closed from the task bar: nobody would see the menu
+			if (TheGameEngine->isActive() && canOpenQuitMenu())
 			{
 				ToggleQuitMenu();
 				return;

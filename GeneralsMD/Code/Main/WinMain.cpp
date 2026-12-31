@@ -296,6 +296,34 @@ static const char *messageToString(unsigned int message)
 }
 #endif
 
+// TheSuperHackers @bugfix DarBaala 31/12/2026 Windows sends WM_ACTIVATEAPP only when another program was in front before. When the
+// message is missed, the game took itself for inactive for good: it threw away all moves of the mouse and never opened the
+// menu of the battle. Any message that only the active window gets puts this right.
+static void setWindowActive( HWND hWnd, Bool active, DWORD otherThread )
+{
+	if (active == isWinMainActive)
+		return;
+
+	isWinMainActive = active;
+
+	if (TheGameEngine)
+		TheGameEngine->setIsActive(active);
+
+	FocusGuard::setActive( hWnd, active, otherThread );
+
+	//restore mouse cursor to our custom version.
+	if (active && TheWin32Mouse)
+		TheWin32Mouse->setCursor(TheWin32Mouse->getMouseCursor());
+}
+
+static void checkWindowActive( HWND hWnd )
+{
+	if (isWinMainActive || hWnd != ApplicationHWnd || GetActiveWindow() != hWnd || IsIconic(hWnd))
+		return;
+	MatchLog::event("focus: the window is active, but Windows did not say so");
+	setWindowActive(hWnd, TRUE, 0);
+}
+
 // WndProc ====================================================================
 /** Window Procedure */
 //=============================================================================
@@ -487,29 +515,13 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 			//-------------------------------------------------------------------------
 			case WM_ACTIVATEAPP:
 			{
-				if ((bool) wParam != isWinMainActive)
-				{
-					// TheSuperHackers @bugfix xezon 11/05/2025 This event originally called DX8Wrapper::Reset_Device,
-					// intended to clear resources on a lost device in fullscreen, but effectively also in
-					// windowed mode, if the DXMaximizedWindowedMode shim was applied in newer versions of Windows,
-					// which lead to unfortunate application crashing. Resetting the device on WM_ACTIVATEAPP instead
-					// of TestCooperativeLevel() == D3DERR_DEVICENOTRESET is not a requirement. There are other code
-					// paths that take care of that.
-
-					isWinMainActive = (BOOL) wParam;
-
-					if (TheGameEngine)
-						TheGameEngine->setIsActive(isWinMainActive);
-
-					FocusGuard::setActive( hWnd, isWinMainActive, (DWORD)lParam );
-
-					if (isWinMainActive)
-					{
-						//restore mouse cursor to our custom version.
-						if (TheWin32Mouse)
-							TheWin32Mouse->setCursor(TheWin32Mouse->getMouseCursor());
-					}
-				}
+				// TheSuperHackers @bugfix xezon 11/05/2025 This event originally called DX8Wrapper::Reset_Device,
+				// intended to clear resources on a lost device in fullscreen, but effectively also in
+				// windowed mode, if the DXMaximizedWindowedMode shim was applied in newer versions of Windows,
+				// which lead to unfortunate application crashing. Resetting the device on WM_ACTIVATEAPP instead
+				// of TestCooperativeLevel() == D3DERR_DEVICENOTRESET is not a requirement. There are other code
+				// paths that take care of that.
+				setWindowActive( hWnd, wParam != 0, (DWORD)lParam );
 				return 0;
 			}
 
@@ -564,6 +576,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 			case WM_RBUTTONUP:
 			case WM_RBUTTONDBLCLK:
 			{
+				checkWindowActive( hWnd );
 				if( TheWin32Mouse )
 					TheWin32Mouse->addWin32Event( message, wParam, lParam, TheMessageTime );
 
@@ -596,6 +609,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 					return 0;
 
 				// ignore when window is not active
+				checkWindowActive( hWnd );
 				if( !isWinMainActive )
 					return 0;
 

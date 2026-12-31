@@ -512,8 +512,7 @@ void HideQuitMenu()
 
 Bool canOpenQuitMenu()
 {
-	return (TheGameEngine != nullptr && TheGameEngine->isActive() &&
-		TheGameLogic != nullptr &&
+	return (TheGameLogic != nullptr &&
 		(!TheInGameUI || !TheInGameUI->isQuitMenuVisible()) &&
 		!TheGameLogic->isLoadingMap() &&
 		!TheGameLogic->isLoadingSave() &&
