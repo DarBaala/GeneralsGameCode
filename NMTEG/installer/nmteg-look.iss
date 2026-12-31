@@ -56,6 +56,18 @@ ru.LookKeysTick=Двигать камеру клавишами W, A, S, D
 en.LookKeysTick=Move the camera with W, A, S, D
 ru.LookKeysText=Стрелки тоже работают. Приказы на этих буквах тогда нажимаются с Alt: например, «стоп» = Alt+S. Это можно поменять потом в настройках игры.
 en.LookKeysText=The arrow keys work too. Orders on these letters then need Alt: for example, stop = Alt+S. You can change this later in the game settings.
+ru.LookLang=Язык игры
+en.LookLang=Game language
+ru.LookLangTexts=Тексты
+en.LookLangTexts=Texts
+ru.LookLangVoices=Озвучка
+en.LookLangVoices=Voices
+ru.LookLangNote=Озвучка бывает только та, что уже есть в вашей игре. Тексты и озвучку можно поменять потом в настройках игры.
+en.LookLangNote=Voices: only those that are already in your game. You can change the texts and the voices later in the game settings.
+ru.LookLangReady=Тексты: %1. Озвучка: %2
+en.LookLangReady=Texts: %1. Voices: %2
+ru.LookLangReadyTexts=Тексты: %1
+en.LookLangReadyTexts=Texts: %1
 ru.LookReady=Всё готово
 en.LookReady=Ready to install
 ru.LookReadyText=Нажмите «Установить». Игра должна быть закрыта.

@@ -8,6 +8,8 @@ var
   LookLeft, LookRight, LookMore, LookBrowse, LookTickKeys, LookTickOld, LookTickRun: TBitmapButton;
   LookLeftState, LookRightState: String;
   LookGames: array of TBitmapButton;
+  { the page of nmteg-language.iss: two for the texts, the others for the voices }
+  LookLangs: array of TBitmapButton;
   LookInfoShort: array of TNewStaticText;
   LookReadyDir, LookReadyKeys, LookPercent: TNewStaticText;
   LookBarBack, LookBarFill, LookHere: TBitmapImage;
@@ -69,6 +71,11 @@ begin
   begin
     SetArrayLength(All, GetArrayLength(All) + 1);
     All[GetArrayLength(All) - 1] := LookGames[I];
+  end;
+  for I := 0 to GetArrayLength(LookLangs) - 1 do
+  begin
+    SetArrayLength(All, GetArrayLength(All) + 1);
+    All[GetArrayLength(All) - 1] := LookLangs[I];
   end;
   Here := -1;
   for I := 0 to GetArrayLength(All) - 1 do

@@ -13,6 +13,8 @@
 ; later, DeinitializeSetup puts the moved files back. Uninstall removes our files and puts the saved originals back.
 ; Saves and replays are never touched. In an existing Options.ini only the line CameraWASD is set, by the tick box "wasd", and
 ; on the first install of this patch the line Resolution (the size of the screen); an update or a repair leaves Resolution alone.
+; The language of the texts and the voices (nmteg-language.iss) are asked for on the first install only and go into the lines
+; TextLanguage and VoiceLanguage; without these lines the texts are Russian, as they were before there was a choice.
 ; A light setup (NMTEG-ZH64-Update-<version>.exe, /DNeeded="|<file name>|<file name>|") leaves out big files that are the same as in
 ; the last release. PrepareToInstall looks at each of them (size and SHA-256) before anything is changed and stops if one is
 ; missing or different; then the full setup is needed. release_files.ps1 finds out which files these are, build.cmd makes both.
@@ -30,6 +32,10 @@
 #ifndef StartScreen
   ; big picture of the start screen, made from the splash of the game, so it is not in git
   #define StartScreen "C:\zh64\ui\startart\StartScreen_ZeroHour.jpg"
+#endif
+#ifndef StartScreenEn
+  ; the same with the English name of the game, made by ..\text\start_picture_en.ps1
+  #define StartScreenEn "C:\zh64\ui\startart\StartScreen_ZeroHour_EN.jpg"
 #endif
 #ifndef LookDir
   ; backgrounds of this setup, made by look\look.ps1; they hold a picture of the game, so they are not in git either
@@ -230,6 +236,11 @@ Source: "{#TexturesBig}"; DestDir: "{app}"; DestName: "{#TexturesName}"; Flags: 
 #endif
 ; picture of the start screen; the one of Contra lies in its folder
 Source: "{#StartScreen}"; DestDir: "{app}"; DestName: "StartScreen_ZeroHour.jpg"; Flags: ignoreversion
+Source: "{#StartScreenEn}"; DestDir: "{app}"; DestName: "StartScreen_ZeroHour_EN.jpg"; Flags: ignoreversion
+#ifdef VoicesDir
+; voices of ours, one file for each language, called <Language>.ctr; the game lists what lies in this folder
+Source: "{#VoicesDir}\*.ctr"; DestDir: "{app}\{#GameSub}\Voices"; Flags: ignoreversion solidbreak
+#endif
 ; crash reporter (the ini holds the report address; nothing is sent without the player's press)
 Source: "{#ReporterDir}\NMTEGReport.exe"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#ReporterDir}\NMTEGReport.ini"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
@@ -449,7 +460,7 @@ var
   Key: String;
 begin
   Key := RK('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#OurAppKey}');
-  Result := not Updating and not FileExists(ExpandConstant('{app}\{#GameSub}\{#ExeName}')) and not DirExists(ExpandConstant('{app}\{#DataDir}\backup'))
+  Result := not Updating and not FileExists(AddBackslash(WizardDirValue) + '{#GameSub}\{#ExeName}') and not DirExists(AddBackslash(WizardDirValue) + '{#DataDir}\backup')
     and not RegKeyExists(HKCU, Key);
   if Result and not RegTest then
     Result := not RegKeyExists(HKLM32, Key) and not RegKeyExists(HKLM64, Key);
@@ -1781,3 +1792,4 @@ begin
 end;
 
 #include "nmteg-look-pages.iss"
+#include "nmteg-language.iss"

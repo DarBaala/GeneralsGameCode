@@ -22,6 +22,11 @@ if not exist "%CONTRA%\contra.ver" set "CONTRA="
 if "%~4"=="nocontra" set "CONTRA="
 set "CONTRADEF="
 if defined CONTRA set CONTRADEF="/DContraDir=%CONTRA%"
+if defined CONTRA if not exist "%CONTRA%\Texts_English.str" ( echo missing %CONTRA%\Texts_English.str, make it with NMTEG\text\pack_contra_english.py & exit /b 3 )
+rem voices of ours, <Language>.ctr; the setup and the game list what is there
+if not defined VOICES set "VOICES=C:\zh64\release\voices"
+set "VOICESDEF="
+if exist "%VOICES%\*.ctr" set VOICESDEF="/DVoicesDir=%VOICES%"
 set "OUTDEF="
 if not "%~3"=="" set "OUTDEF=/DOutName=%~3"
 set "OUT=%~dp0out"
@@ -43,5 +48,5 @@ exit /b %errorlevel%
 :light
 set OUTDEF="/DNeeded=%NEEDED%"
 :compile
-start "" /b /low /wait "%ISCC%" /Q %OUTDEF% %CONTRADEF% "/DGameExe=%~1" "/DPatchVersion=%VER%" "/DRoomsDir=%ROOMS%" "/DTexturesBig=%TEXTURES%" "/DRussianDir=%RUS%" "/DRussianBik=%RUS%\Data\Movies\Russian_VS_small.bik" "%~dp0nmteg-zh64.iss"
+start "" /b /low /wait "%ISCC%" /Q %OUTDEF% %CONTRADEF% %VOICESDEF% "/DGameExe=%~1" "/DPatchVersion=%VER%" "/DRoomsDir=%ROOMS%" "/DTexturesBig=%TEXTURES%" "/DRussianDir=%RUS%" "/DRussianBik=%RUS%\Data\Movies\Russian_VS_small.bik" "%~dp0nmteg-zh64.iss"
 exit /b %errorlevel%
