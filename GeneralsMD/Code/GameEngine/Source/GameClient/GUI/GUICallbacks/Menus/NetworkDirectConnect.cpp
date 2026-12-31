@@ -306,18 +306,21 @@ static GameWindow *buttonRoomForAll = nullptr;
 static GameWindow *entryRoomTitle = nullptr;
 static GameWindow *listboxRooms = nullptr;
 static GameWindow *buttonRoomsRefresh = nullptr;
+static GameWindow *buttonRoomHere = nullptr;		///< in the empty list: makes an open room at once
 static Bool s_openRoomChosen = FALSE;			///< the next room is an open one
 static UnicodeString s_openRoomTitle;			///< of the room of this player
 static UnicodeString s_openRoomName;			///< the name in the open room, maybe with a number because another player has the same
 static Int s_openRoomNameTries = 0;
 static UnsignedInt s_listShownChange = 0xFFFFFFFF;
 static UnsignedInt s_listNext = 0;				///< when the list is asked for again
+static Bool s_listEmpty = FALSE;					///< the last answer came and had no room of this version
 static UnsignedInt s_listFilledTime = 0;	///< a click just after the lines changed could mean another room
 static UnicodeString s_listNote;					///< why the last click did not join
 static std::vector<RoomLink::OpenRoom> s_shownRooms;
 static const UnsignedInt LIST_INTERVAL = 10 * 1000;	// Epic allows 30 searches per minute for each player
 static const UnsignedInt LIST_CLICK_PAUSE = 400;
 static void updateOpenRooms();
+static void updateRoomHere();
 static void placeRoomControls();
 
 void NetworkDirectConnectNoteBackPressed()
@@ -581,6 +584,7 @@ static void roomsUpdate()
 			GadgetStaticTextSetText(staticLocalIP, text);
 	}
 	updateOpenRooms();
+	updateRoomHere();
 	if (TheShell->isAnimFinished() && !LANbuttonPushed && TheLAN)
 		TheLAN->update();
 
@@ -725,6 +729,7 @@ static const Real ROOMS_TOP = 196.0f;
 static const Real ROOMS_LIST_TOP = 326.0f;
 static const Real ROOMS_ROW = 48.0f;
 static const Real ROOMS_NOTE = 84.0f;
+static const Real ROOMS_TEXT = 24.0f;
 static const Int ROOMS_COLUMNS[] = { 37, 33, 13, 17 };
 
 static Real getJoinShift()
@@ -759,7 +764,7 @@ static void paintOpenRooms(const MenuStyle::Page &page)
 		const Bool failed = state == RoomLink::LIST_FAILED || RoomLink::getState() == RoomLink::STATE_FAILED;
 		const Bool known = RoomLink::getListChange() != 0 && s_listShownChange != 0xFFFFFFFF && state != RoomLink::LIST_NONE;
 		page.paragraph(getMenuText(failed ? MenuText::OPEN_ROOM_LIST_FAILED : known ? MenuText::OPEN_ROOM_NONE : MenuText::OPEN_ROOM_SEARCHING),
-			ROOMS_LEFT + 24.0f, ROOMS_LIST_TOP - 22.0f, width - 48.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT);
+			ROOMS_LEFT + 24.0f, ROOMS_LIST_TOP - 22.0f, width - 48.0f, ROOMS_TEXT, MenuStyle::REGULAR, MenuStyle::TEXT);
 	}
 	else
 	{
@@ -811,6 +816,29 @@ static void paintConnect(GameWindow *, const MenuStyle::Page &page)
 }
 
 static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page);
+
+static const Real HERE_HEIGHT = 68.0f;
+
+/// TheSuperHackers @feature DarBaala 31/12/2026 Players waited before an empty list for others: the button that fills it stands in it.
+/// Only while the list is known to be empty and a room can be made, so not while it loads, after an error or on the way into a room.
+static void updateRoomHere()
+{
+	if (buttonRoomHere == nullptr)
+		return;
+	const Bool show = s_listEmpty && RoomLink::getListState() != RoomLink::LIST_FAILED && RoomLink::getState() == RoomLink::STATE_READY
+		&& s_roomsReturnCode.isEmpty() && TheNetwork == nullptr;
+	if (show != !buttonRoomHere->winIsHidden())
+	{
+		buttonRoomHere->winHide(!show);
+		if (show)
+		{
+			Int x = 0, y = 0, width = 0, height = 0;
+			buttonRoomHere->winGetScreenPosition(&x, &y);
+			buttonRoomHere->winGetSize(&width, &height);
+			MatchLog::event("ui: open room button of the empty list at %d,%d size %d,%d", x, y, width, height);
+		}
+	}
+}
 
 static void openLook()
 {
@@ -888,6 +916,17 @@ static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page)
 	MenuStyle::Look &list = MenuStyle::dress(listboxRooms, MenuStyle::LIST);
 	list.arrow = TRUE;
 	list.still = TRUE;
+
+	// above the list, which lies over the whole plate
+	buttonRoomHere = MenuStyle::createButton(parent, "NetworkDirectConnect.wnd:ButtonRoomHere");
+	if (buttonRoomHere != nullptr)
+	{
+		const UnicodeString here = getMenuText(MenuText::OPEN_ROOM_CREATE_HERE);
+		const Real top = ROOMS_LIST_TOP - 22.0f + page.paragraphHeight(getMenuText(MenuText::OPEN_ROOM_NONE), width - 48.0f, ROOMS_TEXT, MenuStyle::REGULAR) + 26.0f;
+		page.place(buttonRoomHere, ROOMS_LEFT + 24.0f, top, min(width - 48.0f, page.textWidth(here, 26.0f, MenuStyle::SEMIBOLD) + 80.0f), HERE_HEIGHT);
+		MenuStyle::dress(buttonRoomHere, MenuStyle::PRIMARY).title = here;
+		buttonRoomHere->winHide(TRUE);
+	}
 	MenuStyle::setRowHeight(listboxRooms, ROOMS_ROW);
 	MenuStyle::setColumns(listboxRooms, ROOMS_COLUMNS, ARRAY_SIZE(ROOMS_COLUMNS));
 	listboxRooms->winSetInputFunc(roomsListInput);
@@ -895,6 +934,7 @@ static void openRoomControls(GameWindow *parent, const MenuStyle::Page &page)
 	for (GameWindow *control : controls)
 		control->winHide(FALSE);
 	s_shownRooms.clear();
+	s_listEmpty = FALSE;
 	s_listShownChange = 0xFFFFFFFF;
 	s_listNext = 0;
 	s_listNote.clear();
@@ -1024,6 +1064,7 @@ static void updateOpenRooms()
 		s_listShownChange = RoomLink::getListChange();
 		s_listNext = now + LIST_INTERVAL;
 		fillRooms();
+		s_listEmpty = RoomLink::getListState() == RoomLink::LIST_DONE && s_shownRooms.empty();
 	}
 	else if ((Int)(now - s_listNext) >= 0)
 	{
@@ -1198,6 +1239,7 @@ void NetworkDirectConnectInit( WindowLayout *layout, void *userData )
 	entryRoomTitle = nullptr;
 	listboxRooms = nullptr;
 	buttonRoomsRefresh = nullptr;
+	buttonRoomHere = nullptr;
 	if (s_roomsMode)
 	{
 		roomsInit(layout);
@@ -1418,6 +1460,14 @@ WindowMsgHandledType NetworkDirectConnectSystem( GameWindow *window, UnsignedInt
 						roomsJoin();
 					else if (listboxRooms != nullptr && (control == buttonRoomByCode || control == buttonRoomForAll))
 						chooseRoomKind(control == buttonRoomForAll);
+					else if (buttonRoomHere != nullptr && control == buttonRoomHere)
+					{
+						// the same as "open" and then "create room"
+						MatchLog::event("ui: open room button of the empty list pressed");
+						chooseRoomKind(TRUE);
+						roomsCreate();
+						updateRoomHere();
+					}
 					else if (listboxRooms != nullptr && control == buttonRoomsRefresh)
 					{
 						s_listNote.clear();
