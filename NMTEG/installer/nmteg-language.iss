@@ -2,7 +2,7 @@
 { The page "Game language": the language of the texts and the one of the voices, apart from each other. Shown on the first install
   only; an update leaves both as they are. The game (GameLanguage.cpp) reads the lines TextLanguage and VoiceLanguage of Options.ini.
   The list of Inno Setup on this page does the work, the painted buttons lie over it (see nmteg-look.iss).
-  /TestUILanguage=<number>   with /TestMode=1: takes this for the language of Windows }
+  Russian is ticked at first, whatever language Windows has; a choice that is in Options.ini already stays. }
 #ifdef VoicesDir
   #define public VoiceNames ""
   #define FindHandle
@@ -40,33 +40,6 @@ begin
     P := Pos('=', Lines[I]);
     if (P > 0) and (CompareText(Trim(Copy(Lines[I], 1, P - 1)), Key) = 0) then
       Result := Trim(Copy(Lines[I], P + 1, Length(Lines[I])));
-  end;
-end;
-
-{ Windows in Russian or in the language of a country where most players read Russian. }
-function IsRussianWindows: Boolean;
-var
-  Language: Integer;
-begin
-  Language := GetUILanguage;
-  if TestMode then
-    Language := StrToIntDef(ExpandConstant('{param:TestUILanguage|}'), Language);
-  case Language and $3FF of
-    $19, { Russian }
-    $22, { Ukrainian }
-    $23, { Belarusian }
-    $3F, { Kazakh }
-    $40, { Kyrgyz }
-    $43, { Uzbek }
-    $28, { Tajik }
-    $42, { Turkmen }
-    $2B, { Armenian }
-    $2C, { Azerbaijani }
-    $44, { Tatar }
-    $6D: { Bashkir }
-      Result := True;
-  else
-    Result := False;
   end;
 end;
 
@@ -145,7 +118,7 @@ begin
     LangTexts.Add('English');
   Chosen := LangTexts.Count - 1;
   Old := ReadOption('TextLanguage');
-  if (LangTexts[0] = 'Russian') and ((CompareText(Old, 'Russian') = 0) or ((Old = '') and IsRussianWindows)) then
+  if (LangTexts[0] = 'Russian') and ((Old = '') or (CompareText(Old, 'Russian') = 0)) then
     Chosen := 0;
   for I := 0 to LangTexts.Count - 1 do
     if LangTexts[I] = 'Russian' then
@@ -158,7 +131,7 @@ begin
   Chosen := 0;
   Old := ReadOption('VoiceLanguage');
   for I := 0 to LangVoices.Count - 1 do
-    if CompareText(LangVoices[I], Old) = 0 then
+    if (CompareText(LangVoices[I], Old) = 0) or ((Old = '') and (CompareText(LangVoices[I], 'Russian') = 0)) then
       Chosen := I;
   LangPage.CheckListBox.AddGroup(CustomMessage('LookLangVoices'), '', 0, nil);
   for I := 0 to LangVoices.Count - 1 do
