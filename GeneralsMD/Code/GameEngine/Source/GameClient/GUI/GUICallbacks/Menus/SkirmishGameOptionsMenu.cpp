@@ -686,7 +686,15 @@ static void startCommandLineLanTest()
 
 	AsciiString mapName = TheGlobalData->m_initialFile;
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapName) : nullptr;
-	if (game == nullptr || md == nullptr || players > md->m_numPlayers)
+#if RTS_NETWORK_SIMULATION
+	extern Int TheTestNoMapPlayers;
+	extern Int TheTestNoMapFiles;
+	const Int noMapPlayers = TheTestNoMapPlayers;
+#else
+	const Int noMapPlayers = 0;
+#endif
+	const Bool getsMap = (noMapPlayers & (1 << localSlot)) != 0 && md == nullptr;
+	if (game == nullptr || (md == nullptr && !getsMap) || (md != nullptr && players > md->m_numPlayers))
 	{
 		// Without a start position for every copy the copies past the last one would wait for ever.
 		printf("The network test could not be started: %d copies, the map has %d start positions.\n", players, md ? md->m_numPlayers : 0);
@@ -696,7 +704,7 @@ static void startCommandLineLanTest()
 	}
 	mapName.toLower();
 
-	const Int slots = min((Int)MAX_SLOTS, min(md->m_numPlayers, players + TheGlobalData->m_skirmishAICount));
+	const Int slots = noMapPlayers != 0 ? players : min((Int)MAX_SLOTS, min(md->m_numPlayers, players + TheGlobalData->m_skirmishAICount));
 	const Int level = clamp(0, TheGlobalData->m_skirmishAILevel, (Int)ARRAY_SIZE(levels) - 1);
 	for (Int i = 0; i < slots; ++i)
 	{
@@ -708,7 +716,7 @@ static void startCommandLineLanTest()
 			slot.setIP(firstIP + i);
 			slot.setPort(NETWORK_BASE_PORT_NUMBER);
 			slot.setAccept();
-			slot.setMapAvailability(TRUE);
+			slot.setMapAvailability((noMapPlayers & (1 << i)) == 0);
 		}
 		else
 		{
@@ -739,8 +747,17 @@ static void startCommandLineLanTest()
 	if (TheTestLanCrcInterval > 0)
 		game->setCRCInterval(TheTestLanCrcInterval);
 	game->setMap(mapName);
-	game->setMapCRC(md->m_CRC);
-	game->setMapSize(md->m_filesize);
+	if (md != nullptr)
+	{
+		game->setMapCRC(md->m_CRC);
+		game->setMapSize(md->m_filesize);
+	}
+#if RTS_NETWORK_SIMULATION
+	if (noMapPlayers != 0 && localSlot != 0)
+		game->setMapContentsMask(TheTestNoMapFiles);
+	printf("NM: slot %d, has the map %d, files beside the map %d\n", localSlot, md != nullptr ? 1 : 0, game->getMapContentsMask());
+	fflush(stdout);
+#endif
 
 	TheLAN->OnGameStart();
 }

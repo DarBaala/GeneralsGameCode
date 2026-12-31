@@ -30,6 +30,10 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/FrameShots.h"
+#include "Common/GameState.h"
+#include "Common/LocalFileSystem.h"
+#include "Common/MatchLog.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/Shell.h"
 #include "GameNetwork/FileTransfer.h"
@@ -37,6 +41,35 @@
 
 //-------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------
+
+#if RTS_NETWORK_SIMULATION
+// TheSuperHackers @test -lanTestNoMap: a copy without graphics goes through the loop as often as a real one draws.
+Int TheTestMapDrawTime = 0;
+#endif
+
+// TheSuperHackers @feature DarBaala 31/12/2026 The players wait here without any other line in the log: one line at the start and
+// the end of every file, and one every 10 seconds with the progress of each player. Only the name of the file, not its folder.
+static const UnsignedInt LOG_PROGRESS_TIME = 10 * 1000;
+
+static AsciiString getTransferLogName(const AsciiString &filename)
+{
+	return TheGameState->getMapLeafName(filename);
+}
+
+static AsciiString getTransferProgressText(const AsciiString &filename)
+{
+	AsciiString text;
+	for (Int i = 1; i < MAX_SLOTS; ++i)
+	{
+		if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
+		{
+			AsciiString player;
+			player.format("%splayer %d %d%%", text.isEmpty() ? "" : ", ", i + 1, TheNetwork->getFileTransferProgress(i, filename));
+			text.concat(player);
+		}
+	}
+	return text;
+}
 
 static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int mask )
 {
@@ -50,6 +83,23 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int
 		UnsignedInt startTime = timeGetTime();
 		const Int timeoutPeriod = 2*60*1000;
 		ls->processTimeout(timeoutPeriod/1000);
+
+		UnsignedInt logTime = startTime;
+		Int fileSize = 0;
+		if (TheGameInfo->amIHost())
+		{
+			File *file = TheLocalFileSystem->openFile(filename.str());
+			if (file != nullptr)
+			{
+				fileSize = file->size();
+				file->close();
+			}
+			MatchLog::event("map transfer: '%s' starts, %d bytes to send, players without the map %02X", getTransferLogName(filename).str(), fileSize, mask);
+		}
+		else
+		{
+			MatchLog::event("map transfer: '%s' starts, players without the map %02X", getTransferLogName(filename).str(), mask);
+		}
 
 		ls->update(0);
 		fileTransferDone = FALSE;
@@ -120,8 +170,21 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int
 				ls->processTimeout((startTime + timeoutPeriod - now)/1000);
 			}
 
+			if ((UnsignedInt)now - logTime >= LOG_PROGRESS_TIME)
+			{
+				logTime = now;
+				MatchLog::event("map transfer: '%s' after %u s: %s", getTransferLogName(filename).str(), ((UnsignedInt)now - startTime) / 1000, getTransferProgressText(filename).str());
+			}
+
 			ls->update(fileTransferPercent);
+#if RTS_NETWORK_SIMULATION
+			if (TheTestMapDrawTime > 0)
+				Sleep(TheTestMapDrawTime);
+#endif
 		}
+
+		MatchLog::event("map transfer: '%s' %s after %u ms: %s", getTransferLogName(filename).str(), fileTransferDone ? "done" : "GIVEN UP, time limit",
+			timeGetTime() - startTime, getTransferProgressText(filename).str());
 
 		if (!fileTransferDone)
 		{
