@@ -740,7 +740,7 @@ namespace
 		WideChar folder[MAX_PATH], arguments[1024];
 		if (!getGameFolder(folder))
 			return;
-		swprintf_s(arguments, L"/SILENT /NORESTART /UPDATE=1 \"/GameDir=%ls\"", folder);
+		swprintf_s(arguments, L"/SILENT /NORESTART /UPDATE=1 /LANG=%ls \"/GameDir=%ls\"", MenuText::isRussian() ? L"ru" : L"en", folder);
 #if RTS_NETWORK_SIMULATION
 		WideChar extra[512];
 		if (GetEnvironmentVariableW(L"NMTEG_UPDATE_ARGS", extra, 512) != 0)

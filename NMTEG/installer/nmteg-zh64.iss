@@ -1673,6 +1673,9 @@ begin
   DelTree(GameRoot + '{#GameSub}\Contra\is-*.tmp', False, True, False);
 end;
 
+{ see nmteg-language.iss }
+procedure WriteLanguages; forward;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Names: TStringList;
@@ -1715,6 +1718,8 @@ begin
       SetScreenSize;
     if not Updating then
       SetCameraWasd(WizardIsTaskSelected('wasd'));
+    if FirstInstall then
+      WriteLanguages;
     if Pos('\steamapps\', Lowercase(ExpandConstant('{app}\'))) > 0 then
     begin
       if not RegKeyExists(HKLM32, GameRegKey) and not TestMode then

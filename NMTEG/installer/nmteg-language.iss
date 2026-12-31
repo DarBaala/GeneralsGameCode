@@ -302,12 +302,9 @@ begin
   end;
 end;
 
-{ After the options file is there (CurStepChanged in nmteg-zh64.iss). An update or a repair changes nothing here. }
-<event('CurStepChanged')>
-procedure LangStepChanged(CurStep: TSetupStep);
+{ Called by CurStepChanged on the first install only, when the options file is there. }
+procedure WriteLanguages;
 begin
-  if (CurStep <> ssPostInstall) or not FirstInstall then
-    exit;
   FillLanguages;
   SetOption('TextLanguage', LangTexts[ChosenText], True);
   if ChosenVoice >= 0 then
