@@ -213,6 +213,9 @@ namespace MenuStyle
 	void hideAll(GameWindow *parent);
 	/// The logo of the current game.
 	const Image *getLogo();
+	/// A picture of the exe by its name, stretched to this size in pixels. nullptr: not there or damaged. It is not kept: the caller
+	/// gives it back with TheDisplay->freeMaskImage.
+	Image *createPicture(const char *name, Int width, Int height);
 
 	/// Before the fonts and the display go.
 	void shutdown();

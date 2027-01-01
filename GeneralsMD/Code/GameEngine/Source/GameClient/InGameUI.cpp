@@ -63,6 +63,7 @@
 #include "GameClient/GameWindowGlobal.h"
 #include "GameClient/GameWindowID.h"
 #include "GameClient/GUICallbacks.h"
+#include "GameClient/BattleEnd.h"
 #include "GameClient/BattleHud.h"
 #include "GameClient/BattlePanel.h"
 #include "GameClient/InGameUI.h"
@@ -3578,7 +3579,8 @@ void InGameUI::postWindowDraw()
 			drawNetworkLatency(hudOffsetX, hudOffsetY);
 	}
 
-	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn() && GetQuitMenuCover() == 0)
+	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn() && GetQuitMenuCover() == 0
+		&& !BattleEnd::isClassicShown())
 	{
 		drawPlayerInfoList();
 	}

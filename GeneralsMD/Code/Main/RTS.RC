@@ -73,6 +73,17 @@ PICTURE_BUILDINGS_DESTROYED      RCDATA  "Pictures/buildings-destroyed.png"
 PICTURE_RESOURCES                RCDATA  "Pictures/resources.png"
 PICTURE_LOGO                     RCDATA  "Pictures/logo.png"
 
+// The original pictures of the end of a battle, redrawn in four times the size, see BattleEnd. JPEG, quality 90, 4:4:4
+END_VICTORY_RU                   RCDATA  "Pictures/end-victory-ru.jpg"
+END_VICTORY_EN                   RCDATA  "Pictures/end-victory-en.jpg"
+END_VICTORY_CONTRA               RCDATA  "Pictures/end-victory-contra.jpg"
+END_DEFEAT_RU                    RCDATA  "Pictures/end-defeat-ru.jpg"
+END_DEFEAT_EN                    RCDATA  "Pictures/end-defeat-en.jpg"
+END_DEFEAT_CONTRA                RCDATA  "Pictures/end-defeat-contra.jpg"
+END_OVER_RU                      RCDATA  "Pictures/end-over-ru.jpg"
+END_OVER_EN                      RCDATA  "Pictures/end-over-en.jpg"
+END_OVER_CONTRA                  RCDATA  "Pictures/end-over-contra.jpg"
+
 
 #ifndef APSTUDIO_INVOKED
 /////////////////////////////////////////////////////////////////////////////

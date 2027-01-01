@@ -1641,6 +1641,18 @@ void hideAll(GameWindow *parent)
 		child->winHide(TRUE);
 }
 
+Image *createPicture(const char *name, Int width, Int height)
+{
+	std::vector<UnsignedInt> source;
+	std::vector<UnsignedInt> fitting;
+	Int sourceWidth = 0;
+	Int sourceHeight = 0;
+	if (width <= 0 || height <= 0 || !TheDisplay->readPicture(name, sourceWidth, sourceHeight, source))
+		return nullptr;
+	resizePicture(source, sourceWidth, sourceHeight, fitting, width, height);
+	return TheDisplay->createColorImage(width, height, &fitting[0]);
+}
+
 const Image *getLogo()
 {
 	return TheMappedImageCollection->findImageByName("GeneralsLogo");
