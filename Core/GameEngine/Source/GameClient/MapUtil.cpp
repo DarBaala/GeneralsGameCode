@@ -666,7 +666,7 @@ Bool MapCache::addMap(
 
 		// A map in two folders can change its place, and two files of the same size are not the same map.
 		const Bool isSameFile = isOfficial
-			|| (md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
+			|| (md.m_isMultiplayer == (md.m_numPlayers >= 2) && md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
 
 		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0 && isSameFile)
 		{
@@ -709,7 +709,25 @@ Bool MapCache::addMap(
 
 	DEBUG_LOG(("MapCache::addMap(): caching '%s' because '%s' was not found", fname.str(), lowerFname.str()));
 
-	loadMap(fname); // Just load for querying the data, since we aren't playing this map.
+	// Just load for querying the data, since we aren't playing this map.
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 A half downloaded map in the documents folder ended the game at the start. A map that could not
+	// be opened this time stayed in the list as one without start places.
+	Bool isLoaded = FALSE;
+	try
+	{
+		isLoaded = loadMap(fname);
+	}
+	catch (...)
+	{
+		if (isOfficial)
+			throw;
+	}
+	if (!isLoaded && !isOfficial)
+	{
+		resetMap();
+		CommonMaps::logSkipped(fname.str(), "the file is damaged or cannot be opened");
+		return FALSE;
+	}
 
 	// The map is now loaded.  Pick out what we need.
 	MapMetaData md;
