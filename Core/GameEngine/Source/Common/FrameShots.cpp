@@ -36,6 +36,9 @@
 #include "Common/MatchLog.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
+#include "GameClient/CampaignManager.h"
+#include "GameClient/ChallengeGenerals.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
 
@@ -1344,6 +1347,69 @@ Bool FrameShots::serviceLoopRequests(ICoord2D *click)
 }
 #endif
 
+#if RTS_TEST_SYNC_CHECK
+// TheSuperHackers @test SOAKMAPS=<map>;<map> in the environment: the matches of -soak go through these maps in turn, the first one is
+// that of the command line. TRUE when the map (not a skirmish, -file) is started here. SOAKCAMPAIGN=CHALLENGE_0: the maps are missions of
+// that challenge and start with its general, as from the menu.
+static void chooseSoakMission(const char *campaignName)
+{
+	TheCampaignManager->setCampaign(campaignName);
+	while (TheCampaignManager->getCurrentMission() != nullptr
+		&& TheCampaignManager->getCurrentMap().compareNoCase(TheGlobalData->m_initialFile) != 0)
+		TheCampaignManager->gotoNextMission();
+	Campaign *campaign = TheCampaignManager->getCurrentCampaign();
+	if (campaign == nullptr || TheCampaignManager->getCurrentMission() == nullptr)
+	{
+		printf("Soak: the map is no mission of %s\n", campaignName);
+		return;
+	}
+	const GeneralPersona *general = TheChallengeGenerals->getPlayerGeneralByCampaignName(campaign->m_name);
+	const AsciiString &side = general != nullptr ? general->getPlayerTemplateName() : campaign->m_playerFactionName;
+	const Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(side);
+	TheChallengeGenerals->setCurrentPlayerTemplateNum(templateNum);
+	if (TheChallengeGameInfo == nullptr)
+		TheChallengeGameInfo = NEW SkirmishGameInfo;
+	TheChallengeGameInfo->init();
+	TheChallengeGameInfo->clearSlotList();
+	TheChallengeGameInfo->reset();
+	TheChallengeGameInfo->enterGame();
+	TheChallengeGameInfo->setMap(TheCampaignManager->getCurrentMap());
+	GameSlot slot;
+	slot.setState(SLOT_PLAYER, UnicodeString(L"Soak"));
+	slot.setPlayerTemplate(templateNum);
+	TheChallengeGameInfo->setSlot(0, slot);
+	printf("Soak: mission of %s, general %s\n", campaignName, side.str());
+}
+
+static Bool chooseSoakMap()
+{
+	const char *maps = getenv("SOAKMAPS");
+	if (maps == nullptr)
+		return FALSE;
+	AsciiString rest = maps;
+	AsciiString map;
+	std::vector<AsciiString> list;
+	while (rest.nextToken(&map, ";"))
+		list.push_back(map);
+	if (list.empty())
+		return FALSE;
+	TheWritableGlobalData->m_initialFile = list[(size_t)(s_soakMatch - 1) % list.size()];
+	printf("Soak match %d uses %s\n", s_soakMatch, TheGlobalData->m_initialFile.str());
+	fflush(stdout);
+	if (TheGlobalData->m_initialFileIsSkirmish)
+		return FALSE;
+	if (const char *campaign = getenv("SOAKCAMPAIGN"))
+		chooseSoakMission(campaign);
+	fflush(stdout);
+	TheWritableGlobalData->m_pendingFile = TheGlobalData->m_initialFile;
+	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
+	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
+	msg->appendIntegerArgument(0);
+	return TRUE;
+}
+#endif
+
 void FrameShots::onClientUpdated()
 {
 #if RTS_NETWORK_SIMULATION
@@ -1363,6 +1429,12 @@ void FrameShots::onClientUpdated()
 	{
 		++s_engineUpdatesSinceGameStart;
 	}
+
+#if RTS_TEST_SYNC_CHECK
+	// The intro leaves this set and nothing is drawn any more, when -file starts a mission without the shell.
+	if (s_soakFrames != 0 && TheGameLogic->isInGame())
+		TheWritableGlobalData->m_breakTheMovie = FALSE;
+#endif
 
 	// -soak: a match that the game ended itself, for example after the victory screen.
 	if (s_soakInMatch && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
@@ -1400,6 +1472,10 @@ void FrameShots::onClientUpdated()
 			++TheWritableGlobalData->m_fixedSeed;
 		s_gameStarted = FALSE;
 		s_soakLastTicks = 0;
+#if RTS_TEST_SYNC_CHECK
+		if (chooseSoakMap())
+			return;
+#endif
 		StartCommandLineSkirmish();
 	}
 

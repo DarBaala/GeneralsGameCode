@@ -52,6 +52,7 @@ namespace
 	char s_later[600] = "";
 	char s_memory[200] = "";
 	char s_device[300] = "";
+	char s_deviceTrail[2600] = "";
 	char s_cards[1200] = "";
 	char s_exitCode[32] = "";
 	char s_endReason[64] = "";	///< why a start ended before the game began
@@ -62,6 +63,7 @@ namespace
 	volatile LONG s_lock = 0;
 	volatile LONG s_fatal = 0;
 	CrashRecord::DeviceStatusFunction s_deviceStatus = nullptr;
+	CrashRecord::DeviceStatusFunction s_deviceTrailFunction = nullptr;
 	CrashRecord::DisplayRestoreFunction s_displayRestore = nullptr;
 
 	// A crash may happen while another thread writes. Wait a little, then write anyway: a record matters more.
@@ -142,6 +144,7 @@ namespace
 			fillMemory();
 		addField(used, "memory", s_memory);
 		addField(used, "device", s_device);
+		addField(used, "device_trail", s_deviceTrail);
 		addField(used, "cards", s_cards);
 		addField(used, "dump_small", s_smallDump);
 		addField(used, "dump_full", s_fullDump);
@@ -204,11 +207,11 @@ namespace
 	}
 
 	// The device may be in any state after a crash.
-	const char *callDeviceStatus()
+	const char *callDeviceStatus(CrashRecord::DeviceStatusFunction function)
 	{
 		__try
 		{
-			return s_deviceStatus != nullptr ? s_deviceStatus() : nullptr;
+			return function != nullptr ? function() : nullptr;
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER)
 		{
@@ -658,6 +661,11 @@ void setDeviceStatusFunction(DeviceStatusFunction function)
 	s_deviceStatus = function;
 }
 
+void setDeviceTrailFunction(DeviceStatusFunction function)
+{
+	s_deviceTrailFunction = function;
+}
+
 void setDisplayRestoreFunction(DisplayRestoreFunction function)
 {
 	s_displayRestore = function;
@@ -684,7 +692,10 @@ void fatal(const char *reason, const char *where)
 		copyLine(s_reason, sizeof(s_reason), reason);
 		copyLine(s_where, sizeof(s_where), where);
 		fillMemory();
-		copyLine(s_device, sizeof(s_device), callDeviceStatus());
+		copyLine(s_device, sizeof(s_device), callDeviceStatus(s_deviceStatus));
+		// The record with the cause is on the disk before the driver is asked for more.
+		writeRecord(true);
+		copyLine(s_deviceTrail, sizeof(s_deviceTrail), callDeviceStatus(s_deviceTrailFunction));
 	}
 	else if (s_later[0] == '\0')
 	{

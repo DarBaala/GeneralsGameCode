@@ -41,6 +41,8 @@ namespace CrashRecord
 	/// Returns a short text about the graphics device for the record of a fatal error, or nullptr.
 	typedef const char *(*DeviceStatusFunction)();
 	void setDeviceStatusFunction(DeviceStatusFunction function);
+	/// What the graphics card was drawing when it was lost, asked for once after the record with the cause is written.
+	void setDeviceTrailFunction(DeviceStatusFunction function);
 	/// Gives the desktop its own display mode back after the first fatal error. Runs on its own thread, waited for at most 2 seconds.
 	typedef void (*DisplayRestoreFunction)();
 	void setDisplayRestoreFunction(DisplayRestoreFunction function);
