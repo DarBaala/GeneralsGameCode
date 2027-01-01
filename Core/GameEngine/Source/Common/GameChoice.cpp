@@ -717,6 +717,7 @@ void setStarted()
 void apply()
 {
 	strlcpy(s_commonDir, TheGlobalData->getPath_UserData().str(), ARRAY_SIZE(s_commonDir));
+	CommonMaps::init(s_commonDir, "");
 	if (!isContra())
 		return;
 

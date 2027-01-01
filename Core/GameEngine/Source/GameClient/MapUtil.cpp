@@ -238,6 +238,7 @@ static Bool loadMap( AsciiString filename )
 	DataChunkInput file( pStrm );
 
 	m_waypoints = NEW WaypointMap;
+	worldDict.clear();	// a map without its own must not have the name of the one before
 
 	file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseSizeOnlyInChunk );
 	file.registerParser( "WorldInfo", AsciiString::TheEmptyString, ParseWorldDictDataChunk );
@@ -594,9 +595,10 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 	AsciiString filenamepattern;
 	filenamepattern.format("*.%s", getMapExtension().str());
 
-	TheFileSystem->getFileListInDirectory(toplevelPattern, filenamepattern, filepathList, TRUE);
-	if (!isOfficial)
-		CommonMaps::addFiles(filenamepattern, filepathList);
+	if (isOfficial || !CommonMaps::isActive())
+		TheFileSystem->getFileListInDirectory(toplevelPattern, filenamepattern, filepathList, TRUE);
+	else
+		CommonMaps::findMaps(filepathList);
 
 	filepathIt = filepathList.begin();
 
@@ -634,6 +636,8 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 		if (!TheFileSystem->getFileInfo(*filepathIt, &fileInfo))
 		{
 			DEBUG_CRASH(("Could not get file info for map %s", filepathIt->str()));
+			if (!isOfficial)
+				CommonMaps::logSkipped(filepathIt->str(), "the file cannot be opened");
 			continue;
 		}
 
@@ -646,6 +650,50 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 	}
 
 	return mapListChanged;
+}
+
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The list of the own maps showed Cyrillic letters as other signs, and "MISSING: ..." for a map
+// whose name stands in its map.str. Such a map looked as if it were not there.
+static UnicodeString getUserMapDisplayName(const AsciiString &fname, const MapMetaData &md)
+{
+	UnicodeString name;
+	if (md.m_nameLookupTag.isNotEmpty())
+	{
+		Bool exists = FALSE;
+		name = TheGameText->fetch(md.m_nameLookupTag, &exists);
+		if (!exists)
+		{
+			name.clear();
+			const AsciiString strFile = GetStrFileFromMap(fname);
+			if (TheFileSystem->doesFileExist(strFile.str()))
+			{
+				TheGameText->initMapStringFile(strFile);
+				name = TheGameText->fetch(md.m_nameLookupTag, &exists);
+				TheGameText->reset();
+				if (!exists)
+					name.clear();
+			}
+		}
+	}
+	if (name.isEmpty())
+	{
+		name = CommonMaps::getShownName(fname.str());
+		name.concat(L".map");
+	}
+	if (md.m_numPlayers >= 2)
+	{
+		UnicodeString extension;
+		extension.format(L" (%d)", md.m_numPlayers);
+		name.concat(extension);
+	}
+	return name;
+}
+
+/// Why a map that was read is not in the lists of skirmish and network.
+static void logUnlistedMap(const AsciiString &fname, const MapMetaData &md)
+{
+	if (!md.m_isOfficial && !md.m_isMultiplayer)
+		CommonMaps::logSkipped(fname.str(), "it has no start places for two players");
 }
 
 Bool MapCache::addMap(
@@ -663,12 +711,17 @@ Bool MapCache::addMap(
 
 		// A map in two folders can change its place, and two files of the same size are not the same map.
 		const Bool isSameFile = isOfficial
-			|| (md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
+			|| (md.m_isMultiplayer == (md.m_numPlayers >= 2) && md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
 
 		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0 && isSameFile)
 		{
 			// Force a lookup so that we don't display the English localization in all builds.
-			if (md.m_nameLookupTag.isEmpty())
+			if (!isOfficial)
+			{
+				it->second.m_displayName = getUserMapDisplayName(fname, md);
+				logUnlistedMap(fname, md);
+			}
+			else if (md.m_nameLookupTag.isEmpty())
 			{
 				// unofficial maps or maps without names
 				AsciiString tempdisplayname;
@@ -706,7 +759,25 @@ Bool MapCache::addMap(
 
 	DEBUG_LOG(("MapCache::addMap(): caching '%s' because '%s' was not found", fname.str(), lowerFname.str()));
 
-	loadMap(fname); // Just load for querying the data, since we aren't playing this map.
+	// Just load for querying the data, since we aren't playing this map.
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 A half downloaded map in the documents folder ended the game at the start. A map that could not
+	// be opened this time stayed in the list as one without start places.
+	Bool isLoaded = FALSE;
+	try
+	{
+		isLoaded = loadMap(fname);
+	}
+	catch (...)
+	{
+		if (isOfficial)
+			throw;
+	}
+	if (!isLoaded && !isOfficial)
+	{
+		resetMap();
+		CommonMaps::logSkipped(fname.str(), "the file is damaged or cannot be opened");
+		return FALSE;
+	}
 
 	// The map is now loaded.  Pick out what we need.
 	MapMetaData md;
@@ -727,7 +798,12 @@ Bool MapCache::addMap(
 	AsciiString nameLookupTag = worldDict.getAsciiString(TheKey_mapName, &exists);
 	md.m_nameLookupTag = nameLookupTag;
 
-	if (!exists || nameLookupTag.isEmpty())
+	if (!isOfficial)
+	{
+		md.m_displayName = getUserMapDisplayName(fname, md);
+		logUnlistedMap(fname, md);
+	}
+	else if (!exists || nameLookupTag.isEmpty())
 	{
 		DEBUG_LOG(("Missing TheKey_mapName!"));
 		AsciiString tempdisplayname;
@@ -833,17 +909,25 @@ UnsignedInt getMapRulesCRC( const AsciiString& mapName, const MapMetaData& mapDa
 typedef std::set<UnicodeString, rts::less_than_nocase<UnicodeString>/**/> MapNameList;
 typedef std::map<UnicodeString, AsciiString> MapDisplayToFileNameList;
 
-static void buildMapListForNumPlayers(MapNameList &outMapNames, MapDisplayToFileNameList &outFileNames, Int numPlayers)
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The list takes maps with the same name and number of players for one. An own map called like one
+// of the game was missing, and so was one of two own maps. Now only the maps of this list count, and a second own map has its file name behind it.
+static void buildMapListForNumPlayers(MapNameList &outMapNames, MapDisplayToFileNameList &outFileNames, Int numPlayers, const AsciiString &mapDir, Bool isMultiplayer)
 {
 	MapCache::iterator it = TheMapCache->begin();
 
 	for (; it != TheMapCache->end(); ++it)
 	{
 		const MapMetaData &mapData = it->second;
-		if (mapData.m_numPlayers == numPlayers)
+		if (mapData.m_numPlayers == numPlayers && mapData.m_isMultiplayer == isMultiplayer && it->first.startsWithNoCase(mapDir.str()))
 		{
-			outMapNames.insert(it->second.m_displayName);
-			outFileNames[it->second.m_displayName] = it->first;
+			UnicodeString name = mapData.m_displayName;
+			if (!mapData.m_isOfficial && outMapNames.find(name) != outMapNames.end())
+			{
+				name.concat(L" - ");
+				name.concat(CommonMaps::getShownName(it->first.str()));
+			}
+			outMapNames.insert(name);
+			outFileNames[name] = it->first;
 		}
 	}
 }
@@ -890,16 +974,13 @@ static Bool addMapToMapListbox(
 	MapListBoxData& lbData,
 	const AsciiString& mapDir,
 	const AsciiString& mapName,
+	const UnicodeString& mapDisplayName,
 	const MapMetaData& mapMetaData)
 {
 	const Bool mapOk = mapName.startsWithNoCase(mapDir.str()) && lbData.isMultiplayer == mapMetaData.m_isMultiplayer && !mapMetaData.m_displayName.isEmpty();
 
 	if (mapOk)
 	{
-		UnicodeString mapDisplayName;
-		/// @todo: mapDisplayName = TheGameText->fetch(mapMetaData.m_displayName.str());
-		mapDisplayName = mapMetaData.m_displayName;
-
 		Int index = -1;
 		Int imageItemData = -1;
 		if (lbData.numColumns > 1 && mapMetaData.m_isMultiplayer)
@@ -1001,7 +1082,7 @@ static Bool addMapCollectionToMapListbox(
 		}
 		*/
 
-		const Bool ok = addMapToMapListbox(lbData, mapDir, mapCacheIt->first, mapCacheIt->second);
+		const Bool ok = addMapToMapListbox(lbData, mapDir, mapCacheIt->first, *mapNameIt, mapCacheIt->second);
 
 		if (!ok)
 			return false;
@@ -1053,13 +1134,26 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 	}
 	mapDir.toLower();
 
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The lists of the network end after 100 maps, those with many players were missing.
+	Int mapCount = GadgetListBoxGetNumEntries( listbox );
+	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+	{
+		if (it->second.m_isMultiplayer == isMultiplayer && it->first.startsWithNoCase(mapDir.str()))
+			++mapCount;
+	}
+	if (mapCount >= lbData.numLength)
+	{
+		GadgetListBoxSetListLength( listbox, mapCount + 1 );
+		lbData.numLength = mapCount + 1;
+	}
+
 	MapNameList mapNames;
 	MapDisplayToFileNameList fileNames;
 	Int curNumPlayersInMap = 1;
 
 	for (; curNumPlayersInMap <= MAX_SLOTS; ++curNumPlayersInMap)
 	{
-		buildMapListForNumPlayers(mapNames, fileNames, curNumPlayersInMap);
+		buildMapListForNumPlayers(mapNames, fileNames, curNumPlayersInMap, mapDir, isMultiplayer);
 
 		const Bool ok = addMapCollectionToMapListbox(lbData, mapDir, mapNames, fileNames);
 

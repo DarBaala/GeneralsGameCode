@@ -50,6 +50,10 @@ static const wchar_t *const LOG_LINES[] = {
     L"focus: lost to {program} without the player, {n} ms after the game came to the front, {n} ms after the display mode[ (never set)][, caused by its change]",
     L"maps: the list of the maps in the documents folder is damaged, all of them are read again",
     L"maps: the list of the maps could not be written, error {n}",
+    L"maps: more files and folders are not in the list, they are not named here",
+    L"maps: '{mapfile}' is not in the list: {=Windows has no name for this folder that the game can use|this link leads to no other folder|this folder lies too deep|"
+        L"there are too many folders|several maps lie beside it without a folder, it is not used|Windows has no name for this file that the game can use|the path is too long|"
+        L"a map with this file name is there already|the file cannot be opened|the file is damaged or cannot be opened|it has no start places for two players}",
     L"cursor: the game is in front without the keyboard focus, the cursor is shown all the same",
     L"cursor: {n} files could not be loaded, the arrow of Windows is shown instead, first {cursor}, error {n}",
     L"settings: {settings} could not be written",
@@ -243,7 +247,7 @@ static const wchar_t *const LOG_NOTES[] = {
 };
 // First words that stay when the rest of a line is left out.
 static const wchar_t *const LOG_WORDS[] = {L"run starts:", L"every 10 s:", L"side file", L"sound:", L"switch:", L"an earlier run", L"memory limit:", L"watchdog:",
-    L"focus:", L"cursor:", L"settings:", L"Direct3D", L"Graphics card", L"Windows knows the graphics card", L"ui:", L"support:", L"test:", L"update:", L"map loads:",
+    L"focus:", L"cursor:", L"settings:", L"Direct3D", L"Graphics card", L"Windows knows the graphics card", L"ui:", L"support:", L"test:", L"update:", L"maps:", L"map loads:",
     L"match start:", L"replay closed:", L"stall:", L"lan:", L"return:", L"return of slot", L"Reconnect:", L"repair", L"spot repair", L"resync", L"own network:",
     L"network thread:", L"vertical sync:", L"language:", L"supporters:", L"map transfer:", L"map files:", L"mismatch:", L"wait of", L"this computer leaves the match:", L"rooms:"};
 
