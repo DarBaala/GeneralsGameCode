@@ -37,6 +37,7 @@
 #include "Common/CRCDebug.h"
 #include "Common/CrashRecord.h"
 #include "Common/MatchLog.h"
+#include "Common/SpecialPower.h"
 #include "Common/FrameProfile.h"
 #include "Common/FramePacer.h"
 #include "Common/FrameShots.h"
@@ -853,6 +854,10 @@ static void populateRandomStartPosition( GameInfo *game )
 					for (Coord3D *p : { &p1, &p2 })
 					{
 						char text[64];
+#if RTS_TEST_SYNC_CHECK
+						if (i == 0 && j == 1)
+							printf("NM: place %.6f %.6f\n", p->x, p->y);
+#endif
 						snprintf(text, ARRAY_SIZE(text), "%.2f %.2f", p->x, p->y);
 						sscanf(text, "%f %f", &p->x, &p->y);
 					}
@@ -2547,6 +2552,44 @@ static void findAndSelectCommandCenter(Object *obj, void* alreadyFound)
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+#if RTS_TEST_SYNC_CHECK
+// see -mapTestScience
+static void sendMapTestMessages()
+{
+	extern AsciiString TheTestMapScience;
+	extern AsciiString TheTestMapUpgrade;
+	static Bool s_sent = FALSE;
+	if (s_sent || TheGameLogic->getFrame() < 200 || FrameShots::getLanTestSlot() < 0)
+		return;
+	s_sent = TRUE;
+	const ScienceType science = TheScienceStore->getScienceFromInternalName(TheTestMapScience);
+	const UpgradeTemplate *upgrade = TheTestMapUpgrade.isNotEmpty() ? TheUpgradeCenter->findUpgrade(TheTestMapUpgrade) : nullptr;
+	const SpecialPowerTemplate *power = TheSpecialPowerStore->findSpecialPowerTemplate("SuperweaponMapTest");
+	printf("NM: science key %d, upgrade key %d, power id %d\n", (Int)science, upgrade != nullptr ? (Int)upgrade->getUpgradeNameKey() : -1, power != nullptr ? (Int)power->getID() : -1);
+	fflush(stdout);
+	if (FrameShots::getLanTestSlot() != 0)
+		return;
+	if (TheTestMapScience.isNotEmpty())
+		TheMessageStream->appendMessage(GameMessage::MSG_PURCHASE_SCIENCE)->appendIntegerArgument(TheScienceStore->getMessageKey(science));
+	if (upgrade != nullptr)
+	{
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		{
+			if (!obj->isKindOf(KINDOF_COMMANDCENTER) || obj->getControllingPlayer() != ThePlayerList->getLocalPlayer() || obj->getProductionUpdateInterface() == nullptr)
+				continue;
+			GameMessage *group = TheMessageStream->appendMessage(GameMessage::MSG_CREATE_SELECTED_GROUP);
+			group->appendBooleanArgument(TRUE);
+			group->appendObjectIDArgument(obj->getID());
+			GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_QUEUE_UPGRADE);
+			msg->appendObjectIDArgument(obj->getID());
+			msg->appendIntegerArgument(TheUpgradeCenter->getMessageKey(upgrade));
+			printf("NM: upgrade asked at object %d\n", (Int)obj->getID());
+			break;
+		}
+	}
+}
+#endif
+
 // TheSuperHackers @feature DarBaala 01/01/2027 The match log names the files of the map with size and checksum, so that the logs of two
 // players show at once whether they played with the same rules.
 static void logMapFiles( const char *mapName, const char *directory )
@@ -2839,6 +2882,7 @@ void GameLogic::processCommandList( CommandList *list )
 		}
 
 #if RTS_TEST_SYNC_CHECK
+		sendMapTestMessages();
 		// TheSuperHackers @test Prints the result of the sync check in headless test matches: every mismatch, and a line every 1800 frames.
 		if (TheGlobalData->m_headless)
 		{

@@ -825,6 +825,11 @@ void LANAPI::RequestAccept()
 
 void LANAPI::RequestHasMap( Bool isRepeated )
 {
+#if RTS_NETWORK_SIMULATION
+	extern Int TheTestLoseHasMap;
+	if (TheTestLoseHasMap > (isRepeated ? 1 : 0))
+		return;
+#endif
 	if (m_inLobby || !m_currentGame)
 		return;
 

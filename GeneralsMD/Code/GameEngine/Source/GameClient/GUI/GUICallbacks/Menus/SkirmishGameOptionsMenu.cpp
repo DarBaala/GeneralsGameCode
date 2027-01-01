@@ -508,6 +508,22 @@ static const SlotState levels[] = { SLOT_EASY_AI, SLOT_MED_AI, SLOT_BRUTAL_AI };
 //-------------------------------------------------------------------------------------------------
 /** -roomTest: the copies meet in a room of the helper before the match. Slot 0 creates the room, the others join it with the
 		code that the helper gives for tests. The slot of a copy then follows its number in the room, player n has 10.77.0.n. */
+// Waits for a file of the other copy, see -lanTestRoomFile.
+static Bool readTestRoomFile(const AsciiString &path, const char *format, UnsignedInt &a, UnsignedInt &b, UnsignedInt &c)
+{
+	for (Int i = 0; i < 300; ++i, Sleep(200))
+	{
+		FILE *fp = fopen(path.str(), "r");
+		if (fp == nullptr)
+			continue;
+		const Int found = fscanf(fp, format, &a, &b, &c);
+		fclose(fp);
+		if (found > 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 //-------------------------------------------------------------------------------------------------
 namespace
 {
@@ -702,7 +718,8 @@ static void startCommandLineLanTest()
 #else
 	const Int noMapPlayers = 0;
 #endif
-	const Bool getsMap = (noMapPlayers & (1 << localSlot)) != 0 && md == nullptr;
+	extern AsciiString TheTestRoomFile;
+	const Bool getsMap = ((noMapPlayers & (1 << localSlot)) != 0 || (TheTestRoomFile.isNotEmpty() && localSlot != 0)) && md == nullptr;
 	if (game == nullptr || (md == nullptr && !getsMap) || (md != nullptr && players > md->m_numPlayers))
 	{
 		// Without a start position for every copy the copies past the last one would wait for ever.
@@ -713,7 +730,7 @@ static void startCommandLineLanTest()
 	}
 	mapName.toLower();
 
-	const Int slots = noMapPlayers != 0 ? players : min((Int)MAX_SLOTS, min(md->m_numPlayers, players + TheGlobalData->m_skirmishAICount));
+	const Int slots = noMapPlayers != 0 || TheTestRoomFile.isNotEmpty() ? players : min((Int)MAX_SLOTS, min(md->m_numPlayers, players + TheGlobalData->m_skirmishAICount));
 	const Int level = clamp(0, TheGlobalData->m_skirmishAILevel, (Int)ARRAY_SIZE(levels) - 1);
 	for (Int i = 0; i < slots; ++i)
 	{
@@ -743,6 +760,13 @@ static void startCommandLineLanTest()
 			slot.setColor(i);
 			slot.setStartPos(i);
 		}
+		extern Bool TheTestLanRandomStart;
+		if (TheTestLanRandomStart)
+		{
+			slot.setPlayerTemplate(PLAYERTEMPLATE_RANDOM);
+			slot.setColor(-1);
+			slot.setStartPos(-1);
+		}
 		slot.setTeamNumber(-1);
 		game->setSlot(i, slot);
 	}
@@ -767,6 +791,39 @@ static void startCommandLineLanTest()
 	printf("NM: slot %d, has the map %d, files beside the map %d\n", localSlot, md != nullptr ? 1 : 0, game->getMapContentsMask());
 	fflush(stdout);
 #endif
+
+	if (TheTestRoomFile.isNotEmpty())
+	{
+		AsciiString answer = TheTestRoomFile;
+		answer.concat(".answer");
+		UnsignedInt crc = 0, size = 0, mask = 0;
+		if (localSlot == 0)
+		{
+			FILE *fp = fopen(TheTestRoomFile.str(), "w");
+			fprintf(fp, "%u %u %d", game->getMapCRC(), game->getMapSize(), game->getMapContentsMask());
+			fclose(fp);
+			if (readTestRoomFile(answer, "%u", crc, size, mask))
+				game->getSlot(1)->setMapAvailability(crc != 0);
+		}
+		else if (readTestRoomFile(TheTestRoomFile, "%u %u %u", crc, size, mask))
+		{
+			game->setMapContentsMask(mask);
+			game->setMapCRC(crc);
+			game->setMapSize(size);
+			FILE *fp = fopen(answer.str(), "w");
+			fprintf(fp, "%d", game->getSlot(1)->hasMap() ? 1 : 0);
+			fclose(fp);
+		}
+		printf("NM: slot %d, map checksum %8.8X, the guest has the map %d, files beside the map %d\n", localSlot, game->getMapCRC(), game->getSlot(1)->hasMap() ? 1 : 0, game->getMapContentsMask());
+		fflush(stdout);
+	}
+
+	extern AsciiString TheTestMapBefore;
+	if (TheTestMapBefore.isNotEmpty())
+	{
+		TheGameLogic->loadMapINI(TheTestMapBefore);
+		TheGameEngine->reset();
+	}
 
 	TheLAN->OnGameStart();
 }

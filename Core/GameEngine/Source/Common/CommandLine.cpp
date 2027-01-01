@@ -1559,6 +1559,75 @@ Int parseTestNoMap(char *args[], int num)
 }
 #endif
 
+// TheSuperHackers @test -lanRandomStart: with -lanTest, start position, faction and color of all players are left to chance, as in a room.
+Bool TheTestLanRandomStart = FALSE;
+Int parseTestLanRandomStart(char *args[], int num)
+{
+	TheTestLanRandomStart = TRUE;
+	return 1;
+}
+
+// TheSuperHackers @test -lanTestRoomFile <file>: with -lanTest, the host writes what the room says about the map into the file, the guest
+// decides with it whether it has the map, as in a room, and answers in <file>.answer.
+AsciiString TheTestRoomFile;
+Int parseTestRoomFile(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestRoomFile = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @test -lanTestLoseHasMap <1|2>: the message of a guest in the room whether it has the map gets lost, with 2 the repeated ones as well.
+Int TheTestLoseHasMap = 0;
+Int parseTestLoseHasMap(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestLoseHasMap = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @test -mapBefore <map>: with -lanTest, the settings of this map are read and taken back before the match, as after a
+// match on that map in the same run of the game.
+AsciiString TheTestMapBefore;
+Int parseTestMapBefore(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestMapBefore = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @test -mapTestScience <science> -mapTestUpgrade <upgrade>: with -lanTest, player 1 buys them in frame 200 with the same
+// message that the button sends.
+AsciiString TheTestMapScience;
+AsciiString TheTestMapUpgrade;
+Int parseTestMapScience(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestMapScience = args[1];
+		return 2;
+	}
+	return 1;
+}
+Int parseTestMapUpgrade(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheTestMapUpgrade = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 // TheSuperHackers @test -lanSpeed <frames per second>: the game speed of the match of -lanTest, as the host chooses it.
 Int TheTestLanSpeed = 0;
 Int parseTestLanSpeed(char *args[], int num)
@@ -2211,6 +2280,12 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-lanTestNoMap", parseTestNoMap },
 #endif
 	{ "-returnAsk", parseTestReturnAsk },
+	{ "-lanRandomStart", parseTestLanRandomStart },
+	{ "-lanTestRoomFile", parseTestRoomFile },
+	{ "-lanTestLoseHasMap", parseTestLoseHasMap },
+	{ "-mapBefore", parseTestMapBefore },
+	{ "-mapTestScience", parseTestMapScience },
+	{ "-mapTestUpgrade", parseTestMapUpgrade },
 	{ "-lanSpeed", parseTestLanSpeed },
 	{ "-lanCrcInterval", parseTestLanCrcInterval },
 	{ "-lanLoopFps", parseTestLoopFps },
