@@ -1247,7 +1247,7 @@ static void serviceShotRequest()
 // TheSuperHackers @test <userData>click.req with "x y": a left click at that pixel, put into the message stream where the mouse puts
 // its messages (position, button down, button up). The window system then hit-tests and handles it as a real click; no window
 // message of the operating system is needed (a hidden test desktop delivers none to the game). "x y wheel n" turns the wheel there
-// by n lines (negative: down), "x y drag x2 y2" pulls with the left button. Also without -lanTest when CLICKTEST is set.
+// by n lines (negative: down), "x y drag x2 y2" pulls with the left button, "hold" does not let it go until the next click. Also without -lanTest when CLICKTEST is set.
 static void serviceClickRequest()
 {
 	static UnsignedInt s_lastCheck = 0;
@@ -1282,7 +1282,8 @@ static void serviceClickRequest()
 		}
 		return;
 	}
-	const Bool isDrag = count == 3 && strcmp(action, "drag") == 0;
+	const Bool isHold = count == 3 && strcmp(action, "hold") == 0;
+	const Bool isDrag = isHold || (count == 3 && strcmp(action, "drag") == 0);
 	MatchLog::event("test: left click at %d,%d%s", pos.x, pos.y, isDrag ? ", dragged" : "");
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_POSITION);
 	msg->appendPixelArgument(pos);
@@ -1300,6 +1301,8 @@ static void serviceClickRequest()
 		msg->appendIntegerArgument(0);
 		pos = to;
 	}
+	if (isHold)
+		return;
 	msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP);
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);

@@ -37,7 +37,6 @@ namespace
 {
 	const char *const ADDRESS = "https://raw.githubusercontent.com/DarBaala/generals-nmteg/main/supporters.txt";
 	const char *const FILE_NAME = "supporters.txt";
-	const UnsignedInt WAIT_MS = 4000;				///< the card stays away so long, then it shows the list of this computer
 	const UnsignedInt GIVE_UP_MS = 60000;		///< for the whole file, a server may also send it byte by byte
 
 	enum State { STATE_NONE, STATE_WORKING, STATE_READ, STATE_FAILED };
@@ -49,9 +48,6 @@ namespace
 	volatile LONG s_state = STATE_NONE;
 
 	Bool s_started = FALSE;
-	Bool s_waiting = FALSE;					///< the list of this computer is not shown yet, the current one may come in a moment
-	UnsignedInt s_startTime = 0;
-	std::vector<UnicodeString> s_local;
 	std::vector<UnicodeString> s_names;
 
 	const char *getAddress()
@@ -237,10 +233,10 @@ namespace
 		const ListFile *const files[] = { copyFirst ? &copy : &own, copyFirst ? &own : &copy };
 		for (const ListFile *file : files)
 		{
-			if (file->text.empty() || !parseNames(&file->text[0], file->text.size(), getToday(), s_local))
+			if (file->text.empty() || !parseNames(&file->text[0], file->text.size(), getToday(), s_names))
 				continue;
-			if (s_local.empty())
-				parseNames(&file->text[0], file->text.size(), 0, s_local);
+			if (s_names.empty())
+				parseNames(&file->text[0], file->text.size(), 0, s_names);
 			return;
 		}
 	}
@@ -254,50 +250,36 @@ void start()
 	s_started = TRUE;
 	readLocal();
 	// Only installed copies ask, as for a newer version: no test copy and no build folder.
+	// Nobody waits for the thread, also not when the game ends.
 	if (UpdateCheck::canCheck() || getAddress() != ADDRESS)
 	{
-		s_startTime = timeGetTime();
 		InterlockedExchange(&s_state, STATE_WORKING);
 		HANDLE thread = CreateThread(nullptr, 0, workerMain, nullptr, 0, nullptr);
 		if (thread != nullptr)
-		{
 			CloseHandle(thread);
-			s_waiting = TRUE;
-			return;
-		}
-		InterlockedExchange(&s_state, STATE_NONE);
+		else
+			InterlockedExchange(&s_state, STATE_NONE);
 	}
-	s_names = s_local;
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool update()
 {
 	const LONG state = s_state;
-	if (state == STATE_READ || state == STATE_FAILED)
+	if (state != STATE_READ && state != STATE_FAILED)
+		return FALSE;
+	InterlockedExchange(&s_state, STATE_NONE);
+	std::vector<UnicodeString> names;
+	if (state == STATE_FAILED || !parseNames(s_text, s_length, getToday(), names))
 	{
-		InterlockedExchange(&s_state, STATE_NONE);
-		std::vector<UnicodeString> names;
-		const Bool isList = state == STATE_READ && parseNames(s_text, s_length, getToday(), names);
-		if (isList)
-			writeCopy();
-		else if (s_waiting)
-			names = s_local;
-		else
-			names = s_names;
-		s_waiting = FALSE;
-		MatchLog::event("supporters: %s, error %u, %d names", isList ? "current list" : state == STATE_READ ? "the answer is no list" : "no answer", s_error, (Int)names.size());
-		const Bool changed = names != s_names;
-		s_names.swap(names);
-		return changed;
+		MatchLog::event("supporters: %s, error %u", state == STATE_FAILED ? "no answer" : "the answer is no list", s_error);
+		return FALSE;
 	}
-	if (s_waiting && timeGetTime() - s_startTime > WAIT_MS)
-	{
-		s_waiting = FALSE;
-		s_names = s_local;
-		return !s_names.empty();
-	}
-	return FALSE;
+	writeCopy();
+	const Bool changed = names != s_names;
+	MatchLog::event("supporters: current list, %d names, %s", (Int)names.size(), changed ? "changed" : "the same");
+	s_names.swap(names);
+	return changed;
 }
 
 //-------------------------------------------------------------------------------------------------

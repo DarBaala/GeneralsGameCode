@@ -17,8 +17,9 @@
 */
 
 // TheSuperHackers @feature DarBaala 01/01/2027 The people who supported the project, for the card above the support button of the
-// main menu. The list is one file of our repository, supporters.txt: games with internet read the current one in the background,
-// the others show the last one they read or the one that came with their version. Nothing about the player is sent.
+// main menu. The list is one file of our repository, supporters.txt. The names of this computer (the last list that was read or
+// the one that came with this version) are there at once. Games with internet read the current list in the background, and it
+// takes their place when it comes. Nothing waits for it, and nothing about the player is sent.
 
 #pragma once
 
@@ -28,7 +29,7 @@
 namespace Supporters
 {
 	void start();		///< first call only: reads the lists of this computer and asks for the current one on a thread of its own
-	Bool update();	///< from the main menu. TRUE: the names are others than before
-	/// In the order in which they are shown. Empty: there is nobody to show, or the current list is still on its way.
+	Bool update();	///< from the main menu. TRUE: the current list came, and the names are others than before
+	/// In the order in which they are shown. Empty: there is nobody to show.
 	const std::vector<UnicodeString> &getNames();
 }

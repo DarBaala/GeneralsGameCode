@@ -834,6 +834,19 @@ static Real getSideWidth(const MenuStyle::Page &page)
 
 static void paintMainMenu(GameWindow *, const MenuStyle::Page &page)
 {
+#if RTS_NETWORK_SIMULATION
+	static Bool s_isTold = FALSE;
+	if (!s_isTold)
+	{
+		s_isTold = TRUE;
+		FILETIME started, unused, now;
+		GetProcessTimes(GetCurrentProcess(), &started, &unused, &unused, &unused);
+		GetSystemTimeAsFileTime(&now);
+		const LONG64 passed = ((LONG64)now.dwHighDateTime << 32 | now.dwLowDateTime) - ((LONG64)started.dwHighDateTime << 32 | started.dwLowDateTime);
+		MatchLog::event("test: first picture of the main menu after %d ms, the card is %s", (Int)(passed / 10000),
+			cardSupporters != nullptr && !cardSupporters->winIsHidden() ? "there" : "away");
+	}
+#endif
 	page.shadeLeft();
 	if (GameChoice::isContra())
 		page.image(MenuStyle::getLogo(), 1.0f, 44.0f, 500.0f, 400.0f, FALSE);
@@ -1072,6 +1085,28 @@ static void placeSupportersCard(const MenuStyle::Page &page)
 	cardSupporters->winSetInputFunc(supportersCardInput);
 	cardSupporters->winEnable(TRUE);
 	cardSupporters->winHide(FALSE);
+}
+
+/// The current list may come while the menu is open. Only the card changes, and not under the hand of the player.
+static void updateSupportersCard()
+{
+	if (s_cardDragged && TheWindowManager->winGetGrabWindow() == cardSupporters)
+		return;
+	const std::vector<UnicodeString> &names = Supporters::getNames();
+	const UnicodeString upper = s_cardFirst > 0 && s_cardFirst < (Int)names.size() ? names[s_cardFirst] : UnicodeString::TheEmptyString;
+	if (!Supporters::update() || !s_styled || cardSupporters == nullptr)
+		return;
+	// who was the upper one stays it
+	for (Int i = 0; !upper.isEmpty() && i < (Int)names.size(); ++i)
+	{
+		if (names[i] == upper)
+		{
+			s_cardFirst = i;
+			break;
+		}
+	}
+	cardSupporters->winHide(TRUE);
+	placeSupportersCard(MenuStyle::Page());
 }
 
 /// Shows the main list and, beside the pressed item, the list of this part.
@@ -1326,7 +1361,7 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 
 	UpdateCheck::start();
 	if (MenuStyle::isActive())
-		Supporters::start();
+		Supporters::start();	// before the first picture: the names of this computer are in it
 	TheShell->showShellMap(TRUE);
 	TheMouse->setVisibility(TRUE);
 	//winVidManager = NEW WindowVideoManager;
@@ -1847,8 +1882,8 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	if (buttonSwitchGame != nullptr)
 		followExitButton(buttonSwitchGame, TRUE);
 	updateReturnMatchButton();
-	const Bool isNewList = Supporters::update();
-	if (s_styled && (isNewList || (buttonUpdate != nullptr && s_updateShown != UpdateCheck::getNewerVersion())))
+	updateSupportersCard();
+	if (s_styled && buttonUpdate != nullptr && s_updateShown != UpdateCheck::getNewerVersion())
 		showMenuPart(s_part);
 	// not when another screen is on top: this function runs for all screens of the shell
 	if (s_styled && !layout->isHidden())

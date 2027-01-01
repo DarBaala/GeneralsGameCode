@@ -77,8 +77,9 @@ room connect directly, so they may see each other's addresses.
 
 Updates: at the start the game looks on GitHub for a newer version and asks
 whether to install it. Nothing is downloaded or changed unless you press "Yes".
-GitHub only sees your internet address, as with any web page. When the versions
-of two players differ, the game says who has to update.
+From there the game also reads the list of the people who supported the project,
+which the main menu shows. GitHub only sees your internet address, as with any web page.
+When the versions of two players differ, the game says who has to update.
 
 Return to a match: after a crash or a lost connection start the game again,
 the main menu offers to go back. After No, the button for the return stays at the
