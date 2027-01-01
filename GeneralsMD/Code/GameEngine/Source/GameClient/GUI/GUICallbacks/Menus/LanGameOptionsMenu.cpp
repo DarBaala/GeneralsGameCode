@@ -862,8 +862,13 @@ void InitLanGameGadgets()
 	textEntryMapDisplay = TheWindowManager->winGetWindowFromId( parentLanGameOptions, textEntryMapDisplayID );
 	DEBUG_ASSERTCRASH(textEntryMapDisplay, ("Could not find the textEntryMapDisplay"));
   checkboxLimitSuperweapons = TheWindowManager->winGetWindowFromId( parentLanGameOptions, checkboxLimitSuperweaponsID );
+	// The screen of the original Generals has neither of the two, and it can win over the one of Zero Hour (see OptionsMenu.cpp).
+	if (checkboxLimitSuperweapons == nullptr && MenuStyle::isActive())
+		checkboxLimitSuperweapons = MenuStyle::createCheckBox( parentLanGameOptions, "LanGameOptionsMenu.wnd:CheckboxLimitSuperweapons" );
   DEBUG_ASSERTCRASH(checkboxLimitSuperweapons, ("Could not find the checkboxLimitSuperweapons"));
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxStartingCashID );
+	if (comboBoxStartingCash == nullptr && MenuStyle::isActive())
+		comboBoxStartingCash = MenuStyle::createComboBox( parentLanGameOptions, "LanGameOptionsMenu.wnd:ComboBoxStartingCash", 8 );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
 	PopulateStartingCashComboBox(comboBoxStartingCash, TheLAN->GetMyGame());
 	createGameSpeedComboBox();

@@ -3339,6 +3339,12 @@ void ControlBar::initSpecialPowershortcutBar( Player *player)
 				TheWindowManager->winGetWindowFromId( m_specialPowerShortcutParent, id );
 		}
 	}
+	// The bar of the original Generals has fewer buttons than the army of Zero Hour wants.
+	for( i = 0; i < m_currentlyUsedSpecialPowersButtons; i++ )
+	{
+		if (m_specialPowerShortcutButtons[ i ] == nullptr)
+			m_currentlyUsedSpecialPowersButtons = i;
+	}
 	BattlePanel::arrangeShortcuts();
 
 }
@@ -3553,10 +3559,12 @@ void ControlBar::populateSpecialPowerShortcut( Player *player)
 
 			// make sure the window is not hidden
 			m_specialPowerShortcutButtons[ currentButton ]->winHide( FALSE );
-			m_specialPowerShortcutButtonParents[ currentButton ]->winHide( FALSE );
+			if (m_specialPowerShortcutButtonParents[ currentButton ] != nullptr)
+				m_specialPowerShortcutButtonParents[ currentButton ]->winHide( FALSE );
 			// enable by default
 			m_specialPowerShortcutButtons[ currentButton ]->winEnable( TRUE );
-			m_specialPowerShortcutButtonParents[ currentButton ]->winEnable( TRUE );
+			if (m_specialPowerShortcutButtonParents[ currentButton ] != nullptr)
+				m_specialPowerShortcutButtonParents[ currentButton ]->winEnable( TRUE );
 
 			// populate the visible button with data from the command button
 			setControlCommand( m_specialPowerShortcutButtons[ currentButton ], commandButton );
