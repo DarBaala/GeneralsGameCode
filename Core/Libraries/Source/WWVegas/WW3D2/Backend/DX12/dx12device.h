@@ -47,6 +47,9 @@ extern bool DX12Device_NoShaderCache;
 // Without one the shader cache is off.
 void DX12Device_Set_User_Data_Directory(const char * directory);
 const char * DX12Device_Get_Crash_Status();
+const char * DX12Device_Get_Crash_Trail();
+// The object whose draws follow, or null; only for the trail. Has to live until the draw is recorded.
+extern const char * DX12Device_Trail_Object;
 // -perfLog: local video memory in use by this process and its budget, in bytes (0 when unknown).
 void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget);
 
@@ -402,7 +405,8 @@ public:
 	static void Apply_Scene_Look(const DX12SceneLook & look);
 	// The picture is drawn without the look: frees its textures, if there are any. Main thread only.
 	static void Drop_Scene_Look();
-	// -dx12stats: the time the graphics card needs from here to the next mark is counted under this name (a literal).
+	// The part of the frame that starts here (a literal), for the crash record (dx12trail.h). With -dx12stats the time the graphics card
+	// needs from here to the next mark is counted under this name.
 	static void Mark_GPU_Time(const char * name);
 	// Called when only the ground is drawn: the scene look treats it differently from what stands on it.
 	static void Keep_Ground_Depth();

@@ -281,6 +281,7 @@ void TextureBaseClass::Apply_New_DX12_Surface
 )
 {
 	Set_DX12_Texture(tex);
+	if (tex) tex->Set_Name(Name.str());
 
 	if (initialized) Initialized=true;
 	if (disable_auto_invalidation) InactivationTime = 0;

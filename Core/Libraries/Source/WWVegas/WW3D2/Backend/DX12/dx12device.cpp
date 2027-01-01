@@ -76,6 +76,7 @@ DX12FrameCounters DX12Device_Counters;
 bool DX12Device_DebugLayer = false;
 bool DX12Device_Stats = false;
 bool DX12Device_NoShaderCache = false;
+const char * DX12Device_Trail_Object = nullptr;
 
 bool DX12Device::Requested = false;
 ID3D12Device * DX12Device::Device = nullptr;
@@ -547,6 +548,8 @@ D3DCreateBlobFuncType D3DCreateBlobFunc = nullptr;
 // Identifies the loaded d3dcompiler_47.dll for the shader cache key: its file version when it can be
 // read, and the PE header's time stamp, image size and checksum.
 std::string CompilerIdentity;
+
+#include "WW3D2/Backend/DX12/dx12trail.h"
 
 void Read_Compiler_Identity(HMODULE compiler)
 {
@@ -1129,6 +1132,7 @@ void Record_Uploads(ID3D12GraphicsCommandList * list)
 		HasPendingUploads = false;
 	}
 
+	Trail_Operation("texture uploads", list == UploadList.Get() ? TrailUploadList.Get() : TrailList.Get());
 	std::vector<D3D12_RESOURCE_BARRIER> barriers;
 	for (size_t i = 0; i < uploads.size(); ++i)
 	{
@@ -1197,11 +1201,13 @@ void Execute_Uploads_Now()
 
 	Record_Uploads(UploadList.Get());
 
+	Trail_End_List(TrailUploadList.Get());
 	HRESULT hr = UploadList->Close();
 	if (SUCCEEDED(hr))
 	{
 		ID3D12CommandList * lists[] = { UploadList.Get() };
 		Queue->ExecuteCommandLists(1, lists);
+		TrailSubmitted = TrailNumber;
 	}
 	else
 	{
@@ -1421,11 +1427,13 @@ void Restore_Command_List_State()
 bool Flush_Frame_And_Wait()
 {
 	Record_Uploads(CommandList.Get());
+	Trail_End_List();
 	HRESULT hr = CommandList->Close();
 	if (SUCCEEDED(hr))
 	{
 		ID3D12CommandList * lists[] = { CommandList.Get() };
 		Queue->ExecuteCommandLists(1, lists);
+		TrailSubmitted = TrailNumber;
 	}
 	else
 	{
@@ -3343,6 +3351,7 @@ void Apply_Gamma_Pass()
 		return;
 	}
 
+	Trail_Operation("brightness");
 	D3D12_RESOURCE_BARRIER barriers[2];
 	barriers[0] = Make_Transition(back_buffer, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
 	barriers[1] = Make_Transition(GammaScratch.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -3608,6 +3617,7 @@ void Keep_Look_Depth(LookDepth & depth)
 			return;
 		}
 	}
+	Trail_Operation(&depth == &LookGround ? "copy of the ground depth" : "copy of the solid depth");
 	D3D12_RESOURCE_BARRIER barriers[2];
 	barriers[0] = Make_Transition(DepthBuffer.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
 	barriers[1] = Make_Transition(depth.Resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -3704,6 +3714,8 @@ bool Prepare_Look_Resources(unsigned width, unsigned height)
 
 void Draw_Look_Pass(int pass, D3D12_CPU_DESCRIPTOR_HANDLE rtv, unsigned width, unsigned height, unsigned wide_slot, float * constants)
 {
+	static const char * const names[LOOK_PASSES] = { "new light: shading", "new light: small picture", "new light: blur", "new light: final" };
+	Trail_Operation(names[pass]);
 	CommandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 	D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f };
 	D3D12_RECT scissor = { 0, 0, (LONG)width, (LONG)height };
@@ -3749,6 +3761,7 @@ void Draw_Look(const DX12SceneLook & look)
 	const D3D12_RESOURCE_STATES read = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 	const D3D12_RESOURCE_STATES draw = D3D12_RESOURCE_STATE_RENDER_TARGET;
 	D3D12_RESOURCE_BARRIER barriers[4];
+	Trail_Operation("new light: copy of the picture");
 	barriers[0] = Make_Transition(back_buffer, draw, D3D12_RESOURCE_STATE_COPY_SOURCE);
 	barriers[1] = Make_Transition(scene.Resource.Get(), read, D3D12_RESOURCE_STATE_COPY_DEST);
 	CommandList->ResourceBarrier(2, barriers);
@@ -3843,6 +3856,9 @@ bool Init_Device(HWND hwnd)
 	UINT factory_flags = 0;
 	if (debug_layer)
 	{
+		// Very slow, so only when DX12GBV=1 is set in the environment.
+		char gbv[8];
+		const BOOL gpu_validation = GetEnvironmentVariableA("DX12GBV", gbv, sizeof(gbv)) == 1 && gbv[0] == '1';
 		ComPtr<ID3D12Debug> debug;
 		if (D3D12GetDebugInterfaceFunc && SUCCEEDED(D3D12GetDebugInterfaceFunc(IID_PPV_ARGS(&debug))))
 		{
@@ -3856,9 +3872,6 @@ bool Init_Device(HWND hwnd)
 			Debug_Log("debug layer enabled, GPU-based validation %s", gpu_validation ? "on" : "off");
 		}
 		else
-		// Very slow, so only when DX12GBV=1 is set in the environment.
-		char gbv[8];
-		const BOOL gpu_validation = GetEnvironmentVariableA("DX12GBV", gbv, sizeof(gbv)) == 1 && gbv[0] == '1';
 		{
 			Debug_Log("D3D12GetDebugInterface failed; the debug layer needs the Graphics Tools optional feature");
 		}
@@ -3885,6 +3898,7 @@ bool Init_Device(HWND hwnd)
 
 	Debug_Log("adapter %s (vendor 0x%04x, device 0x%04x)", AdapterName, AdapterDesc.VendorId, AdapterDesc.DeviceId);
 
+	Enable_Page_Fault_Report();
 	hr = D3D12CreateDeviceFunc(Adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&D3D));
 	if (FAILED(hr))
 	{
@@ -3989,6 +4003,7 @@ bool Init_Device(HWND hwnd)
 		return false;
 	}
 	UploadList->Close();
+	Create_Trail();
 
 	RTVHeap = Create_Descriptor_Heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, RTV_HEAP_SIZE, false);
 	DSVHeap = Create_Descriptor_Heap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, DSV_HEAP_SIZE, false);
@@ -4140,6 +4155,7 @@ void Release_All()
 	FrameHasRenderTarget = false;
 	HasPresented = false;
 	Recording = false;
+	Release_Trail();
 	CommandList.Reset();
 	UploadList.Reset();
 	UploadAllocator.Reset();
@@ -4282,6 +4298,22 @@ const char * DX12Device_Get_Crash_Status()
 		removed == S_OK ? "device ok" : "device removed", (unsigned)removed, memory,
 		FailureReason[0] ? ", first failure: " : "", FailureReason);
 	return status;
+}
+
+// For the record of a fatal error, like DX12Device_Get_Crash_Status: what the card was doing when it was lost, in one line, and the page
+// fault. Empty while the device works.
+const char * DX12Device_Get_Crash_Trail()
+{
+	static char trail[2600];
+	trail[0] = '\0';
+	if (D3D && D3D->GetDeviceRemovedReason() != S_OK)
+	{
+		Describe_Page_Fault(trail, 500);
+		const size_t used = strlen(trail);
+		snprintf(trail + used, sizeof(trail) - used, "%s", used != 0 ? "; " : "");
+		Describe_Trail(trail + strlen(trail), sizeof(trail) - strlen(trail));
+	}
+	return trail;
 }
 
 void DX12Device_Get_Video_Memory(unsigned long long & usage, unsigned long long & budget)
@@ -4855,6 +4887,7 @@ void DX12Device::Begin_Frame()
 		return;
 	}
 	Recording = true;
+	Trail_Begin_Frame();
 	Prepare_GPU_Times();
 	Mark_GPU_Time("ground");
 
@@ -4930,6 +4963,7 @@ void DX12Device::Submit_Frame(bool present)
 
 	Mark_GPU_Time("end");
 	Finish_GPU_Times();
+	Trail_End_List();
 	HRESULT hr = CommandList->Close();
 	Recording = false;
 	FrameHasRenderTarget = false;
@@ -4937,6 +4971,7 @@ void DX12Device::Submit_Frame(bool present)
 	{
 		ID3D12CommandList * lists[] = { CommandList.Get() };
 		Queue->ExecuteCommandLists(1, lists);
+		TrailSubmitted = TrailNumber;
 	}
 	else
 	{
@@ -5035,6 +5070,7 @@ void DX12Device::Clear(bool clear_color, bool clear_z_stencil, unsigned argb, fl
 		return;
 	}
 
+	Trail_Operation("clear");
 	if (clear_color)
 	{
 		float color[4];
@@ -5548,6 +5584,7 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 	}
 
 	++DX12Device_Counters.DrawsRecorded;
+	Trail_Draw(desc, indexed ? desc.IndexCount : desc.VertexCount, game_vs, game_ps);
 	if (indexed)
 	{
 		CommandList->DrawIndexedInstanced(desc.IndexCount, 1, desc.StartIndex, desc.BaseVertex, 0);
@@ -5785,6 +5822,7 @@ bool DX12Device::Copy_Target_To_Texture(DX12TextureClass * dest, const tagRECT *
 
 	ID3D12Resource * source = TargetColor ? TargetColor->Peek_Resource() : BackBuffers[BackBufferIndex].Get();
 
+	Trail_Operation("copy of the picture into a texture");
 	// A render target that was never drawn into gets defined contents outside the copied rectangle.
 	Initialize_Target(dest);
 
@@ -5841,6 +5879,7 @@ void DX12Device::Drop_Scene_Look()
 
 void DX12Device::Mark_GPU_Time(const char * name)
 {
+	TrailPass = name;
 	if (!DX12Device_Stats || !Recording || !GPUTimeResults)
 	{
 		return;
