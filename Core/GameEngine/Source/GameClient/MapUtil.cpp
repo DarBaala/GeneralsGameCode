@@ -909,17 +909,25 @@ UnsignedInt getMapRulesCRC( const AsciiString& mapName, const MapMetaData& mapDa
 typedef std::set<UnicodeString, rts::less_than_nocase<UnicodeString>/**/> MapNameList;
 typedef std::map<UnicodeString, AsciiString> MapDisplayToFileNameList;
 
-static void buildMapListForNumPlayers(MapNameList &outMapNames, MapDisplayToFileNameList &outFileNames, Int numPlayers)
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The list takes maps with the same name and number of players for one. An own map called like one
+// of the game was missing, and so was one of two own maps. Now only the maps of this list count, and a second own map has its file name behind it.
+static void buildMapListForNumPlayers(MapNameList &outMapNames, MapDisplayToFileNameList &outFileNames, Int numPlayers, const AsciiString &mapDir, Bool isMultiplayer)
 {
 	MapCache::iterator it = TheMapCache->begin();
 
 	for (; it != TheMapCache->end(); ++it)
 	{
 		const MapMetaData &mapData = it->second;
-		if (mapData.m_numPlayers == numPlayers)
+		if (mapData.m_numPlayers == numPlayers && mapData.m_isMultiplayer == isMultiplayer && it->first.startsWithNoCase(mapDir.str()))
 		{
-			outMapNames.insert(it->second.m_displayName);
-			outFileNames[it->second.m_displayName] = it->first;
+			UnicodeString name = mapData.m_displayName;
+			if (!mapData.m_isOfficial && outMapNames.find(name) != outMapNames.end())
+			{
+				name.concat(L" - ");
+				name.concat(CommonMaps::getShownName(it->first.str()));
+			}
+			outMapNames.insert(name);
+			outFileNames[name] = it->first;
 		}
 	}
 }
@@ -966,16 +974,13 @@ static Bool addMapToMapListbox(
 	MapListBoxData& lbData,
 	const AsciiString& mapDir,
 	const AsciiString& mapName,
+	const UnicodeString& mapDisplayName,
 	const MapMetaData& mapMetaData)
 {
 	const Bool mapOk = mapName.startsWithNoCase(mapDir.str()) && lbData.isMultiplayer == mapMetaData.m_isMultiplayer && !mapMetaData.m_displayName.isEmpty();
 
 	if (mapOk)
 	{
-		UnicodeString mapDisplayName;
-		/// @todo: mapDisplayName = TheGameText->fetch(mapMetaData.m_displayName.str());
-		mapDisplayName = mapMetaData.m_displayName;
-
 		Int index = -1;
 		Int imageItemData = -1;
 		if (lbData.numColumns > 1 && mapMetaData.m_isMultiplayer)
@@ -1077,7 +1082,7 @@ static Bool addMapCollectionToMapListbox(
 		}
 		*/
 
-		const Bool ok = addMapToMapListbox(lbData, mapDir, mapCacheIt->first, mapCacheIt->second);
+		const Bool ok = addMapToMapListbox(lbData, mapDir, mapCacheIt->first, *mapNameIt, mapCacheIt->second);
 
 		if (!ok)
 			return false;
@@ -1135,7 +1140,7 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 
 	for (; curNumPlayersInMap <= MAX_SLOTS; ++curNumPlayersInMap)
 	{
-		buildMapListForNumPlayers(mapNames, fileNames, curNumPlayersInMap);
+		buildMapListForNumPlayers(mapNames, fileNames, curNumPlayersInMap, mapDir, isMultiplayer);
 
 		const Bool ok = addMapCollectionToMapListbox(lbData, mapDir, mapNames, fileNames);
 
