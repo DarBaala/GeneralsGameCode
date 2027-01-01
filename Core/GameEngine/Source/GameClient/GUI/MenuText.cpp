@@ -999,6 +999,8 @@ namespace
 			L"Open the support page in the browser?" }, // SUPPORT_QUESTION
 		{ L"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0431\u0440\u0430\u0443\u0437\u0435\u0440. \u0410\u0434\u0440\u0435\u0441 \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u044b: boosty.to/nmteg",
 			L"The browser could not be opened. The page is boosty.to/nmteg" }, // SUPPORT_NOT_OPENED
+		{ L"\u0421\u043f\u0430\u0441\u0438\u0431\u043e \u0437\u0430 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0443",
+			L"Thanks for the support" }, // SUPPORTERS
 		{ L"\u042f\u0437\u044b\u043a / Language",
 			L"Language / \u042f\u0437\u044b\u043a" }, // LANGUAGE
 		{ L"\u042f\u0437\u044b\u043a \u0442\u0435\u043a\u0441\u0442\u0430",

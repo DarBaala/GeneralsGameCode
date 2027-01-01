@@ -225,6 +225,8 @@ Source: "..\..\GeneralsMD\Code\Main\Generals.ico"; DestDir: "{app}\{#GameSub}"; 
 Source: "{#ShadersFile}"; DestDir: "{app}\{#GameSub}"; DestName: "Shaders.dat"; Flags: ignoreversion
 ; maps of players for the original game and for Contra. Not a *.big: the original game would load it, too
 Source: "{#MapsFile}"; DestDir: "{app}\{#GameSub}"; DestName: "NMTEG_Maps.ctr"; Flags: ignoreversion
+; the people who supported the project, for games without internet; the others read the current list from the repository
+Source: "..\..\supporters.txt"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 ; Visual C++ runtime beside the exe (app-local), so no separate runtime setup and no administrator rights are needed
 Source: "{#CrtDir}\msvcp140.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion
 Source: "{#CrtDir}\msvcp140_atomic_wait.dll"; DestDir: "{app}\{#GameSub}"; Flags: ignoreversion

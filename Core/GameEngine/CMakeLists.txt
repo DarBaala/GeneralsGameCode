@@ -226,6 +226,8 @@ set(GAMEENGINE_SRC
     Include/GameClient/LookAtXlat.h
     Include/GameClient/MapUtil.h
     Include/GameClient/MessageBox.h
+    Include/GameClient/Supporters.h
+    Include/GameClient/SupportersLogic.h
     Include/GameClient/SupportPage.h
     Include/GameClient/UpdateCheck.h
     Include/GameClient/UpdateLogic.h
@@ -858,6 +860,7 @@ set(GAMEENGINE_SRC
 #    Source/GameClient/GUI/GUICallbacks/Menus/WOLStatusMenu.cpp
 #    Source/GameClient/GUI/GUICallbacks/Menus/WOLWelcomeMenu.cpp
     Source/GameClient/GUI/GUICallbacks/MessageBox.cpp
+    Source/GameClient/Supporters.cpp
     Source/GameClient/SupportPage.cpp
     Source/GameClient/UpdateCheck.cpp
     Source/GameClient/GUI/GUICallbacks/ReplayControls.cpp
