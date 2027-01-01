@@ -579,14 +579,7 @@ void LANAPI::update()
 			{
 				if (m_currentGame->getIP(p) && m_currentGame->getPlayerLastHeard(p) + s_resendDelta*8 < now)
 				{
-					LANMessage msg;
-					fillInLANMessage( &msg );
-					UnicodeString theStr;
-					theStr.format(TheGameText->fetch("LAN:PlayerDropped"), m_currentGame->getPlayerName(p).str());
-					msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
-					wcslcpy(msg.name, m_currentGame->getPlayerName(p).str(), ARRAY_SIZE(msg.name));
-					handleRequestGameLeave(&msg, m_currentGame->getIP(p));
-					OnChat(UnicodeString::TheEmptyString, m_localIP, theStr, LANCHAT_SYSTEM);
+					dropLostPlayer(p);
 				}
 			}
 		}
@@ -758,6 +751,22 @@ void LANAPI::RequestGameLeave()
 		m_pendingAction = ACT_LEAVE;
 		m_expiration = timeGetTime() + LEAVE_TIMEOUT;
 	}
+}
+
+void LANAPI::dropLostPlayer(Int player)
+{
+	if (m_inLobby || !m_currentGame || m_currentGame->isGameInProgress() || !AmIHost() || player < 1 || player >= MAX_SLOTS
+			|| !m_currentGame->getSlot(player)->isHuman())
+		return;
+
+	LANMessage msg;
+	fillInLANMessage( &msg );
+	UnicodeString theStr;
+	theStr.format(TheGameText->fetch("LAN:PlayerDropped"), m_currentGame->getPlayerName(player).str());
+	msg.messageType = LANMessage::MSG_REQUEST_GAME_LEAVE;
+	wcslcpy(msg.name, m_currentGame->getPlayerName(player).str(), ARRAY_SIZE(msg.name));
+	handleRequestGameLeave(&msg, m_currentGame->getIP(player));
+	OnChat(UnicodeString::TheEmptyString, m_localIP, theStr, LANCHAT_SYSTEM);
 }
 
 void LANAPI::leaveGameOfLostHost()

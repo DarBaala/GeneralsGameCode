@@ -155,6 +155,7 @@ public:
 
 	Int getAverageFPS();
 	Int getSlotAverageFPS(Int slot);
+	Real getSlotLatency(Int slot) const { return slot >= 0 && slot < MAX_SLOTS ? m_latencyAverages[slot] : 0.0f; }	///< seconds, 0 = not known here (only the packet router hears it)
 
 #if defined(RTS_DEBUG)
 	void debugPrintConnectionCommands();

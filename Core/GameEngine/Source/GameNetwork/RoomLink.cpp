@@ -332,7 +332,9 @@ namespace
 				TerminateProcess(s_process, 1);
 			WaitForSingleObject(s_process, 1000);
 		}
-		closeHandle(s_job);	// kills what is left of it, including children of the helper
+		if (s_job != nullptr)
+			TerminateJobObject(s_job, 1);	// what is left of it, including children of the helper
+		closeHandle(s_job);
 		// The pipe threads own their pipe handles and close them when they end. A thread still stuck after its pipe broke is
 		// asked to stop its blocking call and then left alone (never TerminateThread: it might hold a queue lock); the next
 		// generation keeps it away from the queues of the next helper.
@@ -519,6 +521,9 @@ namespace
 				MatchLog::event("rooms: back in the room of the match");
 				s_recoverCode.clear();
 			}
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 Who comes into a room that is already its own (the last other player left at that moment)
+			// takes over the lock of the old owner as well. Counted as locked here, update() opens it; in a match it is locked again.
+			s_locked = me == owner && TheNetwork == nullptr;
 			MatchLog::event("rooms: in a room as number %d, owner %d", me, owner);
 			setState(STATE_IN_ROOM);
 			changed();
@@ -538,7 +543,7 @@ namespace
 				state = PEER_JOINED;
 			else if (strcmp(words[2], "connected") == 0)
 				state = (count >= 4 && strncmp(words[3], "relay", 5) == 0) ? PEER_RELAY : PEER_DIRECT;
-			else if (strcmp(words[2], "interrupted") == 0)
+			else if (strcmp(words[2], "interrupted") == 0 && state != PEER_LEFT)	// in a match the link of a player who left ends later
 				state = PEER_INTERRUPTED;
 			else if (strcmp(words[2], "left") == 0)
 				state = PEER_LEFT;
@@ -578,7 +583,10 @@ namespace
 				&& memcmp(pairs, s_meshPairs, sizeof(pairs[0]) * pairCount) == 0;
 			if (!same)
 			{
-				MatchLog::event("rooms: mesh %s, %d pairs without a link", ok ? "ok" : "wait", pairCount);
+				char names[200] = "";
+				for (Int i = 0, used = 0; i < pairCount && used < (Int)sizeof(names) - 8; ++i)
+					used += snprintf(names + used, sizeof(names) - used, "%s%d-%d", i == 0 ? ": " : ", ", pairs[i][0], pairs[i][1]);
+				MatchLog::event("rooms: mesh %s, %d pairs without a link%s", ok ? "ok" : "wait", pairCount, names);
 				s_meshKnown = TRUE;
 				s_meshOk = ok;
 				s_meshPairCount = pairCount;
@@ -745,17 +753,11 @@ namespace
 			*missing = GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
 			return FALSE;
 		}
-		// the helper and everything it starts end with the game, also when the game is killed
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 The helper ends by itself when its pipe to the game breaks, and leaves the room before.
+		// It was killed together with a crashed or killed game (KILL_ON_JOB_CLOSE), so the others kept a silent player for up to 13 seconds.
 		s_job = CreateJobObjectW(nullptr, nullptr);
-		if (s_job != nullptr)
-		{
-			JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
-			memset(&info, 0, sizeof(info));
-			info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-			if (!SetInformationJobObject(s_job, JobObjectExtendedLimitInformation, &info, sizeof(info))
-					|| !AssignProcessToJobObject(s_job, pi.hProcess))
-				closeHandle(s_job);
-		}
+		if (s_job != nullptr && !AssignProcessToJobObject(s_job, pi.hProcess))
+			closeHandle(s_job);
 		ResumeThread(pi.hThread);
 		CloseHandle(pi.hThread);
 		s_process = pi.hProcess;
@@ -997,6 +999,10 @@ void join(const AsciiString &code)
 		changed();
 		return;
 	}
+	// never the code itself: it opens the room
+	static char s_lastCode[40] = "";
+	MatchLog::event("rooms: a code of %d characters is tried%s", clean.getLength(), strcmp(clean.str(), s_lastCode) == 0 ? ", the same as before" : "");
+	strlcpy(s_lastCode, clean.str(), ARRAY_SIZE(s_lastCode));
 	AsciiString request;
 	request.format("join %s", clean.str());
 	if (s_state == STATE_STARTING)

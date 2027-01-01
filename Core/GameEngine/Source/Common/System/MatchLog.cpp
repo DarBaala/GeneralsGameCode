@@ -37,7 +37,7 @@
 namespace
 {
 	const int QUEUE_LINES = 512;					///< lines that can wait for the writer
-	const int LINE_SIZE = 480;						///< longest line, longer ones are cut
+	const int LINE_SIZE = 1200;						///< longest line, longer ones are cut
 	const int KEEP_RUNS = 20;							///< logs of this many runs are kept
 	const ULONGLONG KEEP_TOTAL_BYTES = 20ull << 20;	///< and together at most this much
 	const ULONGLONG FILE_PERIODIC_LIMIT = 4ull << 20;	///< above this the 10 s lines stop, events go on
