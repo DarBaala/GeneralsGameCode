@@ -54,6 +54,7 @@
 
 #include "Common/AddonCompat.h"
 #include "Common/GameChoice.h"
+#include "Common/GameLanguage.h"
 #include "Common/INI.h"
 #include "Common/Registry.h"
 #include "Common/FileSystem.h"
@@ -152,7 +153,7 @@ void GlobalLanguage::init()
 {
 	{
 		AsciiString fname;
-		fname.format("Data\\%s\\Language", GetRegistryLanguage().str());
+		fname.format("Data\\%s\\Language", GameLanguage::getTextFolder("Language.ini").str());
 
 		INI ini;
 		ini.loadFileDirectory( fname, INI_LOAD_OVERWRITE, nullptr );

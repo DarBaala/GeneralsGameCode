@@ -31,8 +31,26 @@
 
 #include <vector>
 
+class ArchiveFileSystem;
+
 namespace GameLanguage
 {
+	// ---- the edition: the language in which the game was bought, a folder below Data
+
+	/// Call once, when the archives of the game are open and those of mods are not. TheSuperHackers @bugfix DarBaala 01/01/2027
+	/// The registry was asked only. Without its value (or with an old one) an Italian game looked for English files and ended.
+	void findEdition(const ArchiveFileSystem &archives);
+	/// The value of the registry when the game has files for it, otherwise the language that the archives have. Before
+	/// findEdition it is the value of the registry.
+	const AsciiString &getEdition();
+	/// For the log: the edition and why it was taken.
+	const AsciiString &getEditionNote();
+	/// The folder for the texts and what belongs to them (fonts, keys, pictures with words). The Russian archive and Contra keep
+	/// theirs below Data\English in every edition.
+	const AsciiString &getTextFolder();
+	/// The same, or the edition when only that has this file.
+	const AsciiString &getTextFolder(const Char *file);
+
 	// ---- texts
 
 	/// What Options.ini says, 1: Russian, 0: the language of the game, -1: nothing. Without a choice it is Russian if that is there.

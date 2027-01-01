@@ -44,7 +44,8 @@ Bool GetStringFromRegistry(AsciiString path, AsciiString key, AsciiString& val);
 	*/
 Bool GetUnsignedIntFromRegistry(AsciiString path, AsciiString key, UnsignedInt& val);
 
-AsciiString GetRegistryLanguage(); // convenience function
+// "english" without a value in the registry. For the files of the game ask GameLanguage, it knows which language is really there.
+AsciiString GetRegistryLanguage(Bool *isSet = nullptr);
 AsciiString GetRegistryGameName(); // convenience function
 UnsignedInt GetRegistryVersion(); // convenience function
 UnsignedInt GetRegistryMapPackVersion(); // convenience function

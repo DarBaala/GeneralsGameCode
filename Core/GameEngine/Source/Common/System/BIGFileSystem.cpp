@@ -168,6 +168,7 @@ void BIGFileSystem::init() {
 	{
 		if (loadArchiveFilesFromList(listFile))
 		{
+			GameLanguage::findEdition(*this);
 			loadVoiceArchives();
 			return;
 		}
@@ -198,6 +199,7 @@ void BIGFileSystem::init() {
         loadArchiveFilesFromDirectory(generalsDir, "*.big");
     }
 #endif
+	GameLanguage::findEdition(*this);
 	loadVoiceArchives();
 }
 

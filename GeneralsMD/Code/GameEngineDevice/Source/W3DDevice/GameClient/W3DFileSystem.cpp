@@ -43,6 +43,7 @@
 #include "Common/ArchiveFile.h"
 #include "Common/Debug.h"
 #include "Common/file.h"
+#include "Common/GameLanguage.h"
 #include "Common/ArchiveFileSystem.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -154,15 +155,17 @@ static Bool isHiddenByModPicture( char const *filename )
 	if( extension == nullptr )
 		return FALSE;
 
-	char localized[_MAX_PATH];
-	snprintf( localized, ARRAY_SIZE(localized), "Data/%s/Art/Textures/", GetRegistryLanguage().str() );
-	const char *folders[] = { localized, TGA_DIR_PATH };
+	char localized[_MAX_PATH], edition[_MAX_PATH];
+	snprintf( localized, ARRAY_SIZE(localized), "Data/%s/Art/Textures/", GameLanguage::getTextFolder().str() );
+	snprintf( edition, ARRAY_SIZE(edition), "Data/%s/Art/Textures/", GameLanguage::getEdition().str() );
+	const char *folders[] = { TGA_DIR_PATH, localized, edition };
+	const int count = stricmp( localized, edition ) == 0 ? 2 : 3;
 
 	Bool modHasTga = FALSE;
-	for( const char *folder : folders )
+	for( int i = 0; i < count; ++i )
 	{
 		char path[_MAX_PATH];
-		if( snprintf( path, ARRAY_SIZE(path), "%s%s", folder, name ) >= (int)ARRAY_SIZE(path) )
+		if( snprintf( path, ARRAY_SIZE(path), "%s%s", folders[i], name ) >= (int)ARRAY_SIZE(path) )
 			return FALSE;
 		if( TheArchiveFileSystem->isModFile( path ) )
 			return FALSE;	// the mod has this .dds itself
@@ -211,8 +214,9 @@ char const * GameFileClass::Set_Name( char const *filename )
 	// We need to be able to grab w3d's from a localization dir, since Germany hates exploding people units.
 	if( fileType == FILE_TYPE_W3D )
 	{
+		// always the ones of the edition, whatever language the texts have
 		static const char *localizedPathFormat = "Data/%s/Art/W3D/";
-		sprintf(m_filePath,localizedPathFormat, GetRegistryLanguage().str());
+		sprintf(m_filePath,localizedPathFormat, GameLanguage::getEdition().str());
 		strlcat(m_filePath, filename, ARRAY_SIZE(m_filePath));
 
 	}
@@ -220,8 +224,16 @@ char const * GameFileClass::Set_Name( char const *filename )
 	else if( isImageFileType(fileType) )
 	{
 		static const char *localizedPathFormat = "Data/%s/Art/Textures/";
-		sprintf(m_filePath,localizedPathFormat, GetRegistryLanguage().str());
+		const AsciiString &textFolder = GameLanguage::getTextFolder();
+		sprintf(m_filePath,localizedPathFormat, textFolder.str());
 		strlcat(m_filePath, filename, ARRAY_SIZE(m_filePath));
+
+		// Russian texts or Contra in another edition than the English one: what they do not bring is taken from the edition.
+		if( textFolder.compareNoCase( GameLanguage::getEdition() ) != 0 && !TheFileSystem->doesFileExist( m_filePath ) )
+		{
+			sprintf(m_filePath,localizedPathFormat, GameLanguage::getEdition().str());
+			strlcat(m_filePath, filename, ARRAY_SIZE(m_filePath));
+		}
 
 	}
 
