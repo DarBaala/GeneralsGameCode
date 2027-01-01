@@ -22,6 +22,7 @@ set(WW3D2_SRC
     Backend/DX12/dx12gameshaders.h
     Backend/DX12/dx12resource.cpp
     Backend/DX12/dx12resource.h
+    Backend/DX12/dx12trail.h
     Backend/DX12/dx12shaders.h
     Backend/DX12/dx12shaders_terrain.cpp
     Backend/DX12/dx12shaders_trees.cpp

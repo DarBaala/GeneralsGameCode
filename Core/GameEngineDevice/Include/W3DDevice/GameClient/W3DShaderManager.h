@@ -111,6 +111,8 @@ public:
 	static void endRenderToTexture(); ///< Ends render to texture; the image is in getRenderTargetTexture().
 	///The texture the filter effects render into between startRenderToTexture() and endRenderToTexture().
 	static TextureClass * getRenderTargetTexture() { return m_renderTargetTexture; }
+	static Bool updateRenderTargetTexture();	///<Direct3D 12 mode: (re)creates m_renderTargetTexture at the back buffer size.
+	static void setFilterTextureStates();	///< How the filters read that texture in stage 0.
 	static Bool isRenderingToTexture() {return m_renderingToTexture; }
 	static void drawViewport(Int color);	///<draws 2 triangles covering the current tactical viewport
 
@@ -128,7 +130,6 @@ protected:
 	static Bool m_renderingToTexture;
 	static TextureClass *m_renderTargetTexture;	///<Direct3D 12 mode: texture into which rendering will be redirected.
 
-	static Bool updateRenderTargetTexture();	///<Direct3D 12 mode: (re)creates m_renderTargetTexture at the back buffer size.
 
 };
 

@@ -359,6 +359,36 @@ DX12TextureClass::DX12TextureClass() :
 	NeedsInitialClear(false),
 	QueuedForUpload(false)
 {
+	memset(ShortName, 0, sizeof(ShortName));
+}
+
+// The first name stays: the same texture can stand for many (the missing one).
+void DX12TextureClass::Set_Name(const char * name)
+{
+	if (name == nullptr || name[0] == '\0' || ShortName[0] != '\0')
+	{
+		return;
+	}
+	// Only the file: a path could hold the name of a user.
+	for (const char * c = name; *c; ++c)
+	{
+		if (*c == '\\' || *c == '/')
+		{
+			name = c + 1;
+		}
+	}
+	strncpy(ShortName, name, sizeof(ShortName) - 1);
+	if (Resource)
+	{
+		wchar_t wide[64];
+		unsigned i = 0;
+		for (; name[i] != '\0' && i + 1 < sizeof(wide) / sizeof(wide[0]); ++i)
+		{
+			wide[i] = (unsigned char)name[i];
+		}
+		wide[i] = L'\0';
+		Resource->SetName(wide);
+	}
 }
 
 DX12TextureClass::~DX12TextureClass()

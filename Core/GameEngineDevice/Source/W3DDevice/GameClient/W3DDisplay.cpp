@@ -1099,6 +1099,7 @@ void W3DDisplay::init()
 		// TheSuperHackers @feature The shader cache lives in the user data folder (-userDataDir included).
 		DX12Device_Set_User_Data_Directory(TheGlobalData->getPath_UserData().str());
 		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
+		CrashRecord::setDeviceTrailFunction(&DX12Device_Get_Crash_Trail);
 		FrameShots::setRemoveDeviceFunction(&DX12Device::Test_Remove_Device);
 		CrashRecord::setDisplayRestoreFunction(&DX8Wrapper::Restore_Display_Mode_After_Crash);
 		if (const char *test = FrameShots::getStartTest())

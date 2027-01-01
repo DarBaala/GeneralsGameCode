@@ -1744,6 +1744,7 @@ void DX8TextureCategoryClass::Render()
 			continue;
 		}
 
+		DX12Device_Trail_Object = mesh->Get_Name();
 		SNAPSHOT_SAY(("mesh = %s",mesh->Get_Name()));
 
 		#ifdef WWDEBUG
@@ -1954,6 +1955,7 @@ void DX8TextureCategoryClass::Render()
 		delete prt;
 		prt = next_prt;
 	}
+	DX12Device_Trail_Object = nullptr;
 
 	if (!renderTasksRemaining)
 	{
