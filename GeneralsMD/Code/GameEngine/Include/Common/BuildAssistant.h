@@ -162,6 +162,9 @@ public:
 																								 UnsignedInt options,
 																								 Player *thePlayer);
 
+	/// moves a place that is taken by a building of the builder's side beside it, FALSE when nothing was changed
+	Bool moveBesideOwnStructures( Coord3D *pos, const ThingTemplate *what, Real angle, const Object *builder, Player *player );
+
 	/// Adds bib highlighting for this location.
 	virtual void addBibs( const Coord3D *worldPos,
 																	const ThingTemplate *build );
@@ -191,6 +194,9 @@ public:
 	void xferTheSellList(Xfer *xfer );
 
 protected:
+
+	/// would 'what' stand on a building of the builder's side? 'scale' changes the size of its footprint for the test
+	Bool isOnOwnStructure( const Coord3D *pos, const ThingTemplate *what, Real angle, const Object *builder, Real scale );
 
 	/// some objects will be "cleared" automatically when constructing
 	Bool isRemovableForConstruction( Object *obj );

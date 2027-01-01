@@ -1103,6 +1103,89 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 }
 
 //-------------------------------------------------------------------------------------------------
+/** TheSuperHackers @bugfix Would 'what' stand on a building, or a building site, of the builder or its allies? */
+//-------------------------------------------------------------------------------------------------
+Bool BuildAssistant::isOnOwnStructure( const Coord3D *pos, const ThingTemplate *what, Real angle, const Object *builder, Real scale )
+{
+	GeometryInfo footprint = what->getTemplateGeometryInfo();
+	footprint.setMajorRadius( footprint.getMajorRadius() * scale );
+	footprint.setMinorRadius( footprint.getMinorRadius() * scale );
+
+	ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions( pos, footprint, angle );
+	MemoryPoolObjectHolder hold(iter);
+	for( Object *them = iter->first(); them; them = iter->next() )
+	{
+		if( !them->isKindOf( KINDOF_STRUCTURE ) || !them->isKindOf( KINDOF_IMMOBILE ) || them->isKindOf( KINDOF_MINE ) || them->isKindOf( KINDOF_INERT ) )
+			continue;
+		if( them->isEffectivelyDead() || builder->getRelationship( them ) != ALLIES )
+			continue;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** TheSuperHackers @bugfix The computer player may build anywhere, and where it found no place, or a script sent one dozer after
+	* the other to the same waypoint, it built on top of its own building. This finds the closest free place beside it. The rules for
+	* a place get weaker in three steps, because a building must not be lost only for a dozer that is locked in. */
+//-------------------------------------------------------------------------------------------------
+Bool BuildAssistant::moveBesideOwnStructures( Coord3D *pos, const ThingTemplate *what, Real angle, const Object *builder, Player *player )
+{
+	const AIUpdateInterface *ai = builder ? builder->getAIUpdateInterface() : nullptr;
+	if( ai == nullptr || what == nullptr || !what->isKindOf( KINDOF_STRUCTURE ) )
+		return FALSE;
+
+	// Buildings of a map often stand so close that their edges touch, they come back to their own place.
+	const Real TOUCHING = 0.85f;
+	Coord3D place = *pos;
+	place.z = TheTerrainLogic->getGroundHeight( place.x, place.y );
+	if( !isOnOwnStructure( &place, what, angle, builder, TOUCHING ) )
+		return FALSE;
+
+	const Int STEP = 2 * PATHFIND_CELL_SIZE;
+	const Int RINGS = 30;
+	Bool found = FALSE;
+	for( Int pass = 0; pass < 3 && !found; ++pass )
+	{
+		for( Int ring = 1; ring <= RINGS && !found; ++ring )
+		{
+			for( Int i = 0; i < 8 * ring && !found; ++i )
+			{
+				// once around the square: below, above, left, right
+				const Int side = i / (2 * ring);
+				const Int along = i % (2 * ring) - ring;
+				const Int across = (side & 1) ? ring : -ring;
+				const Int turned = (side == 1 || side == 2) ? -along : along; // every corner once
+				place.x = pos->x + (side < 2 ? turned : across) * STEP;
+				place.y = pos->y + (side < 2 ? across : turned) * STEP;
+				place.z = TheTerrainLogic->getGroundHeight( place.x, place.y );
+
+				if( pass == 0 )
+				{
+					// the same rules as for every other building
+					found = isLocationLegalToBuild( &place, what, angle, CLEAR_PATH | TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP, builder, player ) == LBC_OK;
+					continue;
+				}
+
+				// without the room around it that is kept free for exits, at last also where this dozer cannot drive at the moment
+				found = !isOnOwnStructure( &place, what, angle, builder, 1.0f )
+					&& isLocationLegalToBuild( &place, what, angle, NO_ENEMY_OBJECT_OVERLAP, builder, player ) == LBC_OK
+					&& isLocationLegalToBuild( &place, what, angle, TERRAIN_RESTRICTIONS, builder, player ) == LBC_OK
+					&& (pass == 1 ? ai->isQuickPathAvailable( &place )
+						: TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(), pos, &place ));
+			}
+		}
+	}
+	TheTerrainVisual->removeAllBibs();	// isLocationLegalToBuild adds bib feedback
+
+	if( !found )
+		return FALSE;
+	pos->x = place.x;
+	pos->y = place.y;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Adds bibs to structures near to worldPos */
 //-------------------------------------------------------------------------------------------------
 void BuildAssistant::addBibs(const Coord3D *worldPos,

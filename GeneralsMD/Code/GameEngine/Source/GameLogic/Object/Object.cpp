@@ -5923,8 +5923,17 @@ void Object::doCommandButtonAtPosition( const CommandButton *commandButton, cons
 				break;
 
 			case GUI_COMMAND_DOZER_CONSTRUCT:
-				TheBuildAssistant->buildObjectNow( this, commandButton->getThingTemplate(), pos, 0.0f, getControllingPlayer() );
+			{
+				Coord3D place = *pos;
+#if !RETAIL_COMPATIBLE_CRC
+				// TheSuperHackers @bugfix A script can send one dozer after the other to the same waypoint, and each of them built on top of
+				// the building of the one before (the nuclear missiles of General Kwai).
+				if( getControllingPlayer() && getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER )
+					TheBuildAssistant->moveBesideOwnStructures( &place, commandButton->getThingTemplate(), 0.0f, this, getControllingPlayer() );
+#endif
+				TheBuildAssistant->buildObjectNow( this, commandButton->getThingTemplate(), &place, 0.0f, getControllingPlayer() );
 				return;
+			}
 
 			case GUI_COMMAND_FIRE_WEAPON:
 				if( ai )
