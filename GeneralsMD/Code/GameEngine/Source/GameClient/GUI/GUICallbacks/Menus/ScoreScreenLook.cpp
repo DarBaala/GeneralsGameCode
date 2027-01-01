@@ -184,9 +184,9 @@ namespace
 		{
 			const Color color = isVictory ? (Color)MenuStyle::ACCENT : DEFEAT;
 			page.glow(200.0f, -60.0f, 2000.0f, 660.0f, MenuStyle::fade(color, 0.28f));
-			// the ring of the emblem is the middle 88 units of the picture, the wings reach out
-			page.picture(isVictory ? MenuStyle::PICTURE_VICTORY : MenuStyle::PICTURE_DEFEAT, LEFT + 44.0f - 98.0f, TITLE_MIDDLE - 65.0f, 196.0f, 130.0f);
-			page.text(getText(isVictory ? MenuText::SCORE_VICTORY : MenuText::SCORE_DEFEAT), LEFT + 154.0f, top, 700.0f, 88.0f, 64.0f, MenuStyle::SEMIBOLD, color);
+			// the star is the middle 106 x 100 units of the picture, the rest is empty
+			page.picture(isVictory ? MenuStyle::PICTURE_VICTORY : MenuStyle::PICTURE_DEFEAT, LEFT + 53.0f - 98.0f, TITLE_MIDDLE - 65.0f, 196.0f, 130.0f);
+			page.text(getText(isVictory ? MenuText::SCORE_VICTORY : MenuText::SCORE_DEFEAT), LEFT + 136.0f, top, 700.0f, 88.0f, 64.0f, MenuStyle::SEMIBOLD, color);
 		}
 		page.text(getMatchLine(), LEFT + 700.0f, top, WIDTH - 700.0f, 88.0f, 24.0f, MenuStyle::REGULAR, MenuStyle::TEXT, MenuStyle::RIGHT);
 	}
