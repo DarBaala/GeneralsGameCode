@@ -28,6 +28,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/CommonMaps.h"
 #include "Common/CRCDebug.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
@@ -630,80 +631,44 @@ void GameInfo::setMap( AsciiString mapName )
 	}
 }
 
+// TheSuperHackers @feature DarBaala 01/01/2027 The checksum of the room is the one of the .map alone. A map.ini changes the rules of the
+// match, and Contra players can have another one in Contra\Maps than in the common folder. So a guest takes such a map from the host,
+// as before the common folder was read, and the received files go to Contra\Maps.
+static Bool hasUnknownRules( const AsciiString &mapName, Int hostContentsMask )
+{
+	const Int RULES_MASK = 4 | 16;	// map.ini, solo.ini
+	if (!CommonMaps::isInCommonFolder(mapName.str()))
+		return FALSE;
+	return (hostContentsMask & RULES_MASK) != 0 || TheFileSystem->doesFileExist(GetINIFromMap(mapName).str())
+		|| TheFileSystem->doesFileExist(GetSoloINIFromMap(mapName).str());
+}
+
+void GameInfo::updateLocalMapAvailability()
+{
+	if (!TheMapCache || !m_inGame || getLocalSlotNum() < 0)
+		return;
+
+	const MapMetaData *mapData = TheMapCache->findMap(m_mapName);
+	const Bool isSameMap = mapData != nullptr && mapData->m_CRC == m_mapCRC;
+	getSlot(getLocalSlotNum())->setMapAvailability(isSameMap && (amIHost() || !hasUnknownRules(m_mapName, m_mapMask)));
+}
+
 void GameInfo::setMapContentsMask( Int mask )
 {
 	m_mapMask = mask;
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setMapCRC( UnsignedInt mapCRC )
 {
 	m_mapCRC = mapCRC;
-	if (!TheMapCache)
-		return;
-
-	// check the map cache
-	if (m_inGame && getLocalSlotNum() >= 0)
-	{
-		//TheMapCache->updateCache();
-		AsciiString lowerMap = m_mapName;
-		lowerMap.toLower();
-		//DEBUG_LOG(("GameInfo::setMapCRC - looking for map file \"%s\" in the map cache", lowerMap.str()));
-		std::map<AsciiString, MapMetaData>::iterator it = TheMapCache->find(lowerMap);
-		if (it == TheMapCache->end())
-		{
-			/*
-			DEBUG_LOG(("GameInfo::setMapCRC - could not find map file."));
-			it = TheMapCache->begin();
-			while (it != TheMapCache->end())
-			{
-				DEBUG_LOG(("\t\"%s\"", it->first.str()));
-				++it;
-			}
-			*/
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else if (m_mapCRC != it->second.m_CRC)
-		{
-			DEBUG_LOG(("GameInfo::setMapCRC - map CRC's do not match (%X/%X).", m_mapCRC, it->second.m_CRC));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else
-		{
-			//DEBUG_LOG(("GameInfo::setMapCRC - map CRC's match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(true);
-		}
-	}
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setMapSize( UnsignedInt mapSize )
 {
 	m_mapSize = mapSize;
-	if (!TheMapCache)
-		return;
-
-	// check the map cache
-	if (m_inGame && getLocalSlotNum() >= 0)
-	{
-		//TheMapCache->updateCache();
-		AsciiString lowerMap = m_mapName;
-		lowerMap.toLower();
-		std::map<AsciiString, MapMetaData>::iterator it = TheMapCache->find(lowerMap);
-		if (it == TheMapCache->end())
-		{
-			DEBUG_LOG(("GameInfo::setMapSize - could not find map file."));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else if (m_mapCRC != it->second.m_CRC)
-		{
-			DEBUG_LOG(("GameInfo::setMapSize - map CRC's do not match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(false);
-		}
-		else
-		{
-			//DEBUG_LOG(("GameInfo::setMapSize - map CRC's match."));
-			getSlot(getLocalSlotNum())->setMapAvailability(true);
-		}
-	}
+	updateLocalMapAvailability();
 }
 
 void GameInfo::setSeed( Int seed )

@@ -32,6 +32,7 @@
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
+#include "Common/CommonMaps.h"
 #include "Common/CRCDebug.h"
 #include "Common/CrashRecord.h"
 #include "Common/MatchLog.h"
@@ -1152,7 +1153,8 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 {
 	// TheSuperHackers @feature A map or a save loads: the watchdog of the main thread waits longer meanwhile.
 	CrashRecord::setLoading(true);
-	MatchLog::event("map loads: %s%s", TheGlobalData->m_mapName.str(), loadingSaveGame ? " (from a save)" : "");
+	MatchLog::event("map loads: %s%s", TheGlobalData->m_mapName.str(), loadingSaveGame ? " (from a save)"
+		: CommonMaps::isInCommonFolder(TheGlobalData->m_mapName.str()) ? " (from the common folder of maps)" : "");
 	FrameProfile::loadBegin();
 	try
 	{

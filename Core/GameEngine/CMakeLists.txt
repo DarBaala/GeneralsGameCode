@@ -21,6 +21,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/BorderColors.h
 #    Include/Common/BuildAssistant.h
     Include/Common/ClassicMap.h
+    Include/Common/CommonMaps.h
 #    Include/Common/ClientUpdateModule.h
     Include/Common/CommandLine.h
     Include/Common/crc.h
@@ -613,6 +614,7 @@ set(GAMEENGINE_SRC
     Source/Common/Bezier/BezierSegment.cpp
 #    Source/Common/BitFlags.cpp
     Source/Common/CommandLine.cpp
+    Source/Common/CommonMaps.cpp
     Source/Common/crc.cpp
     Source/Common/CRCDebug.cpp
     Source/Common/DamageFX.cpp

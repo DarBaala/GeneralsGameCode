@@ -50,6 +50,7 @@
 #include "Common/FileSystem.h"
 
 #include "Common/ArchiveFileSystem.h"
+#include "Common/CommonMaps.h"
 #include "Common/GameAudio.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/PerfTimer.h"
@@ -209,6 +210,11 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	USE_PERF_TIMER(FileSystem)
 	File *file = nullptr;
 
+	// A map of the common folder has its name in the folder of Contra. Only reading goes there.
+	Char commonName[_MAX_PATH];
+	if ((access & File::WRITE) == 0)
+		filename = CommonMaps::findFile(filename, commonName);
+
 #if ENABLE_FILESYSTEM_EXISTENCE_CACHE
 	Char keyBuffer[_MAX_PATH];
 	const Char* key = getFileExistKey(keyBuffer, ARRAY_SIZE(keyBuffer), filename);
@@ -268,6 +274,9 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 Bool FileSystem::doesFileExist(const Char *filename, FileInstance instance) const
 {
 	USE_PERF_TIMER(FileSystem)
+
+	Char commonName[_MAX_PATH];
+	filename = CommonMaps::findFile(filename, commonName);
 
 #if ENABLE_FILESYSTEM_EXISTENCE_CACHE
 	Char keyBuffer[_MAX_PATH];
@@ -348,6 +357,12 @@ Bool FileSystem::getFileInfo(const AsciiString& filename, FileInfo *fileInfo, Fi
 		return FALSE;
 	}
 	memset(fileInfo, 0, sizeof(*fileInfo));
+
+	Char commonName[_MAX_PATH];
+	const Char *realName = CommonMaps::findFile(filename.str(), commonName);
+	if (realName != filename.str()) {
+		return instance == 0 && TheLocalFileSystem->getFileInfo(realName, fileInfo);
+	}
 
 	if (!TheArchiveFileSystem->isModFile(filename.str()) && TheLocalFileSystem->getFileInfo(filename, fileInfo)) {
 		if (instance == 0) {

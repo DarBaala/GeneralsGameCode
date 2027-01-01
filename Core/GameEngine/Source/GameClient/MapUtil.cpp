@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ClassicMap.h"
+#include "Common/CommonMaps.h"
 #include "Common/crc.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
@@ -593,6 +594,8 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 	filenamepattern.format("*.%s", getMapExtension().str());
 
 	TheFileSystem->getFileListInDirectory(toplevelPattern, filenamepattern, filepathList, TRUE);
+	if (!isOfficial)
+		CommonMaps::addFiles(filenamepattern, filepathList);
 
 	filepathIt = filepathList.begin();
 
@@ -657,7 +660,11 @@ Bool MapCache::addMap(
 		// Found the map in our cache. Check to see if it has changed.
 		const MapMetaData& md = it->second;
 
-		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0)
+		// A map in two folders can change its place, and two files of the same size are not the same map.
+		const Bool isSameFile = isOfficial || !CommonMaps::isActive()
+			|| (md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
+
+		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0 && isSameFile)
 		{
 			// Force a lookup so that we don't display the English localization in all builds.
 			if (md.m_nameLookupTag.isEmpty())

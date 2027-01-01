@@ -242,6 +242,7 @@ public:
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
 protected:
+	void updateLocalMapAvailability();							///< Compares the map of the room with the one of this player
 	Int m_preorderMask;
 	Int m_crcInterval;
 	Bool m_inGame;

@@ -30,6 +30,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/CommonMaps.h"
 #include "Common/FrameShots.h"
 #include "Common/GameEngine.h"
 #include "Common/GameState.h"
@@ -127,7 +128,8 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Int
 	if (isHost)
 	{
 		Int size = 0;
-		File *file = TheLocalFileSystem->openFile(filename.str());
+		char commonName[_MAX_PATH];
+		File *file = TheLocalFileSystem->openFile(CommonMaps::findFile(filename.str(), commonName));
 		if (file != nullptr)
 		{
 			size = file->size();

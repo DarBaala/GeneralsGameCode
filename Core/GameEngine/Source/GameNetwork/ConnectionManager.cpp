@@ -30,6 +30,7 @@
 #include "Compression.h"
 #include "WWLib/strtok_r.h"
 #include "Common/AudioEventRTS.h"
+#include "Common/CommonMaps.h"
 #include "Common/CRCDebug.h"
 #include "Common/Debug.h"
 #include "Common/file.h"
@@ -2651,7 +2652,8 @@ void ConnectionManager::sendDisconnectChat(UnicodeString text) {
 
 UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte playerMask)
 {
-	File *theFile = TheLocalFileSystem->openFile(path.str());
+	char commonName[_MAX_PATH];
+	File *theFile = TheLocalFileSystem->openFile(CommonMaps::findFile(path.str(), commonName));
 	if (!theFile || !theFile->size())
 	{
 		UnicodeString log;
@@ -2693,7 +2695,8 @@ UnsignedShort ConnectionManager::sendFileAnnounce(AsciiString path, UnsignedByte
 
 void ConnectionManager::sendFile(AsciiString path, UnsignedByte playerMask, UnsignedShort commandID)
 {
-	File *theFile = TheLocalFileSystem->openFile(path.str());
+	char commonName[_MAX_PATH];
+	File *theFile = TheLocalFileSystem->openFile(CommonMaps::findFile(path.str(), commonName));
 	if (!theFile || !theFile->size())
 	{
 		UnicodeString log;

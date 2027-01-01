@@ -21,6 +21,7 @@
 #include "Common/GameChoice.h"
 
 #include "Common/CommandLine.h"
+#include "Common/CommonMaps.h"
 #include "Common/GameLanguage.h"
 #include "Common/GlobalData.h"
 #include "Common/MatchLog.h"
@@ -732,6 +733,7 @@ void apply()
 	CopyFileA(from.str(), to.str(), TRUE);
 
 	TheWritableGlobalData->setPath_UserData(dir);
+	CommonMaps::init(dir.str(), s_commonDir);
 }
 
 const char *getCommonUserDataDir()
