@@ -839,6 +839,19 @@ Bool isCovering(Int x, Int y)
 	return window != nullptr && window->winPointInWindow(x, y);
 }
 
+Int getFreeBottom(Int left, Int right, Int bottom)
+{
+	if (TheControlBar == nullptr || !TheControlBar->isPurchaseScienceVisible())
+		return bottom;
+	GameWindow *window = TheWindowManager->winGetWindowFromId(nullptr, NAMEKEY("GeneralsExpPoints.wnd:GenExpParent"));
+	if (window == nullptr)
+		return bottom;
+	Int x, y, width, height;
+	window->winGetScreenPosition(&x, &y);
+	window->winGetSize(&width, &height);
+	return right <= x || left >= x + width ? bottom : min(bottom, y);
+}
+
 void forget()
 {
 	s_isPrepared = FALSE;

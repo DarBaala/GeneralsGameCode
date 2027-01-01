@@ -32,6 +32,8 @@ namespace BattlePoints
 	void arrange(GameWindow *window);
 	/// The open window hides this place of the screen.
 	Bool isCovering(Int x, Int y);
+	/// Something between these edges of the screen that wants to reach down to bottom has to end here, above the open window.
+	Int getFreeBottom(Int left, Int right, Int bottom);
 	/// The windows have their old places and drawing again.
 	void forget();
 }
