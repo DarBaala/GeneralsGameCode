@@ -452,8 +452,10 @@ Int LocalFile::readChar()
 
 	Int ret = read( &character, sizeof(character) );
 
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The last letter of the Cyrillic code page has the value of EOF as a signed char. A
+	// recording of a map with it in the name was cut off there and could not be played.
 	if (ret == sizeof(character))
-		return (Int)character;
+		return (Int)(UnsignedByte)character;
 
 	return EOF;
 }
