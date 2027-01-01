@@ -594,9 +594,10 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 	AsciiString filenamepattern;
 	filenamepattern.format("*.%s", getMapExtension().str());
 
-	TheFileSystem->getFileListInDirectory(toplevelPattern, filenamepattern, filepathList, TRUE);
-	if (!isOfficial)
-		CommonMaps::addFiles(filenamepattern, filepathList);
+	if (isOfficial || !CommonMaps::isActive())
+		TheFileSystem->getFileListInDirectory(toplevelPattern, filenamepattern, filepathList, TRUE);
+	else
+		CommonMaps::findMaps(filepathList);
 
 	filepathIt = filepathList.begin();
 
@@ -634,6 +635,8 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 		if (!TheFileSystem->getFileInfo(*filepathIt, &fileInfo))
 		{
 			DEBUG_CRASH(("Could not get file info for map %s", filepathIt->str()));
+			if (!isOfficial)
+				CommonMaps::logSkipped(filepathIt->str(), "the file cannot be opened");
 			continue;
 		}
 
