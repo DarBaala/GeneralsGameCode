@@ -81,6 +81,7 @@ bool DX12Device::Requested = false;
 ID3D12Device * DX12Device::Device = nullptr;
 unsigned DX12Device::Width = 0;
 unsigned DX12Device::Height = 0;
+bool DX12Device::WaitForScreen = false;
 unsigned long long DX12Device::FrameNumber = 0;
 
 namespace
@@ -4944,7 +4945,8 @@ void DX12Device::Submit_Frame(bool present)
 		// Report each new Present error once instead of every frame.
 		static HRESULT last_present_error = S_OK;
 		const UINT64 present_start = Query_Ticks();
-		hr = SwapChain->Present(0, 0);
+		hr = SwapChain->Present(WaitForScreen ? 1 : 0, 0);
+		WaitForScreen = false;
 		DX12Device_Counters.PresentTicks += Query_Ticks() - present_start;
 		if (FAILED(hr) && hr != last_present_error)
 		{

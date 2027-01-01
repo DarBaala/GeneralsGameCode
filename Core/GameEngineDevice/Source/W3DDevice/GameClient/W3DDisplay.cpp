@@ -2552,6 +2552,8 @@ AGAIN:
 				}
 #endif
 				// render is all done!
+				if (TheFramePacer->takeWaitForScreen())
+					DX12Device::Wait_For_Screen_Once();
 				{ FrameProfile::Scope profile(FrameProfile::STAGE_PRESENT); WW3D::End_Render(); }
 				if (s_isStarting && (TheShell->getScreenCount() > 0 || TheGameLogic->isInGame()))
 				{

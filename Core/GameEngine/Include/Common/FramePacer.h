@@ -36,6 +36,7 @@ public:
 	};
 
 	enum { WaitingFps = 30 }; ///< frame rate limit while the match waits for players
+	enum { SyncScreenTime = 10 * 1000, SyncPauseTime = 10 * 1000 }; ///< milliseconds: how often the rate of the screen is read; how long no picture waits after it took too long
 	enum { HeadlessNetworkFps = 120 }; ///< loop limit of a headless copy in a network match at real speed
 
 	FramePacer();
@@ -56,6 +57,10 @@ public:
 	Bool isMatchRenderLimitDisabled() const;
 	Bool isScriptFastForward() const; ///< Returns whether a script or the tactical view fast forwards the game time.
 	Int  getActualFramesPerSecondLimit() const; ///< Get the actual update fps limit. Outside of network games it is raised to the logic time scale fps.
+
+	/// TheSuperHackers @feature DarBaala 31/12/2026 Vertical sync (Options.ini VerticalSync): the picture that is drawn now waits for the
+	/// screen. TRUE once per update, so loading screens and movies with their own loop never wait. See updateVerticalSync.
+	Bool takeWaitForScreen();
 
 	Real getUpdateTime() const; ///< Get the last update delta time in seconds.
 	Real getUpdateFps() const; ///< Get the last update fps.
@@ -82,6 +87,10 @@ public:
 
 protected:
 
+	void updateVerticalSync();
+	Bool isRenderLimitAllowed() const; ///< Not while the game runs as fast as it can.
+	Int getNeededUpdateFps() const; ///< So many updates per second the game speed needs, because an update does one logic frame at most.
+
 	FrameRateLimit m_frameRateLimit;
 
 	Int m_maxFPS; ///< Maximum frames per second for rendering
@@ -97,6 +106,18 @@ protected:
 	Bool m_enableLogicTimeScale;
 	Bool m_isTimeFrozen;
 	Bool m_isGameHalted;
+
+	Int m_syncFps; ///< Vertical sync: the rate of the screen, 0 while it is off or cannot be used
+	Bool m_waitForScreen; ///< the next picture waits
+	Int m_syncWaits; ///< pictures of this second that waited
+	Int m_syncUpdates; ///< updates in this second
+	UnsignedInt m_syncSecondStart;
+	UnsignedInt m_syncPauseEnd; ///< until then no picture waits, because the last ones waited too long
+	Bool m_syncPaused;
+	Int m_syncPauses; ///< pauses without a good second between them, each is twice as long as the last
+	void *m_screen; ///< the monitor of the window
+	Int m_screenFps;
+	UnsignedInt m_screenTime; ///< when the rate was read
 };
 
 extern FramePacer* TheFramePacer;

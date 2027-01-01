@@ -706,6 +706,11 @@ Bool OptionPreferences::getNewLight() const
 	return getOptionalYesNo("NewLight") != 0;
 }
 
+Bool OptionPreferences::getVerticalSync() const
+{
+	return getOptionalYesNo("VerticalSync") == 1;
+}
+
 Bool OptionPreferences::getCameraDrag() const
 {
 	return getOptionalYesNo("CameraDrag") == 1;

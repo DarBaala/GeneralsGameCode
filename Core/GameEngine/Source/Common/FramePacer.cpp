@@ -22,7 +22,9 @@
 #include "GameClient/View.h"
 #include "GameClient/Mouse.h"
 #include "Common/FrameShots.h"
+#include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
+#include "Common/MatchLog.h"
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
@@ -51,6 +53,17 @@ FramePacer::FramePacer()
 	m_enableLogicTimeScale = TRUE;
 	m_isTimeFrozen = FALSE;
 	m_isGameHalted = FALSE;
+	m_syncFps = 0;
+	m_waitForScreen = FALSE;
+	m_syncWaits = 0;
+	m_syncUpdates = 0;
+	m_syncSecondStart = 0;
+	m_syncPauseEnd = 0;
+	m_syncPaused = FALSE;
+	m_syncPauses = 0;
+	m_screen = nullptr;
+	m_screenFps = 0;
+	m_screenTime = 0;
 }
 
 FramePacer::~FramePacer()
@@ -61,9 +74,99 @@ FramePacer::~FramePacer()
 
 extern Int TheTestLoopFps;
 
+// TheSuperHackers @feature DarBaala 31/12/2026 Vertical sync. The logic waits for the picture: an update does one logic frame at most, and
+// a network match goes as fast as its slowest player. So the wait for the screen must never be what holds the match:
+// - Only when the screen is clearly faster than the game speed. Else (a screen of 30 Hz, a fast match on 60 Hz) all is as without it.
+// - Only while the game is in front. A covered or minimized window gets no steady beat from Windows; the rate is limited all the same.
+// - When a second with waits has too few updates, whatever the reason, no picture waits for the next 10 seconds, then 20, 40 ...
+// The rate is limited a little above that of the screen, so that the screen gives the beat and the limit only holds when it does not.
+void FramePacer::updateVerticalSync()
+{
+	extern HWND ApplicationHWnd;
+	const Int before = m_syncFps;
+	const UnsignedInt now = timeGetTime();
+	m_waitForScreen = FALSE;
+	m_syncFps = 0;
+
+	if (TheGlobalData != nullptr && TheGlobalData->m_verticalSync && !TheGlobalData->m_headless && ApplicationHWnd != nullptr)
+	{
+		void *screen = MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTONEAREST);
+		if (screen != m_screen || now - m_screenTime >= SyncScreenTime)
+		{
+			m_screen = screen;
+			m_screenTime = now;
+			m_screenFps = 0;
+			MONITORINFOEXA info;
+			memset(&info, 0, sizeof(info));
+			info.cbSize = sizeof(info);
+			DEVMODEA mode;
+			memset(&mode, 0, sizeof(mode));
+			mode.dmSize = sizeof(mode);
+			if (GetMonitorInfoA((HMONITOR)screen, &info) && EnumDisplaySettingsA(info.szDevice, ENUM_CURRENT_SETTINGS, &mode))
+				m_screenFps = (Int)mode.dmDisplayFrequency;	// 0 and 1 mean the default of the hardware
+		}
+		if (isRenderLimitAllowed() && m_screenFps * 4 >= getNeededUpdateFps() * 5)
+			m_syncFps = m_screenFps;
+	}
+
+	if (m_syncFps != before)
+	{
+		if (m_syncFps > 0)
+			MatchLog::event("vertical sync: on, the screen has %d Hz", m_syncFps);
+		else
+			MatchLog::event("vertical sync: off (screen %d Hz, the game needs %d updates per second)", m_screenFps, getNeededUpdateFps());
+	}
+
+	const Int slowestFps = getNeededUpdateFps() * 23 / 20;
+	++m_syncUpdates;
+	const UnsignedInt passed = now - m_syncSecondStart;
+	if (passed >= 1000)
+	{
+		const Int fps = (Int)(m_syncUpdates * 1000 / passed);
+		// a much longer time is a map that was loaded
+		if (m_syncFps > 0 && m_syncWaits > 0 && fps < slowestFps && passed < 2000)
+		{
+			if (!m_syncPaused)
+				MatchLog::event("vertical sync: no waiting for the screen for now, only %d updates per second", fps);
+			m_syncPaused = TRUE;
+			m_syncPauseEnd = now + (SyncPauseTime << m_syncPauses);
+			m_syncPauses = std::min(m_syncPauses + 1, 6);
+		}
+		else if (m_syncWaits > 0 && m_syncWaits >= m_syncUpdates - 1)	// a whole second with waits
+		{
+			if (m_syncPaused)
+				MatchLog::event("vertical sync: the pictures wait for the screen again, %d updates per second", fps);
+			m_syncPaused = FALSE;
+			m_syncPauses = 0;
+		}
+		m_syncSecondStart = now;
+		m_syncUpdates = 0;
+		m_syncWaits = 0;
+	}
+
+	m_waitForScreen = m_syncFps > 0 && TheGameEngine != nullptr && TheGameEngine->isActive() && !IsIconic(ApplicationHWnd)
+		&& !m_waitingForPlayers && getActualFramesPerSecondLimit() >= slowestFps && (!m_syncPaused || (Int)(now - m_syncPauseEnd) >= 0);
+}
+
+Bool FramePacer::takeWaitForScreen()
+{
+	const Bool wait = m_waitForScreen;
+	m_waitForScreen = FALSE;
+	m_syncWaits += wait ? 1 : 0;
+	return wait;
+}
+
+Int FramePacer::getNeededUpdateFps() const
+{
+	if (TheNetwork != nullptr)
+		return std::max<Int>(LOGICFRAMES_PER_SECOND, TheNetwork->getGameSpeed());
+	return isLogicTimeScaleEnabled() ? std::min<Int>(getLogicTimeScaleFps(), RenderFpsPreset::UncappedFpsValue) : LOGICFRAMES_PER_SECOND;
+}
+
 void FramePacer::update()
 {
 	// Uses a high resolution counter to cap the frame rate more accurately to the desired limit than retail did.
+	updateVerticalSync();
 	UnsignedInt maxFps = getActualFramesPerSecondLimit();
 	// TheSuperHackers @feature While the match waits for players the game needs little of the computer.
 	if (m_waitingForPlayers && maxFps > WaitingFps)
@@ -157,6 +260,11 @@ Bool FramePacer::isMatchRenderLimitDisabled() const
 
 Bool FramePacer::isActualFramesPerSecondLimitEnabled() const
 {
+	return isRenderLimitAllowed() && TheGlobalData->m_useFpsLimit && isFramesPerSecondLimitEnabled();
+}
+
+Bool FramePacer::isRenderLimitAllowed() const
+{
 	Bool allowFpsLimit = true;
 
 	allowFpsLimit &= !m_matchRenderLimitDisabled;
@@ -172,9 +280,6 @@ Bool FramePacer::isActualFramesPerSecondLimitEnabled() const
 #endif
 	}
 
-	allowFpsLimit &= TheGlobalData->m_useFpsLimit;
-	allowFpsLimit &= isFramesPerSecondLimitEnabled();
-
 	return allowFpsLimit;
 }
 
@@ -189,9 +294,10 @@ Bool FramePacer::isScriptFastForward() const
 
 Int FramePacer::getActualFramesPerSecondLimit() const
 {
+	const Int syncLimit = m_syncFps > 0 ? m_syncFps + std::max(3, m_syncFps / 20) : (Int)RenderFpsPreset::UncappedFpsValue;
 	if (!isActualFramesPerSecondLimitEnabled())
 	{
-		return RenderFpsPreset::UncappedFpsValue;
+		return syncLimit;
 	}
 
 	Int fpsLimit = getFramesPerSecondLimit();
@@ -207,6 +313,12 @@ Int FramePacer::getActualFramesPerSecondLimit() const
 	else if (TheNetwork != nullptr && TheNetwork->getGameSpeed() > LOGICFRAMES_PER_SECOND)
 	{
 		fpsLimit = std::max(fpsLimit, TheNetwork->getGameSpeed());
+	}
+
+	// The limit at the rate of the screen (59 for 59.94 Hz) gives way to the screen itself, a lower one stays.
+	if (m_syncFps > 0 && fpsLimit >= m_syncFps - 1)
+	{
+		fpsLimit = syncLimit;
 	}
 
 	return fpsLimit;
