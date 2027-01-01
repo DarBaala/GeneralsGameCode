@@ -5828,6 +5828,14 @@ void DX12Device::Apply_Scene_Look(const DX12SceneLook & look)
 	Draw_Look(look);
 }
 
+void DX12Device::Drop_Scene_Look()
+{
+	if (LookTargets[LOOK_SCENE].Resource || LookGround.Resource || LookSolid.Resource)
+	{
+		Release_Look_Targets();
+	}
+}
+
 void DX12Device::Mark_GPU_Time(const char * name)
 {
 	if (!DX12Device_Stats || !Recording || !GPUTimeResults)

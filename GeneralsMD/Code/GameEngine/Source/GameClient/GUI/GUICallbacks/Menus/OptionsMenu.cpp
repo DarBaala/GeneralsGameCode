@@ -309,7 +309,7 @@ static void setDefaults()
 	if (checkCameraWASD)
 		GadgetCheckBoxSetChecked( checkCameraWASD, TRUE );
 	if (checkNewLight)
-		GadgetCheckBoxSetChecked( checkNewLight, TRUE );
+		GadgetCheckBoxSetChecked( checkNewLight, FALSE );
 	if (checkCameraDrag)
 		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
 	if (sliderCameraZoomOut)
@@ -700,7 +700,7 @@ static void saveOptions()
 	if (checkNewLight)
 	{
 		TheWritableGlobalData->m_newLight = GadgetCheckBoxIsChecked( checkNewLight );
-		(*pref)["NewLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
+		(*pref)["SceneLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
 	}
 
 	if (checkVerticalSync)
