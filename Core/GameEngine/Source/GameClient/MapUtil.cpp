@@ -238,6 +238,7 @@ static Bool loadMap( AsciiString filename )
 	DataChunkInput file( pStrm );
 
 	m_waypoints = NEW WaypointMap;
+	worldDict.clear();	// a map without its own must not have the name of the one before
 
 	file.registerParser( "HeightMapData", AsciiString::TheEmptyString, ParseSizeOnlyInChunk );
 	file.registerParser( "WorldInfo", AsciiString::TheEmptyString, ParseWorldDictDataChunk );
@@ -651,6 +652,50 @@ Bool MapCache::loadMapsFromDisk( const AsciiString &mapDir, Bool isOfficial, Boo
 	return mapListChanged;
 }
 
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The list of the own maps showed Cyrillic letters as other signs, and "MISSING: ..." for a map
+// whose name stands in its map.str. Such a map looked as if it were not there.
+static UnicodeString getUserMapDisplayName(const AsciiString &fname, const MapMetaData &md)
+{
+	UnicodeString name;
+	if (md.m_nameLookupTag.isNotEmpty())
+	{
+		Bool exists = FALSE;
+		name = TheGameText->fetch(md.m_nameLookupTag, &exists);
+		if (!exists)
+		{
+			name.clear();
+			const AsciiString strFile = GetStrFileFromMap(fname);
+			if (TheFileSystem->doesFileExist(strFile.str()))
+			{
+				TheGameText->initMapStringFile(strFile);
+				name = TheGameText->fetch(md.m_nameLookupTag, &exists);
+				TheGameText->reset();
+				if (!exists)
+					name.clear();
+			}
+		}
+	}
+	if (name.isEmpty())
+	{
+		name = CommonMaps::getShownName(fname.str());
+		name.concat(L".map");
+	}
+	if (md.m_numPlayers >= 2)
+	{
+		UnicodeString extension;
+		extension.format(L" (%d)", md.m_numPlayers);
+		name.concat(extension);
+	}
+	return name;
+}
+
+/// Why a map that was read is not in the lists of skirmish and network.
+static void logUnlistedMap(const AsciiString &fname, const MapMetaData &md)
+{
+	if (!md.m_isOfficial && !md.m_isMultiplayer)
+		CommonMaps::logSkipped(fname.str(), "it has no start places for two players");
+}
+
 Bool MapCache::addMap(
 	const AsciiString &mapDir,
 	const AsciiString &fname,
@@ -671,7 +716,12 @@ Bool MapCache::addMap(
 		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0 && isSameFile)
 		{
 			// Force a lookup so that we don't display the English localization in all builds.
-			if (md.m_nameLookupTag.isEmpty())
+			if (!isOfficial)
+			{
+				it->second.m_displayName = getUserMapDisplayName(fname, md);
+				logUnlistedMap(fname, md);
+			}
+			else if (md.m_nameLookupTag.isEmpty())
 			{
 				// unofficial maps or maps without names
 				AsciiString tempdisplayname;
@@ -748,7 +798,12 @@ Bool MapCache::addMap(
 	AsciiString nameLookupTag = worldDict.getAsciiString(TheKey_mapName, &exists);
 	md.m_nameLookupTag = nameLookupTag;
 
-	if (!exists || nameLookupTag.isEmpty())
+	if (!isOfficial)
+	{
+		md.m_displayName = getUserMapDisplayName(fname, md);
+		logUnlistedMap(fname, md);
+	}
+	else if (!exists || nameLookupTag.isEmpty())
 	{
 		DEBUG_LOG(("Missing TheKey_mapName!"));
 		AsciiString tempdisplayname;
