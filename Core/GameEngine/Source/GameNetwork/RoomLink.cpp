@@ -332,7 +332,9 @@ namespace
 				TerminateProcess(s_process, 1);
 			WaitForSingleObject(s_process, 1000);
 		}
-		closeHandle(s_job);	// kills what is left of it, including children of the helper
+		if (s_job != nullptr)
+			TerminateJobObject(s_job, 1);	// what is left of it, including children of the helper
+		closeHandle(s_job);
 		// The pipe threads own their pipe handles and close them when they end. A thread still stuck after its pipe broke is
 		// asked to stop its blocking call and then left alone (never TerminateThread: it might hold a queue lock); the next
 		// generation keeps it away from the queues of the next helper.
@@ -538,7 +540,7 @@ namespace
 				state = PEER_JOINED;
 			else if (strcmp(words[2], "connected") == 0)
 				state = (count >= 4 && strncmp(words[3], "relay", 5) == 0) ? PEER_RELAY : PEER_DIRECT;
-			else if (strcmp(words[2], "interrupted") == 0)
+			else if (strcmp(words[2], "interrupted") == 0 && state != PEER_LEFT)	// in a match the link of a player who left ends later
 				state = PEER_INTERRUPTED;
 			else if (strcmp(words[2], "left") == 0)
 				state = PEER_LEFT;
@@ -748,17 +750,11 @@ namespace
 			*missing = GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND;
 			return FALSE;
 		}
-		// the helper and everything it starts end with the game, also when the game is killed
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 The helper ends by itself when its pipe to the game breaks, and leaves the room before.
+		// It was killed together with a crashed or killed game (KILL_ON_JOB_CLOSE), so the others kept a silent player for up to 13 seconds.
 		s_job = CreateJobObjectW(nullptr, nullptr);
-		if (s_job != nullptr)
-		{
-			JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
-			memset(&info, 0, sizeof(info));
-			info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-			if (!SetInformationJobObject(s_job, JobObjectExtendedLimitInformation, &info, sizeof(info))
-					|| !AssignProcessToJobObject(s_job, pi.hProcess))
-				closeHandle(s_job);
-		}
+		if (s_job != nullptr && !AssignProcessToJobObject(s_job, pi.hProcess))
+			closeHandle(s_job);
 		ResumeThread(pi.hThread);
 		CloseHandle(pi.hThread);
 		s_process = pi.hProcess;
