@@ -34,7 +34,7 @@
 // constants, b3 game VS constants (root CBVs), then one descriptor table per stage for t0..t7 and
 // for s0..s7.
 //
-// -dx12debug: the debug layer is enabled (GPU-based validation stays off) and its messages are
+// -dx12debug: the debug layer is enabled (GPU-based validation with DX12GBV=1 in the environment) and its messages are
 // written to dx12debug.log every frame, together with shader compile errors and failed calls.
 //
 // Render to texture: Set_Render_Target selects a render target texture (or the back buffer) and a
@@ -3850,12 +3850,15 @@ bool Init_Device(HWND hwnd)
 			ComPtr<ID3D12Debug1> debug1;
 			if (SUCCEEDED(debug.As(&debug1)))
 			{
-				debug1->SetEnableGPUBasedValidation(FALSE);
+				debug1->SetEnableGPUBasedValidation(gpu_validation);
 			}
 			factory_flags = DXGI_CREATE_FACTORY_DEBUG;
-			Debug_Log("debug layer enabled, GPU-based validation off");
+			Debug_Log("debug layer enabled, GPU-based validation %s", gpu_validation ? "on" : "off");
 		}
 		else
+		// Very slow, so only when DX12GBV=1 is set in the environment.
+		char gbv[8];
+		const BOOL gpu_validation = GetEnvironmentVariableA("DX12GBV", gbv, sizeof(gbv)) == 1 && gbv[0] == '1';
 		{
 			Debug_Log("D3D12GetDebugInterface failed; the debug layer needs the Graphics Tools optional feature");
 		}
