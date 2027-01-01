@@ -614,6 +614,10 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 				if (!valid) {
 					return nullptr;
 				}
+#if !RETAIL_COMPATIBLE_CRC
+				// TheSuperHackers @bugfix The place is taken and nothing is free around it: not on top of the own building.
+				TheBuildAssistant->moveBesideOwnStructures( &pos, bldgPlan, angle, dozer, m_player );
+#endif
 			}
 
 	}
