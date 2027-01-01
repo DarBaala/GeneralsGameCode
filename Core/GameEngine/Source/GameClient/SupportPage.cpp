@@ -27,14 +27,28 @@
 
 namespace
 {
-	const WideChar *const ADDRESS = L"https://boosty.to/nmteg";
+	struct PageInfo
+	{
+		const WideChar *address;	///< starts with https://
+		MenuText::Id title;
+		MenuText::Id question;
+	};
+	const PageInfo PAGES[] =
+	{
+		{ L"https://boosty.to/nmteg", MenuText::SUPPORT, MenuText::SUPPORT_QUESTION },
+		{ L"https://t.me/generals_nmteg", MenuText::CHANNEL, MenuText::CHANNEL_QUESTION },
+	};
+	static_assert(ARRAY_SIZE(PAGES) == SupportPage::PAGE_COUNT, "Incorrect array size");
+
+	const PageInfo *s_asked = &PAGES[0];	///< the page of the open question
 	const UnsignedInt BROWSER_START_MS = 30000;	///< so long the browser may need to come to the front
 
 	/// 0 or the error of Windows.
-	DWORD openBrowser()
+	DWORD openBrowser(const WideChar *address)
 	{
 #if RTS_NETWORK_SIMULATION
 		// A test build never opens the browser of the user.
+		(void)address;
 		WideChar error[16];
 		return GetEnvironmentVariableW(L"NMTEG_SUPPORT_ERROR", error, ARRAY_SIZE(error)) != 0 ? (DWORD)_wtoi(error) : 0;
 #else
@@ -43,7 +57,7 @@ namespace
 		run.cbSize = sizeof(run);
 		run.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
 		run.lpVerb = L"open";
-		run.lpFile = ADDRESS;
+		run.lpFile = address;
 		run.nShow = SW_SHOWNORMAL;
 		if (ShellExecuteExW(&run))
 			return 0;
@@ -56,20 +70,23 @@ namespace
 	{
 		// The fullscreen game goes to the task bar when the browser comes, and does not take the front back.
 		FocusGuard::expectProgram(TRUE, BROWSER_START_MS);
-		const DWORD error = openBrowser();
+		const DWORD error = openBrowser(s_asked->address);
 		if (error == 0)
 		{
-			MatchLog::event("support: the page is opened, %ls", ADDRESS);
+			MatchLog::event("support: the page is opened, %ls", s_asked->address);
 			return;
 		}
 		FocusGuard::expectProgram(FALSE);
 		MatchLog::event("support: the browser did not start, error %u", error);
-		MessageBoxOk(UnicodeString(MenuText::get(MenuText::SUPPORT)), UnicodeString(MenuText::get(MenuText::SUPPORT_NOT_OPENED)), nullptr);
+		UnicodeString body;
+		body.format(MenuText::get(MenuText::PAGE_NOT_OPENED), s_asked->address + wcslen(L"https://"));
+		MessageBoxOk(UnicodeString(MenuText::get(s_asked->title)), body, nullptr);
 	}
 }
 
-void SupportPage::ask()
+void SupportPage::ask(Page page)
 {
-	MatchLog::event("support: the player is asked about the page");
-	MessageBoxYesNo(UnicodeString(MenuText::get(MenuText::SUPPORT)), UnicodeString(MenuText::get(MenuText::SUPPORT_QUESTION)), open, nullptr);
+	s_asked = &PAGES[page];
+	MatchLog::event("support: the player is asked about %ls", s_asked->address);
+	MessageBoxYesNo(UnicodeString(MenuText::get(s_asked->title)), UnicodeString(MenuText::get(s_asked->question)), open, nullptr);
 }

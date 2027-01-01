@@ -72,9 +72,9 @@ static const wchar_t *const LOG_LINES[] = {
     L"ui: {=return button|rooms button|switch button|return question Yes|rooms message OK|main menu return button on|main menu return button off} at {n},{n} size {n},{n}",
     L"ui: {=return button|rooms button|main menu switch button|main menu return button} pressed",
     L"ui: the main menu asks about the {=match in the other game|running match}",
-    L"support: the page is opened, {=https://boosty.to/nmteg}",
+    L"support: the page is opened, {=https://boosty.to/nmteg|https://t.me/generals_nmteg}",
     L"support: the browser did not start, error {n}",
-    L"support: the player is asked about the page",
+    L"support: the player is asked about {=the page|https://boosty.to/nmteg|https://t.me/generals_nmteg}",
     L"test: left click at {n},{n}",
     // update
     L"update: cancelled by the player",

@@ -786,6 +786,7 @@ static Real s_sideBottom = 0.0f;
 static GameWindow *buttonThisGame = nullptr;	///< the name of the running game beside buttonSwitchGame
 static GameWindow *buttonUpdate = nullptr;	///< looks for a newer version, see placeUpdateButton
 static AsciiString s_updateShown;	///< the newer version on it
+static GameWindow *buttonChannel = nullptr;	///< the address of the channel in the line with the version, asks and then opens it in the browser
 static GameWindow *buttonSupport = nullptr;	///< asks and then opens the support page in the browser, see placeSupportButton
 static GameWindow *cardSupporters = nullptr;	///< the people who supported the project, above this button, see placeSupportersCard
 
@@ -797,12 +798,22 @@ static UnicodeString getMenuText(MenuText::Id id)
 static const Real LOGO_WIDTH = 212.0f;
 static const Real LOGO_HEIGHT = 56.0f;
 
-/// What stands behind the logo.
-static UnicodeString getFooterText()
+// Behind the logo: the version, the address of the channel (buttonChannel) and the authors (buttonCredits), with dots between them.
+static const Real FOOTER_LEFT = LEFT_MARGIN + LOGO_WIDTH + 28.0f;
+static const Real FOOTER_TEXT = 20.0f;
+static const WideChar *const FOOTER_ADDRESS = L"t.me/generals_nmteg";
+static const WideChar *const FOOTER_DOT = L"  \x00B7";
+
+static UnicodeString getFooterVersion()
 {
 	UnicodeString text;
-	text.format(L"%ls %hs  \x00B7  t.me/generals_nmteg  \x00B7", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
+	text.format(L"%ls %hs  \x00B7  ", MenuText::get(MenuText::VERSION), NMTEG_VERSION);
 	return text;
+}
+
+static Real getFooterWidth(const MenuStyle::Page &page, const UnicodeString &text)
+{
+	return page.textWidth(text, FOOTER_TEXT, MenuStyle::REGULAR);
 }
 
 /// Contra changes the money, the enemy and the own army with the level and explains it in its layout file. Zero Hour has no such text.
@@ -853,7 +864,10 @@ static void paintMainMenu(GameWindow *, const MenuStyle::Page &page)
 	else
 		page.image(MenuStyle::getLogo(), 70.0f, 64.0f, 390.0f, 400.0f, FALSE);
 	page.picture(MenuStyle::PICTURE_LOGO, LEFT_MARGIN, page.height() - FOOTER_HEIGHT + 14.0f - LOGO_HEIGHT * 0.5f, LOGO_WIDTH, LOGO_HEIGHT);
-	page.text(getFooterText(), LEFT_MARGIN + LOGO_WIDTH + 28.0f, page.height() - FOOTER_HEIGHT, 900.0f, 28.0f, 20.0f, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+	const UnicodeString version = getFooterVersion();
+	const Real dotX = FOOTER_LEFT + getFooterWidth(page, version) + getFooterWidth(page, FOOTER_ADDRESS);
+	page.text(version, FOOTER_LEFT, page.height() - FOOTER_HEIGHT, 900.0f, 28.0f, FOOTER_TEXT, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
+	page.text(UnicodeString(FOOTER_DOT), dotX, page.height() - FOOTER_HEIGHT, 100.0f, 28.0f, FOOTER_TEXT, MenuStyle::REGULAR, (Color)0xFFA9B8C6);
 	if (buttonUpdate != nullptr)
 	{
 		// the scene can be bright here
@@ -905,6 +919,18 @@ static GameWindow *findPartBack(MenuPart part)
 {
 	const NameKeyType id = part == PART_SINGLE ? buttonSingleBackID : part == PART_MULTIPLAYER ? buttonMultiBackID : buttonLoadReplayBackID;
 	return TheWindowManager->winGetWindowFromId(parentMainMenu, id);
+}
+
+/// A part of the line with the version that can be pressed. Returns its width.
+static Real placeFooterLink(const MenuStyle::Page &page, GameWindow *button, const UnicodeString &title, Real x)
+{
+	const Real width = getFooterWidth(page, title) + 8.0f;
+	page.place(button, x, page.height() - FOOTER_HEIGHT - 6.0f, width, 40.0f);
+	MenuStyle::Look &look = MenuStyle::dress(button, MenuStyle::LINK);
+	look.title = title;
+	look.size = FOOTER_TEXT;
+	button->winHide(FALSE);
+	return width;
 }
 
 /// At the end of the line with the version: quiet, or yellow while a newer version is known.
@@ -1247,18 +1273,12 @@ static void showMenuPart(MenuPart part)
 		}
 	}
 
-	Real footerX = LEFT_MARGIN + LOGO_WIDTH + 28.0f + page.textWidth(getFooterText(), 20.0f, MenuStyle::REGULAR) + 12.0f;
+	Real footerX = FOOTER_LEFT + getFooterWidth(page, getFooterVersion());
+	if (buttonChannel != nullptr)
+		placeFooterLink(page, buttonChannel, UnicodeString(FOOTER_ADDRESS), footerX);
+	footerX += getFooterWidth(page, FOOTER_ADDRESS) + getFooterWidth(page, FOOTER_DOT) + 12.0f;
 	if (buttonCredits != nullptr)
-	{
-		const UnicodeString title = getMenuText(MenuText::CREDITS);
-		const Real width = page.textWidth(title, 20.0f, MenuStyle::REGULAR) + 8.0f;
-		page.place(buttonCredits, footerX, page.height() - FOOTER_HEIGHT - 6.0f, width, 40.0f);
-		footerX += width + 32.0f;
-		MenuStyle::Look &look = MenuStyle::dress(buttonCredits, MenuStyle::LINK);
-		look.title = title;
-		look.size = 20.0f;
-		buttonCredits->winHide(FALSE);
-	}
+		footerX += placeFooterLink(page, buttonCredits, getMenuText(MenuText::CREDITS), footerX) + 32.0f;
 	placeUpdateButton(page, footerX);
 	placeSupportButton(page);
 	placeSupportersCard(page);
@@ -1280,6 +1300,7 @@ static void styleMainMenu()
 {
 	buttonThisGame = buttonSwitchGame != nullptr ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonThisGameNMTEG") : nullptr;
 	buttonUpdate = UpdateCheck::canCheck() ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonUpdateNMTEG") : nullptr;
+	buttonChannel = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonChannelNMTEG");
 	buttonSupport = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonSupportNMTEG");
 	cardSupporters = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:CardSupportersNMTEG");
 	s_cardDragged = FALSE;
@@ -2581,7 +2602,13 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 				if(dontAllowTransitions)
 					break;
-				SupportPage::ask();
+				SupportPage::ask(SupportPage::SUPPORT);
+			}
+			else if( buttonChannel != nullptr && control == buttonChannel )
+			{
+				if(dontAllowTransitions)
+					break;
+				SupportPage::ask(SupportPage::CHANNEL);
 			}
 			else if( buttonReturnMatch != nullptr && control == buttonReturnMatch )
 			{

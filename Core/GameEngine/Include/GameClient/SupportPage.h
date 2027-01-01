@@ -16,13 +16,21 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// TheSuperHackers @feature DarBaala 29/12/2026 The page where players can support the project. Only the button of the main menu
-// leads there, and nothing opens before the player says Yes. The address is fixed and carries nothing about the player.
+// TheSuperHackers @feature DarBaala 29/12/2026 The pages of the project in the browser: where players can support it, and its
+// channel. Only the buttons of the main menu lead there, and nothing opens before the player says Yes. The addresses are fixed
+// and carry nothing about the player.
 
 #pragma once
 
 namespace SupportPage
 {
+	enum Page
+	{
+		SUPPORT,
+		CHANNEL,
+		PAGE_COUNT
+	};
+
 	/// Asks the player; Yes opens the page in the browser.
-	void ask();
+	void ask(Page page);
 }
