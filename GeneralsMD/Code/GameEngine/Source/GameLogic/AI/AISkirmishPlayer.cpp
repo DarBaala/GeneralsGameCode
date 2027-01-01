@@ -29,6 +29,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "Common/ActionManager.h"
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
@@ -191,6 +192,13 @@ void AISkirmishPlayer::processBaseBuilding()
 							// make sure dozer is working on him.
 							ObjectID builder = bldg->getBuilderID();
 							Object* myDozer = TheGameLogic->findObjectByID(builder);
+
+              // TheSuperHackers @feature A human ally finishes it: leave it to this dozer, only look after a dozer of our own.
+              if (TheActionManager->isAllyFinishing( myDozer, bldg ))
+              {
+                findDozer(bldg->getPosition());
+                continue;
+              }
 
               if (myDozer && ( myDozer->getControllingPlayer() != m_player || myDozer->isDisabledByType( DISABLED_UNMANNED ) ) )
               {

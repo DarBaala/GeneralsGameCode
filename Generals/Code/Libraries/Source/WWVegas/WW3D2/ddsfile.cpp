@@ -156,6 +156,10 @@ DDSFileClass::DDSFileClass(const char* name,unsigned reduction_factor)
 	}
 	for (level=0;level<MipLevels;++level)
 	{
+		if (Type!=DDS_VOLUME)
+		{
+			level_size=Calculate_Mip_Level_Size(SurfaceDesc.Width,SurfaceDesc.Height,ReductionFactor+level,Format);
+		}
 		LevelSizes[level]=level_size;
 		LevelOffsets[level]=level_offset;
 		level_offset+=level_size;
@@ -242,7 +246,7 @@ unsigned DDSFileClass::Calculate_DXTC_Surface_Size
 	WW3DFormat format
 )
 {
-	unsigned level_size=(width/4)*(height/4);
+	unsigned level_size=((width+3)/4)*((height+3)/4);
 	switch (format)
 	{
 	case WW3D_FORMAT_DXT1:
@@ -257,6 +261,21 @@ unsigned DDSFileClass::Calculate_DXTC_Surface_Size
 	}
 
 	return level_size;
+}
+
+// TheSuperHackers @bugfix The size of a mip level of a flat texture, taken from its own dimensions. Dividing
+// the size of the level above by 4 is wrong for sizes that are no power of two and gave a wrong place in the file.
+unsigned DDSFileClass::Calculate_Mip_Level_Size
+(
+	unsigned width,
+	unsigned height,
+	unsigned level,
+	WW3DFormat format
+)
+{
+	width>>=level;
+	height>>=level;
+	return Calculate_DXTC_Surface_Size(width ? width : 1,height ? height : 1,format);
 }
 
 // ----------------------------------------------------------------------------
@@ -292,6 +311,10 @@ bool DDSFileClass::Load()
 	unsigned skipped_offset=0;
 	for (unsigned i=0;i<ReductionFactor;++i)
 	{
+		if (Type!=DDS_VOLUME)
+		{
+			level_size=Calculate_Mip_Level_Size(SurfaceDesc.Width,SurfaceDesc.Height,i,Format);
+		}
 		skipped_offset+=level_size;
 		size-=level_size;
 		if (level_size>16)

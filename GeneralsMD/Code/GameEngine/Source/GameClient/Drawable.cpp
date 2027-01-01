@@ -5475,8 +5475,11 @@ void TintEnvelope::update()
 			}
 			else
 			{
-				// Add the decayRate to the current color
-				Vector3::Add( decayRate, m_currentColor, &m_currentColor );
+				// TheSuperHackers @bugfix Fades straight to zero with the speed of the decay rate. Adding the decay rate itself
+				// leads to zero only when the current color lies on the line of the peak color. After one tint was replaced by
+				// another (stunned, then disabled) it can pass zero at the side, and then it never stopped: the color grew
+				// without end and the unit stayed all white, also in saves.
+				m_currentColor *= 1.0f - decayRate.Length() / m_currentColor.Length();
 				m_affect = TRUE;
 			}
 			break;
@@ -5490,6 +5493,7 @@ void TintEnvelope::update()
 			if (attackRate.Length() > delta.Length() || delta.Length() <= FADE_RATE_EPSILON)
 			{
 				// We are at the peak
+				m_currentColor = m_peakColor;
 				if ( m_sustainCounter )
 				{
 					m_envState = ENVELOPE_STATE_SUSTAIN;
@@ -5587,6 +5591,16 @@ void TintEnvelope::xfer( Xfer *xfer )
 
 	// state
 	xfer->xferByte( &m_envState );
+
+	// TheSuperHackers @bugfix Older saves can hold a fading color that ran past zero and away from it, see update().
+	// It would need minutes to fade back, so it ends here.
+	if( xfer->getXferMode() == XFER_LOAD && m_envState == ENVELOPE_STATE_DECAY &&
+		Vector3::Dot_Product(m_currentColor, m_peakColor) < 0.0f && m_currentColor.Length() > m_peakColor.Length() )
+	{
+		m_currentColor.Set(0,0,0);
+		m_envState = ENVELOPE_STATE_REST;
+		m_affect = FALSE;
+	}
 
 }
 

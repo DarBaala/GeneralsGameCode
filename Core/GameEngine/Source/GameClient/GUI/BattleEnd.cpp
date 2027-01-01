@@ -47,9 +47,9 @@ namespace
 	/// On 4:3 the banner stays between the two lists of the battle.
 	const Real MIN_WIDTH = 1440.0f;
 	const Real EMBLEM_Y = 372.0f;
-	/// The ring of the emblem is 716 of the 1536 units of its picture.
-	const Real EMBLEM_WIDTH = 216.0f * 1536.0f / 716.0f;
-	const Real EMBLEM_HEIGHT = 216.0f * 1024.0f / 716.0f;
+	/// The star is 787 units high, in the middle of a picture of 1536 x 1024.
+	const Real EMBLEM_WIDTH = 237.0f * 1536.0f / 787.0f;
+	const Real EMBLEM_HEIGHT = 237.0f * 1024.0f / 787.0f;
 	const UnsignedInt APPEAR_TIME = 350;
 
 	Result s_result = OVER;
@@ -58,7 +58,7 @@ namespace
 	Bool s_alliesFight = FALSE;
 	UnsignedInt s_start = 0;
 	MenuText::Id s_classicLine = MenuText::END_ALLIES_WON;	///< below the original picture
-	Int s_classicId = 0;	///< of the last original window, the scripts close it
+	Int s_bigId = 0;	///< of the last window that would collide with the list of the players, the scripts close it
 
 	Bool isMatch()
 	{
@@ -264,7 +264,7 @@ namespace
 
 	void keepClassic(GameWindow *window, Bool hasLine, MenuText::Id line)
 	{
-		s_classicId = window->winGetWindowId();
+		s_bigId = window->winGetWindowId();
 		keepProportions(window);
 		// the battle gets every click, also the one on the picture
 		window->winSetStatus(WIN_STATUS_NO_INPUT);
@@ -284,6 +284,7 @@ namespace
 	{
 		s_result = result;
 		s_start = timeGetTime();
+		s_bigId = result == VICTORY || result == DEFEAT ? window->winGetWindowId() : 0;
 		MenuStyle::hideAll(window);
 		Page::placeFullScreen(window);
 		window->winSetStatus(WIN_STATUS_NO_INPUT);
@@ -341,11 +342,11 @@ void dressMismatch(GameWindow *window)
 		take(window, MISMATCH);
 }
 
-Bool isClassicShown()
+Bool isBigShown()
 {
-	if (s_classicId != 0 && TheWindowManager->winGetWindowFromId(nullptr, s_classicId) == nullptr)
-		s_classicId = 0;
-	return s_classicId != 0;
+	if (s_bigId != 0 && TheWindowManager->winGetWindowFromId(nullptr, s_bigId) == nullptr)
+		s_bigId = 0;
+	return s_bigId != 0;
 }
 
 } // namespace BattleEnd
