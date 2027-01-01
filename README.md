@@ -48,7 +48,15 @@
 
 ## Поддержать проект
 
-Патч бесплатный для всех и таким останется. Если хочется помочь: [boosty.to/nmteg](https://boosty.to/nmteg), любая сумма разово или подписка. В самой игре донат ничего не даёт, он помогает нам тратить на проект больше времени.
+Патч бесплатный для всех и таким останется. Если хочется помочь: [boosty.to/nmteg](https://boosty.to/nmteg), любая сумма разово или подписка. Донат не даёт преимуществ в бою, но ваш ник на месяц появится в меню игры и здесь. Поддержка помогает нам тратить на проект больше времени.
+
+<details>
+<summary><b>Спасибо за поддержку</b></summary>
+
+- Sam McQueen
+- Ша Миль
+
+</details>
 
 Проект неофициальный. EA has not endorsed and does not support this product.
 
@@ -76,7 +84,7 @@
 
 **You need** an installed copy of Zero Hour that you own, 64-bit Windows 10 or 11 and a graphics card with DirectX 12. Start the Steam version once, close it, then run `NMTEG-ZH64-Setup-….exe` and use the desktop shortcut. All players in a match need the same version.
 
-**Support the project:** the patch is free for everybody and stays free. If you want to help: [boosty.to/nmteg](https://boosty.to/nmteg), any amount once or a subscription. A donation gives nothing in the game itself, it helps us spend more time on the project.
+**Support the project:** the patch is free for everybody and stays free. If you want to help: [boosty.to/nmteg](https://boosty.to/nmteg), any amount once or a subscription. A donation gives no advantage in battle, but your nick appears in the menu of the game and in the list above for a month. It helps us spend more time on the project.
 
 This is an unofficial fan project. It is not affiliated with or endorsed by Electronic Arts Inc. The original game's files are neither in this repository nor in the setup. EA has not endorsed and does not support this product.
 
