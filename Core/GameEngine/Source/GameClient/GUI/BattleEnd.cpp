@@ -47,9 +47,9 @@ namespace
 	/// On 4:3 the banner stays between the two lists of the battle.
 	const Real MIN_WIDTH = 1440.0f;
 	const Real EMBLEM_Y = 372.0f;
-	/// The ring of the emblem is 716 of the 1536 units of its picture.
-	const Real EMBLEM_WIDTH = 216.0f * 1536.0f / 716.0f;
-	const Real EMBLEM_HEIGHT = 216.0f * 1024.0f / 716.0f;
+	/// The star is 787 units high, in the middle of a picture of 1536 x 1024.
+	const Real EMBLEM_WIDTH = 237.0f * 1536.0f / 787.0f;
+	const Real EMBLEM_HEIGHT = 237.0f * 1024.0f / 787.0f;
 	const UnsignedInt APPEAR_TIME = 350;
 
 	Result s_result = OVER;
