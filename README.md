@@ -53,6 +53,7 @@
 <details>
 <summary><b>Спасибо за поддержку</b></summary>
 
+- Maksym Maksymov
 - Sam McQueen
 - Ша Миль
 
