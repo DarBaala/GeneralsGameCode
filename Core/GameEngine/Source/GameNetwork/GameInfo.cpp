@@ -540,12 +540,12 @@ void GameInfo::setMap( AsciiString mapName )
 			path.truncateBy(3);
 			path.concat("tga");
 			DEBUG_LOG(("GameInfo::setMap() - Looking for '%s'", path.str()));
-			File *fp = TheFileSystem->openFile(path.str());
-			if (fp)
+			File *fp = nullptr;
+			// TheSuperHackers @bugfix DarBaala 31/12/2026 The players without the map refuse a picture without the mark at its end, and an
+			// empty file is never sent. Both let everybody wait until the time limit. The match does not need them.
+			if (WouldMapTransfer(m_mapName) ? CanTransferFile(path) : TheFileSystem->doesFileExist(path.str()))
 			{
 				m_mapMask |= 2;
-				fp->close();
-				fp = nullptr;
 			}
 
 			AsciiString newMapName;
@@ -573,7 +573,8 @@ void GameInfo::setMap( AsciiString mapName )
 			fp = TheFileSystem->openFile(newMapName.str());
 			if (fp)
 			{
-				m_mapMask |= 4;
+				if (fp->size() > 0)
+					m_mapMask |= 4;
 				fp->close();
 				fp = nullptr;
 			}
@@ -583,7 +584,8 @@ void GameInfo::setMap( AsciiString mapName )
 			fp = TheFileSystem->openFile(path.str());
 			if (fp)
 			{
-				m_mapMask |= 8;
+				if (fp->size() > 0)
+					m_mapMask |= 8;
 				fp->close();
 				fp = nullptr;
 			}
@@ -593,7 +595,8 @@ void GameInfo::setMap( AsciiString mapName )
 			fp = TheFileSystem->openFile(path.str());
 			if (fp)
 			{
-				m_mapMask |= 16;
+				if (fp->size() > 0)
+					m_mapMask |= 16;
 				fp->close();
 				fp = nullptr;
 			}
@@ -603,7 +606,8 @@ void GameInfo::setMap( AsciiString mapName )
 			fp = TheFileSystem->openFile(path.str());
 			if (fp)
 			{
-				m_mapMask |= 32;
+				if (fp->size() > 0)
+					m_mapMask |= 32;
 				fp->close();
 				fp = nullptr;
 			}
@@ -613,7 +617,8 @@ void GameInfo::setMap( AsciiString mapName )
 			fp = TheFileSystem->openFile(path.str());
 			if (fp)
 			{
-				m_mapMask |= 64;
+				if (fp->size() > 0)
+					m_mapMask |= 64;
 				fp->close();
 				fp = nullptr;
 			}

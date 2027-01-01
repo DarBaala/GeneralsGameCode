@@ -307,19 +307,16 @@ public:
 	virtual void update(Int percent) override;				///< Update the state of the progress bar
 	virtual void processProgress(Int playerId, Int percentage) override
 	{
-		DEBUG_CRASH(("Call processProgress(Int, Int, AsciiString) instead."));
+		DEBUG_CRASH(("Call setProgress(Int, Int) instead."));
 	}
-	void processProgress(Int playerId, Int percentage, AsciiString stateStr);
 	virtual void setProgressRange( Int min, Int max ) override { }
-	void processTimeout(Int secondsLeft);
-	void setCurrentFilename(AsciiString filename);
+	void setFile(const AsciiString &filename, Bool isMap);	///< isMap: the map itself, not one of the small files beside it
+	void setProgress(Int slot, Int percent);
+	void setCancelling();
+	Bool isCancelClicked();																	///< asks the real mouse: the loop of the transfer holds the game, no message arrives
 private:
-	GameWindow *m_progressBars[MAX_SLOTS];	///< pointer array to all the progress bars on the window
-	GameWindow *m_playerNames[MAX_SLOTS];		///< pointer array to all the static text player names on the window
-	GameWindow *m_progressText[MAX_SLOTS];	///< pointer array to all the static text player sides
-	Int m_playerLookup[MAX_SLOTS];					///< lookup table to translate network slot info screen slot (to account for holes in the slot list)
-	Int m_oldProgress[MAX_SLOTS];						///< old vals, so we can call processProgress() every frame and not touch the GUI
-	GameWindow *m_fileNameText;
-	GameWindow *m_timeoutText;
-	Int m_oldTimeout;												///< old val, so we can call processTimeout() every frame and not touch the GUI
+	void initLook( GameInfo *game );
+	GameWindow *m_cancelButton;
+	Bool m_mouseWasDown;
+	UnsignedInt m_lastDraw;
 };

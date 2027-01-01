@@ -1542,6 +1542,23 @@ Int parseTestLanLobby(char *args[], int num)
 	return 1;
 }
 
+#if RTS_NETWORK_SIMULATION
+// TheSuperHackers @test -lanTestNoMap <players>:<files>:<ms>: with -lanTest, these players (bits) do not have the map and get it from the
+// host before the match. <files> is what the host has beside the map (its map contents mask), <ms> the time one pass of the loop takes.
+Int TheTestNoMapPlayers = 0;
+Int TheTestNoMapFiles = 0;
+Int parseTestNoMap(char *args[], int num)
+{
+	extern Int TheTestMapDrawTime;
+	if (num > 1)
+	{
+		sscanf(args[1], "%d:%d:%d", &TheTestNoMapPlayers, &TheTestNoMapFiles, &TheTestMapDrawTime);
+		return 2;
+	}
+	return 1;
+}
+#endif
+
 // TheSuperHackers @test -lanSpeed <frames per second>: the game speed of the match of -lanTest, as the host chooses it.
 Int TheTestLanSpeed = 0;
 Int parseTestLanSpeed(char *args[], int num)
@@ -2190,6 +2207,9 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testHang", parseTestHang },
 	{ "-rejoin", parseTestRejoin },
 	{ "-lanLobby", parseTestLanLobby },
+#if RTS_NETWORK_SIMULATION
+	{ "-lanTestNoMap", parseTestNoMap },
+#endif
 	{ "-returnAsk", parseTestReturnAsk },
 	{ "-lanSpeed", parseTestLanSpeed },
 	{ "-lanCrcInterval", parseTestLanCrcInterval },

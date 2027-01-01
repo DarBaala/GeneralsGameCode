@@ -32,6 +32,7 @@
 #include "WWLib/strtok_r.h"
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
+#include "Common/MatchLog.h"
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/PlayerTemplate.h"
@@ -270,12 +271,20 @@ void LANAPI::OnGameStart()
 		if (TheGameLogic->isInGame())
 			TheGameLogic->clearGameData();
 
-		Bool filesOk = DoAnyMapTransfers(m_currentGame);
+		MapTransferResult transfer;
+		const Bool filesOk = DoAnyMapTransfers(m_currentGame, &transfer);
 
 		// see if we really have the map.  if not, back out.
 		TheMapCache->updateCache();
-		if (!filesOk || TheMapCache->findMap(m_currentGame->getMap()) == nullptr)
+		if (!filesOk)
 		{
+			backToGameOptions(transfer);
+			return;
+		}
+		if (TheMapCache->findMap(m_currentGame->getMap()) == nullptr)
+		{
+			MatchLog::event("map transfer: the map is missing after it was received, this player leaves");
+			TheShell->showShell();
 			DEBUG_LOG(("After transfer, we didn't really have the map.  Bailing..."));
 			OnPlayerLeave(m_name);
 			removeGame(m_currentGame);
@@ -313,6 +322,64 @@ void LANAPI::OnGameStart()
 		// Set the seeds
 		InitRandom( m_currentGame->getSeed() );
 		DEBUG_LOG(("InitRandom( %d )", m_currentGame->getSeed()));
+	}
+}
+
+// TheSuperHackers @feature DarBaala 31/12/2026 Everybody used to be thrown out of the room when the map did not reach a player. Now the setup
+// screen opens again with its players, says why there is no match, and the next start works.
+void LANAPI::backToGameOptions( const MapTransferResult &result )
+{
+	delete TheNetwork;
+	TheNetwork = nullptr;
+	m_isInLANMenu = TRUE;
+	ResetGameStartTimer();
+
+	// nobody could announce himself during the transfer
+	const UnsignedInt now = timeGetTime();
+	m_currentGame->setLastHeard(now);
+	for (Int i = 1; i < MAX_SLOTS; ++i)
+	{
+		// the one who did not answer has two announcements left, then his place is free
+		const Bool isMissing = result.end == MAP_TRANSFER_NOT_RECEIVED && i == result.slot;
+		m_currentGame->setPlayerLastHeard(i, isMissing ? now - 6 * s_resendDelta : now);
+	}
+	m_lastResendTime = 0;
+
+	const UnicodeString player = m_currentGame->getConstSlot(result.slot)->getName();
+	UnicodeString file;
+	file.translate(result.fileName);
+	UnicodeString text;
+	switch (result.end)
+	{
+		case MAP_TRANSFER_HOST_CANCELLED: text = MenuText::get(MenuText::MAP_FAIL_HOST_CANCELLED); break;
+		case MAP_TRANSFER_PLAYER_CANCELLED: text.format(MenuText::get(MenuText::MAP_FAIL_PLAYER_CANCELLED), player.str()); break;
+		case MAP_TRANSFER_REFUSED: text.format(MenuText::get(MenuText::MAP_FAIL_REFUSED), player.str(), file.str()); break;
+		case MAP_TRANSFER_HOST_LOST: text = MenuText::get(MenuText::MAP_FAIL_HOST_LOST); break;
+		default: text.format(MenuText::get(MenuText::MAP_FAIL_NOT_RECEIVED), player.str()); break;
+	}
+
+	TheShell->showShell(TRUE);
+	TheShell->showShellMap(TRUE);
+	if (m_currentGame == nullptr)
+		return;
+	if (AmIHost())
+	{
+		m_currentGame->resetAccepted();
+		lanUpdateSlotList();
+		RequestGameOptions(GenerateGameOptionsString(), true);
+	}
+	OnChat(UnicodeString::TheEmptyString, m_localIP, text, LANCHAT_SYSTEM);
+	MatchLog::event("map transfer: back in the room, reason %d, player %d", (Int)result.end, result.slot + 1);
+
+	// the one who pressed Cancel leaves; the host stays in its room
+	if (result.isLocalCancel && !AmIHost())
+	{
+		RequestGameLeave();
+#if RTS_ZEROHOUR
+		// as with the Back button: this player left on purpose, so nobody says that the host closed the room
+		extern void NetworkDirectConnectNoteBackPressed();
+		NetworkDirectConnectNoteBackPressed();
+#endif
 	}
 }
 

@@ -1246,6 +1246,32 @@ static void serviceShotRequest()
 
 // TheSuperHackers @test <userData>click.req with "x y": a left click at that pixel, put into the message stream where the mouse puts
 // its messages (position, button down, button up). The window system then hit-tests and handles it as a real click; no window
+// message of the operating system is needed (a hidden test desktop delivers none to the game).
+// For the map sending screen, which has its own loop.
+static Bool takeClickRequest(ICoord2D &pos)
+{
+	static UnsignedInt s_lastCheck = 0;
+	const UnsignedInt now = timeGetTime();
+	if (now - s_lastCheck < 500 || TheMessageStream == nullptr)
+		return FALSE;
+	s_lastCheck = now;
+	AsciiString request = TheGlobalData->getPath_UserData();
+	request.concat("click.req");
+	FILE *f = fopen(request.str(), "rb");
+	if (f == nullptr)
+		return FALSE;
+	char text[32] = {};
+	fread(text, 1, sizeof(text) - 1, f);
+	fclose(f);
+	DeleteFileA(request.str());
+	if (sscanf(text, "%d %d", &pos.x, &pos.y) != 2 || pos.x < 0 || pos.y < 0 || pos.x > 16384 || pos.y > 16384)
+		return FALSE;
+	MatchLog::event("test: left click at %d,%d", pos.x, pos.y);
+	return TRUE;
+}
+
+// TheSuperHackers @test <userData>click.req with "x y": a left click at that pixel, put into the message stream where the mouse puts
+// its messages (position, button down, button up). The window system then hit-tests and handles it as a real click; no window
 // message of the operating system is needed (a hidden test desktop delivers none to the game). "x y wheel n" turns the wheel there
 // by n lines (negative: down), "x y drag x2 y2" pulls with the left button, "hold" does not let it go until the next click. Also without -lanTest when CLICKTEST is set.
 static void serviceClickRequest()
@@ -1307,6 +1333,14 @@ static void serviceClickRequest()
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
 	msg->appendIntegerArgument((Int)now + 50);
+}
+
+Bool FrameShots::serviceLoopRequests(ICoord2D *click)
+{
+	if (s_lanTestSlot < 0)
+		return FALSE;
+	serviceShotRequest();
+	return takeClickRequest(*click);
 }
 #endif
 

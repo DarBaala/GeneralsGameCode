@@ -42,5 +42,38 @@ AsciiString GetSoloINIFromMap( AsciiString path );
 AsciiString GetAssetUsageFromMap( AsciiString path );
 AsciiString GetReadmeFromMap( AsciiString path );
 
+// TheSuperHackers @feature DarBaala 31/12/2026 The host alone decides how the sending of a file ends, so that nobody starts the
+// match without the others. The answers travel as values above 100 in the message that also tells the percent.
+enum FileProgressAnswer
+{
+	FILE_PROGRESS_CANCELLED = 110,	///< a player pressed Cancel and asks the host to stop
+	FILE_PROGRESS_REFUSED = 111,		///< a player cannot take this file
+	FILE_PROGRESS_GO = 200,					///< host: everybody has the file
+	FILE_PROGRESS_STOP = 1000,			///< host: no match. plus 10 * MapTransferEnd plus the slot of the player
+};
+
+enum MapTransferEnd
+{
+	MAP_TRANSFER_DONE,
+	MAP_TRANSFER_HOST_CANCELLED,
+	MAP_TRANSFER_PLAYER_CANCELLED,
+	MAP_TRANSFER_NOT_RECEIVED,
+	MAP_TRANSFER_REFUSED,
+	MAP_TRANSFER_HOST_LOST,
+	MAP_TRANSFER_END_COUNT
+};
+
+struct MapTransferResult
+{
+	MapTransferResult() : end(MAP_TRANSFER_DONE), slot(0), isLocalCancel(FALSE) {}
+	MapTransferEnd end;
+	Int slot;								///< the player it is about
+	AsciiString fileName;		///< without its folder
+	Bool isLocalCancel;			///< this player pressed Cancel
+};
+
+/// The receivers would accept this file: known kind, not empty, not too big, valid content.
+Bool CanTransferFile(const AsciiString &path);
+
 // The meat of file (map) transfers
-Bool DoAnyMapTransfers(GameInfo *game);
+Bool DoAnyMapTransfers(GameInfo *game, MapTransferResult *result = nullptr);

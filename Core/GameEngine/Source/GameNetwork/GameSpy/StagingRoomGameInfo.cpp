@@ -815,6 +815,8 @@ void GameSpyStagingRoom::launchGame()
 	}
 
 	Bool filesOk = DoAnyMapTransfers(this);
+	if (!filesOk)
+		TheShell->showShell();
 
 	// see if we really have the map.  if not, back out.
 	TheMapCache->updateCache();

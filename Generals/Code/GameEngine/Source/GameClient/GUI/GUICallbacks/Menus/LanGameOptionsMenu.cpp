@@ -1055,8 +1055,9 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 		//-------------------------------------------------------------------------------------------------
 		case GCM_SELECTED:
 			{
-
-				if (LANbuttonPushed)
+				// TheSuperHackers @bugfix DarBaala 01/01/2027 Filling the lists of a new screen is no choice of the host. When the screen opened
+				// again after a map could not be sent, that put every player out of the room and reset colours and armies.
+				if (LANbuttonPushed || s_isIniting)
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();

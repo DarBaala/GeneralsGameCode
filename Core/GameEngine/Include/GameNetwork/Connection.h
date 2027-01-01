@@ -65,6 +65,7 @@ public:
 	void printQueue();
 	/// A packet of this peer arrived. After a silence (a break of the line) all waiting commands are due at once.
 	void noteHeard(time_t arrival);
+	void dropFileChunks();
 	void setBulkTransfer(Bool bulkTransfer);	///< Sends at once, with a limited number of unacknowledged chunks. For large files while the match is paused.
 
 	void sendNetCommandMsg(NetCommandMsg *msg, UnsignedByte relay);
