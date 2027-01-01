@@ -45,6 +45,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/SpotRepair.h"
 #include "GameLogic/VictoryConditions.h"
+#include "Common/BotBuildLog.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -722,6 +723,61 @@ Bool FrameShots::isSoakRestartPending()
 	return s_soakFrames != 0 && s_soakMatches > 1;
 }
 
+static std::vector<Int> s_skirmishStarts; ///< -skirmishStarts
+static std::vector<Int> s_skirmishTeams; ///< -skirmishTeams
+static Int s_botLogFrames = 0; ///< -botLog
+BotBuildLog TheBotBuildLog[MAX_PLAYER_COUNT];
+
+static void readNumbers(const char *text, std::vector<Int> &out)
+{
+	out.clear();
+	AsciiString rest = text;
+	AsciiString number;
+	while (rest.nextToken(&number, ","))
+		out.push_back(atoi(number.str()));
+}
+
+void FrameShots::setSkirmishStarts(const char *commaSeparated) { readNumbers(commaSeparated, s_skirmishStarts); }
+void FrameShots::setSkirmishTeams(const char *commaSeparated) { readNumbers(commaSeparated, s_skirmishTeams); }
+Int FrameShots::getSkirmishStart(Int slot) { return (size_t)slot < s_skirmishStarts.size() ? s_skirmishStarts[slot] : slot; }
+Int FrameShots::getSkirmishTeam(Int slot) { return (size_t)slot < s_skirmishTeams.size() ? s_skirmishTeams[slot] : -1; }
+void FrameShots::setBotLog(Int frames) { s_botLogFrames = frames; }
+
+static void printBotLog(UnsignedInt frame)
+{
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		if (player == nullptr || !player->isSkirmishAIPlayer())
+			continue;
+		Int center = 0, done = 0, building = 0, tech = 0, dozers = 0, trucks = 0, army = 0;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		{
+			if (obj->getControllingPlayer() != player || obj->isEffectivelyDead())
+				continue;
+			if (obj->isStructure())
+			{
+				if (obj->isNonFactionStructure()) ++tech;
+				else if (obj->isKindOf(KINDOF_COMMANDCENTER)) ++center;
+				else if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION)) ++building;
+				else ++done;
+			}
+			else if (obj->isKindOf(KINDOF_DOZER)) ++dozers;
+			else if (obj->isKindOf(KINDOF_HARVESTER)) ++trucks;
+			else if (obj->isKindOf(KINDOF_INFANTRY) || obj->isKindOf(KINDOF_VEHICLE)) ++army;
+		}
+		BotBuildLog &b = TheBotBuildLog[i];
+		printf("bot f%u start %d %s%s: cc %d done %d build %d tech %d dozer %d truck %d army %d cash %u | begun %d all %d pass %d unsafe %d nodozer %d cant %d poor %d enemy %d place %d nochoice %d stuck %d %s | %s\n",
+			frame, player->getMpStartIndex() + 1, player->getSide().str(), TheVictoryConditions->hasSinglePlayerBeenDefeated(player) ? " DEAD" : "",
+			center, done, building, tech, dozers, trucks, army, player->getMoney()->countMoney(),
+			b.begun, b.begunAll, b.passes, b.unsafe, b.noDozer, b.cantMake, b.poor, b.enemyInWay, b.noPlace, b.noChoice, b.stuck, b.lastStuck, b.lastUnsafe);
+		const Int all = b.begunAll;
+		b = BotBuildLog();
+		b.begunAll = all;
+	}
+	fflush(stdout);
+}
+
 static double getPrivateMegabytes()
 {
 	PROCESS_MEMORY_COUNTERS_EX counters;
@@ -806,6 +862,8 @@ static void updateSoak(UnsignedInt frame)
 	}
 	if (frame % 1800 == 0)
 		printSoakLine("runs", frame);
+	if (s_botLogFrames > 0 && frame % s_botLogFrames == 0)
+		printBotLog(frame);
 	const UnsignedInt endFrame = TheVictoryConditions != nullptr ? TheVictoryConditions->getEndFrame() : 0;
 	const Bool won = endFrame != 0 && frame >= endFrame + 300;
 	if (frame >= s_soakFrames || won)

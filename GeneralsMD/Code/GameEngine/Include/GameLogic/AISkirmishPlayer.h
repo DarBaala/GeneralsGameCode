@@ -97,6 +97,7 @@ protected:
 	virtual void processTeamBuilding() override;		///< do team-building behaviors
 
 protected:
+	Bool isEnemyBaseNextDoor(Coord3D *ownStart) const; ///< Is the start position of an enemy so close that both bases touch?
 	void adjustBuildList(BuildListInfo *list);
 	Int getMyEnemyPlayerIndex();
 	void acquireEnemy();

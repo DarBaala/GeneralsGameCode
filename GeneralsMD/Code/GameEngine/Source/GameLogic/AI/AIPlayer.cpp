@@ -32,6 +32,7 @@
 #include "Common/GameMemory.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
+#include "Common/BotBuildLog.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/SpecialPower.h"
@@ -523,6 +524,7 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 	// Check available funds.
 	Money *money = m_player->getMoney();
 	if (money->countMoney()<bldgPlan->calcCostToBuild(m_player)) {
+		++TheBotBuildLog[m_player->getPlayerIndex()].poor;
 		return nullptr;
 	}
 	// construct the building
@@ -537,6 +539,7 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 																								 BuildAssistant::NO_ENEMY_OBJECT_OVERLAP,
 																								 dozer, m_player ) != LBC_OK ) {
 		// If there's enemy units or structures, don't build/rebuild.
+		++TheBotBuildLog[m_player->getPlayerIndex()].enemyInWay;
 		TheTerrainVisual->removeAllBibs();	// isLocationLegalToBuild adds bib feedback, turn it off.  jba.
 		return nullptr;
 	}
@@ -611,6 +614,7 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 																						 BuildAssistant::NO_ENEMY_OBJECT_OVERLAP,
 																						 dozer, m_player ) == LBC_OK;
 				if (!valid) {
+					++TheBotBuildLog[m_player->getPlayerIndex()].noPlace;
 					return nullptr;
 				}
 			}
@@ -1009,12 +1013,12 @@ Bool AIPlayer::isSupplySourceSafe( Int minSupplies )
 //-------------------------------------------------------------------------------------------------
 /** Is this location safe for building this thing? */
 //-------------------------------------------------------------------------------------------------
-Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
+Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing, Real safeRadius )
 {
 	if (tthing == nullptr) return 0;
 
 	// See if we have enemies.
-	Real radius = TheAI->getAiData()->m_supplyCenterSafeRadius;
+	Real radius = safeRadius >= 0.0f ? safeRadius : TheAI->getAiData()->m_supplyCenterSafeRadius;
 	radius += tthing->getTemplateGeometryInfo().getBoundingCircleRadius();
 
 	// only consider enemies.
@@ -1049,6 +1053,10 @@ Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
 
 	Object *enemy = ThePartitionManager->getClosestObject(  pos, radius, FROM_BOUNDINGSPHERE_2D, filters );
 	if (enemy!=nullptr) {
+		const Coord3D *at = enemy->getPosition();
+		snprintf(TheBotBuildLog[m_player->getPlayerIndex()].lastUnsafe, sizeof(TheBotBuildLog[m_player->getPlayerIndex()].lastUnsafe), "%s at %.0f,%.0f unsafe: %s of start %d at %.0f,%.0f, distance %.0f",
+			tthing->getName().str(), pos->x, pos->y, enemy->getTemplate()->getName().str(), enemy->getControllingPlayer()->getMpStartIndex() + 1, at->x, at->y,
+			sqrt(sqr(at->x - pos->x) + sqr(at->y - pos->y)));
 		return false;
 	}
 	return true;

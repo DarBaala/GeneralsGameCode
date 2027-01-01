@@ -90,6 +90,14 @@ public:
 	/// "FactionAmericaLaserGeneral,FactionGLAToxinGeneral". Slot i takes entry i (plus the match number of -soak).
 	static void setSkirmishSides(const char *commaSeparatedSides);
 	static AsciiString getSkirmishSide(Int slot, const char *fallback);
+	/// -skirmishStarts / -skirmishTeams <list>: start position (0 = Player_1_Start) and team of the computer players of -skirmish,
+	/// comma separated numbers; without a list the players stand in order and have no team.
+	static void setSkirmishStarts(const char *commaSeparated);
+	static void setSkirmishTeams(const char *commaSeparated);
+	static Int getSkirmishStart(Int slot);
+	static Int getSkirmishTeam(Int slot);
+	/// -botLog <frames>: every so many frames a line for each computer player: what it owns, what it builds and why not.
+	static void setBotLog(Int frames);
 	static Bool isSoakRestartPending();
 
 	/// -spotTest <list>: writes the spot repair table at the listed frames to Save\spot_<frame>.tbl; -spotSelfTest also loads every

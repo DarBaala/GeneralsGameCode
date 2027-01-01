@@ -200,7 +200,7 @@ public:
 	/// Is a supply source attacked?
 	Bool isSupplySourceAttacked();
 
-	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
+	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing, Real safeRadius = -1.0f ); ///< A negative radius takes SupplyCenterSafeRadius of AIData.ini.
 
 	/// Have the team guard a supply center.
 	void guardSupplyCenter( Team *team, Int minSupplies );
