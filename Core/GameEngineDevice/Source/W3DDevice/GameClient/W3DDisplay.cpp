@@ -3401,8 +3401,13 @@ Bool W3DDisplay::readPicture( const char *name, Int &width, Int &height, std::ve
 	const HGLOBAL data = resource != nullptr ? LoadResource(nullptr, resource) : nullptr;
 	if (data == nullptr)
 		return FALSE;
+	const unsigned char *const file = (const unsigned char *)LockResource(data);
+	const DWORD size = SizeofResource(nullptr, resource);
+	// stb_image fills the missing part of a cut JPEG with gray and reports no error
+	if (size < 4 || (file[0] == 0xFF && file[1] == 0xD8 && (file[size - 2] != 0xFF || file[size - 1] != 0xD9)))
+		return FALSE;
 	int channels = 0;
-	unsigned char *bytes = stbi_load_from_memory((const unsigned char *)LockResource(data), (int)SizeofResource(nullptr, resource), &width, &height, &channels, 4);
+	unsigned char *bytes = stbi_load_from_memory(file, (int)size, &width, &height, &channels, 4);
 	if (bytes == nullptr)
 		return FALSE;
 	pixels.resize(width * height);

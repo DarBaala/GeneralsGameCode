@@ -20,13 +20,16 @@
 
 #include "GameClient/BattleEnd.h"
 
+#include "Common/GameLanguage.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameClient/Display.h"
+#include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/Image.h"
 #include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
@@ -179,6 +182,74 @@ namespace
 		}
 	}
 
+	/// The original pictures, redrawn in four times the size, by the texture they were made from. The ones of the mod have the same words
+	/// in both languages.
+	struct Redrawn
+	{
+		const char *texture;
+		const char *russian;
+		const char *english;
+		const char *any;
+	};
+	const Redrawn s_redrawn[] =
+	{
+		{ "victorious.tga", "END_VICTORY_RU", "END_VICTORY_EN", nullptr },
+		{ "defeated.tga", "END_DEFEAT_RU", "END_DEFEAT_EN", nullptr },
+		{ "gameover.tga", "END_OVER_RU", "END_OVER_EN", nullptr },
+		{ "ctrvictorious.tga", nullptr, nullptr, "END_VICTORY_CONTRA" },
+		{ "ctrdefeated.tga", nullptr, nullptr, "END_DEFEAT_CONTRA" },
+		{ "ctrgameover.tga", nullptr, nullptr, "END_OVER_CONTRA" },
+	};
+
+	/// nullptr: there is none, or the game speaks another language and keeps its own picture.
+	const char *getRedrawn(const Image *image)
+	{
+		const AsciiString texture = image->getFilename();
+		for (size_t i = 0; i < ARRAY_SIZE(s_redrawn); ++i)
+		{
+			const Redrawn &redrawn = s_redrawn[i];
+			if (texture.compareNoCase(redrawn.texture) != 0)
+				continue;
+			if (redrawn.any != nullptr)
+				return redrawn.any;
+			if (GameLanguage::isRussianText())
+				return redrawn.russian;
+			// a translation made by players lies in the English folder as well
+			const Bool isEnglish = GameLanguage::getTextFolder().compareNoCase("English") == 0 && TheGameText->fetch("GUI:Accept").compareNoCase(L"Accept") == 0;
+			return isEnglish ? redrawn.english : nullptr;
+		}
+		return nullptr;
+	}
+
+	/// The picture lives as long as its window, whatever closes that.
+	WindowMsgHandledType pictureSystem(GameWindow *window, UnsignedInt msg, WindowMsgData, WindowMsgData)
+	{
+		if (msg != GWM_DESTROY)
+			return MSG_IGNORED;
+		Image *image = (Image *)window->winGetUserData();
+		window->winSetUserData(nullptr);
+		if (TheDisplay != nullptr)
+			TheDisplay->freeMaskImage(image);
+		return MSG_HANDLED;
+	}
+
+	/// Without a redrawn picture the original one stays.
+	void takeRedrawn(GameWindow *window)
+	{
+		const Image *original = window->winGetEnabledImage(0);
+		const char *name = original != nullptr && window->winGetUserData() == nullptr ? getRedrawn(original) : nullptr;
+		if (name == nullptr)
+			return;
+		Int width, height;
+		window->winGetSize(&width, &height);
+		Image *image = MenuStyle::createPicture(name, width, height);
+		if (image == nullptr)
+			return;
+		window->winSetUserData(image);
+		window->winSetSystemFunc(pictureSystem);
+		window->winSetEnabledImage(0, image);
+	}
+
 	/// The original window, and below it what its picture does not say.
 	void drawClassic(GameWindow *window, WinInstanceData *data)
 	{
@@ -198,7 +269,10 @@ namespace
 		// the battle gets every click, also the one on the picture
 		window->winSetStatus(WIN_STATUS_NO_INPUT);
 		for (GameWindow *child = window->winGetChild(); child != nullptr; child = child->winGetNext())
+		{
 			child->winSetStatus(WIN_STATUS_NO_INPUT);
+			takeRedrawn(child);
+		}
 		if (hasLine)
 		{
 			s_classicLine = line;

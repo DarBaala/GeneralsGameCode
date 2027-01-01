@@ -126,7 +126,7 @@ public:
 	virtual void freeMaskImage( Image *image ) {}
 	/// The picture of the start for the whole screen, see StartScreen. Give it back with freeMaskImage.
 	virtual Image *createStartPicture( Bool withStatus ) { return nullptr; }
-	/// Reads a picture (PNG) that is part of the exe, a resource of this name. FALSE: there is none.
+	/// Reads a picture (PNG or JPEG) that is part of the exe, a resource of this name. FALSE: there is none, or it is damaged.
 	virtual Bool readPicture( const char *name, Int &width, Int &height, std::vector<UnsignedInt> &pixels ) { return FALSE; }
 
 	//---------------------------------------------------------------------------------------
