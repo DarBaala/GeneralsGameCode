@@ -291,6 +291,12 @@ AsciiString SkirmishPreferences::getPreferredMap()
 		return ret;
 	}
 
+	// TheSuperHackers @info Older versions wrote the name without encoding it.
+	ret = it->second;
+	ret.trim();
+	if (!ret.isEmpty() && isValidMap(ret, TRUE))
+		return ret;
+
 	ret = QuotedPrintableToAsciiString(it->second);
 	ret.trim();
 	if (ret.isEmpty() || !isValidMap(ret, TRUE))
@@ -359,7 +365,9 @@ Bool SkirmishPreferences::write()
 	tmp.format("%d", TheSkirmishGameInfo->getConstSlot(0)->getPlayerTemplate());
 	(*this)["PlayerTemplate"] = tmp;
 
-	(*this)["Map"] = TheSkirmishGameInfo->getMap();
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 Encode the map name, because it is decoded when it is read.
+	// Without this a map with an underscore in its name was forgotten and the first map of the list took its place.
+	(*this)["Map"] = AsciiStringToQuotedPrintable(TheSkirmishGameInfo->getMap());
 
 	(*this)["UserName"] = UnicodeStringToQuotedPrintable(TheSkirmishGameInfo->getConstSlot(0)->getName());
 
