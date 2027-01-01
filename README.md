@@ -53,6 +53,7 @@
 <details>
 <summary><b>Спасибо за поддержку</b></summary>
 
+- Zubovich
 - Рустем Кудусов
 - Maksym Maksymov
 - Sam McQueen
