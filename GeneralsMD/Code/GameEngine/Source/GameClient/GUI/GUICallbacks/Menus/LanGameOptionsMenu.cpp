@@ -451,6 +451,13 @@ void LANEnableStartButton(Bool enabled)
 		comboBoxStartingCash->winEnable(TRUE);
 		if (comboBoxGameSpeed != nullptr)
 			comboBoxGameSpeed->winEnable(TRUE);
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 Nothing else enables the lists of the players again: the host could not add a computer
+		// player, close a place or put a player out any more. Only the host gets here.
+		for (Int i = 1; i < MAX_SLOTS; ++i)
+		{
+			if (comboBoxPlayer[i] != nullptr)
+				comboBoxPlayer[i]->winEnable(TRUE);
+		}
 	}
 }
 
@@ -931,7 +938,7 @@ void InitLanGameGadgets()
 		comboBoxPlayerTemplateID[i] = TheNameKeyGenerator->nameToKey( tmpString );
 		comboBoxPlayerTemplate[i] = TheWindowManager->winGetWindowFromId( parentLanGameOptions, comboBoxPlayerTemplateID[i] );
 		DEBUG_ASSERTCRASH(comboBoxPlayerTemplate[i], ("Could not find the comboBoxPlayerTemplate[%d]",i ));
-		PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, TheLAN->GetMyGame(), TRUE);
+		PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, TheLAN->GetMyGame(), !TheLAN->GetMyGame()->getConstSlot(i)->isAI());
 
 		// add tooltips to the player template combobox and listbox
 		comboBoxPlayerTemplate[i]->winSetTooltipFunc(playerTemplateComboBoxTooltip);
@@ -1365,7 +1372,9 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 		//-------------------------------------------------------------------------------------------------
 		case GCM_SELECTED:
 			{
-				if (LANbuttonPushed || !canChangeGameOptions())
+				// TheSuperHackers @bugfix DarBaala 01/01/2027 Filling the lists of a new screen is no choice of the host. When the screen opened
+				// again after a map could not be sent, that put every player out of the room and reset colours and armies.
+				if (LANbuttonPushed || s_isIniting || !canChangeGameOptions())
 					break;
 				GameWindow *control = (GameWindow *)mData1;
 				Int controlID = control->winGetWindowId();

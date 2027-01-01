@@ -373,7 +373,14 @@ void LANAPI::backToGameOptions( const MapTransferResult &result )
 
 	// the one who pressed Cancel leaves; the host stays in its room
 	if (result.isLocalCancel && !AmIHost())
+	{
 		RequestGameLeave();
+#if RTS_ZEROHOUR
+		// as with the Back button: this player left on purpose, so nobody says that the host closed the room
+		extern void NetworkDirectConnectNoteBackPressed();
+		NetworkDirectConnectNoteBackPressed();
+#endif
+	}
 }
 
 void LANAPI::OnGameOptions( UnsignedInt playerIP, Int playerSlot, AsciiString options )

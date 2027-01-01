@@ -878,6 +878,11 @@ void LANAPI::RequestGameStart()
 	fillInLANMessage( &msg );
 	sendMessage(&msg);
 	m_transport->update(); // force a send
+#if RTS_NETWORK_SIMULATION
+	// TheSuperHackers @test -netSim holds the message back, and nobody serves this transport while a map is sent.
+	for (const UnsignedInt sendTime = timeGetTime(); timeGetTime() - sendTime < 300; Sleep(5))
+		m_transport->update();
+#endif
 
 	OnGameStart();
 }
