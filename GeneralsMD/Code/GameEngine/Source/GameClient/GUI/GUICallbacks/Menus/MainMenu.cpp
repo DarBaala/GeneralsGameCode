@@ -32,6 +32,7 @@
 
 #include "GameNetwork/DisconnectManager.h"
 #include "GameNetwork/MatchReturn.h"
+#include "GameClient/Supporters.h"
 #include "GameClient/SupportPage.h"
 #include "GameClient/UpdateCheck.h"
 #include "Common/MatchLog.h"
@@ -786,6 +787,7 @@ static GameWindow *buttonThisGame = nullptr;	///< the name of the running game b
 static GameWindow *buttonUpdate = nullptr;	///< looks for a newer version, see placeUpdateButton
 static AsciiString s_updateShown;	///< the newer version on it
 static GameWindow *buttonSupport = nullptr;	///< asks and then opens the support page in the browser, see placeSupportButton
+static GameWindow *cardSupporters = nullptr;	///< the people who supported the project, above this button, see placeSupportersCard
 
 static UnicodeString getMenuText(MenuText::Id id)
 {
@@ -832,6 +834,19 @@ static Real getSideWidth(const MenuStyle::Page &page)
 
 static void paintMainMenu(GameWindow *, const MenuStyle::Page &page)
 {
+#if RTS_NETWORK_SIMULATION
+	static Bool s_isTold = FALSE;
+	if (!s_isTold)
+	{
+		s_isTold = TRUE;
+		FILETIME started, unused, now;
+		GetProcessTimes(GetCurrentProcess(), &started, &unused, &unused, &unused);
+		GetSystemTimeAsFileTime(&now);
+		const LONG64 passed = ((LONG64)now.dwHighDateTime << 32 | now.dwLowDateTime) - ((LONG64)started.dwHighDateTime << 32 | started.dwLowDateTime);
+		MatchLog::event("test: first picture of the main menu after %d ms, the card is %s", (Int)(passed / 10000),
+			cardSupporters != nullptr && !cardSupporters->winIsHidden() ? "there" : "away");
+	}
+#endif
 	page.shadeLeft();
 	if (GameChoice::isContra())
 		page.image(MenuStyle::getLogo(), 1.0f, 44.0f, 500.0f, 400.0f, FALSE);
@@ -935,6 +950,163 @@ static void placeSupportButton(const MenuStyle::Page &page)
 	MenuStyle::dress(buttonSupport, MenuStyle::HEART_BUTTON).title = title;
 	buttonSupport->winEnable(TRUE);
 	buttonSupport->winHide(FALSE);
+}
+
+//-------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 01/01/2027 The card with the people who supported the project. It stands on the support button
+// and is as wide. Up to seven names, more of them go by with the mouse wheel or the bar at the right.
+//-------------------------------------------------------------------------------------------------
+static const Real CARD_GAP = 8.0f;
+static const Real CARD_PADDING = 26.0f;
+static const Real CARD_HEAD = 54.0f;
+static const Real CARD_ROW = 36.0f;
+static const Real CARD_END = 12.0f;
+static const Real CARD_BAR = 5.0f;
+static const Real CARD_BAR_RIGHT = 10.0f;		///< from the right edge
+static const Real CARD_BAR_GRAB = 30.0f;		///< from the right edge: here the mouse takes the bar
+static const Int CARD_ROWS = 7;
+static const Int CARD_WHEEL_ROWS = 3;
+
+static Int s_cardRows = 0;					///< names that are visible at once
+static Int s_cardFirst = 0;					///< the upper one
+static Bool s_cardDragged = FALSE;
+static Real s_cardGrab = 0.0f;			///< the mouse holds the thumb here, from its upper end
+
+static Int getCardLast()	///< the biggest s_cardFirst
+{
+	return max(0, (Int)Supporters::getNames().size() - s_cardRows);
+}
+
+static void scrollCard(Int first)
+{
+	s_cardFirst = clamp(0, first, getCardLast());
+}
+
+/// The bar and its thumb from top to bottom, in units of the page.
+static void getCardBar(const MenuStyle::Page &page, Real &top, Real &height, Real &thumbTop, Real &thumbHeight)
+{
+	Real x, y, width, cardHeight;
+	page.getPlace(cardSupporters, x, y, width, cardHeight);
+	top = y + CARD_HEAD;
+	height = cardHeight - CARD_HEAD - CARD_END;
+	thumbHeight = max(20.0f, height * (Real)s_cardRows / (Real)max(1, (Int)Supporters::getNames().size()));
+	thumbTop = top + (height - thumbHeight) * (Real)s_cardFirst / (Real)max(1, getCardLast());
+}
+
+static void paintSupportersCard(GameWindow *window, const MenuStyle::Page &page)
+{
+	const std::vector<UnicodeString> &names = Supporters::getNames();
+	Real x, y, width, height;
+	page.getPlace(window, x, y, width, height);
+	page.fill(x, y, width, height, (Color)0xC8080E16);
+
+	const Real left = x + CARD_PADDING;
+	const Real room = width - 2.0f * CARD_PADDING;
+	const UnicodeString title = getMenuText(MenuText::SUPPORTERS);
+	page.text(title, left, y + 10.0f, room, 34.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::TEXT_DIM);
+	const Bool scrolls = getCardLast() > 0;
+	if (scrolls)
+	{
+		UnicodeString count;
+		count.format(L"%d", (Int)names.size());
+		const Real free = room - page.textWidth(title, 20.0f, MenuStyle::REGULAR) - 6.0f;
+		if (page.textWidth(count, 20.0f, MenuStyle::REGULAR) <= free)
+			page.text(count, left, y + 10.0f, room, 34.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_DIM, 0.8f), MenuStyle::RIGHT);
+	}
+	for (Int i = 0; i < s_cardRows && s_cardFirst + i < (Int)names.size(); ++i)
+		page.text(names[s_cardFirst + i], left, y + CARD_HEAD - 4.0f + i * CARD_ROW, room, CARD_ROW, 23.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	if (scrolls)
+	{
+		Real top, barHeight, thumbTop, thumbHeight;
+		getCardBar(page, top, barHeight, thumbTop, thumbHeight);
+		const Real barX = x + width - CARD_BAR_RIGHT - CARD_BAR;
+		page.fill(barX, top, CARD_BAR, barHeight, (Color)0xFF323E4A);
+		page.fill(barX, thumbTop, CARD_BAR, thumbHeight, MenuStyle::ACCENT);
+	}
+}
+
+static WindowMsgHandledType supportersCardInput(GameWindow *window, UnsignedInt msg, WindowMsgData data1, WindowMsgData)
+{
+	switch (msg)
+	{
+		case GWM_WHEEL_UP:
+		case GWM_WHEEL_DOWN:
+			scrollCard(s_cardFirst + (msg == GWM_WHEEL_UP ? -CARD_WHEEL_ROWS : CARD_WHEEL_ROWS));
+			return MSG_HANDLED;
+
+		case GWM_LEFT_DOWN:
+		case GWM_LEFT_DRAG:
+		{
+			const MenuStyle::Page page;
+			Real x, y, width, height, top, barHeight, thumbTop, thumbHeight;
+			page.getPlace(window, x, y, width, height);
+			getCardBar(page, top, barHeight, thumbTop, thumbHeight);
+			const Real unit = 1000.0f / (Real)page.pixels(1000.0f);
+			const Real mouseX = (Real)(Int)(data1 & 0xFFFF) * unit;
+			const Real mouseY = (Real)(Short)((data1 >> 16) & 0xFFFF) * unit;
+			if (msg == GWM_LEFT_DOWN)
+			{
+				s_cardDragged = getCardLast() > 0 && mouseX >= x + width - CARD_BAR_GRAB && mouseY >= top && mouseY < top + barHeight;
+				// beside the thumb: it comes to the mouse
+				s_cardGrab = mouseY >= thumbTop && mouseY < thumbTop + thumbHeight ? mouseY - thumbTop : thumbHeight * 0.5f;
+			}
+			if (s_cardDragged)
+				scrollCard((Int)floorf((mouseY - s_cardGrab - top) / max(1.0f, barHeight - thumbHeight) * (Real)getCardLast() + 0.5f));
+			return MSG_HANDLED;
+		}
+
+		case GWM_LEFT_UP:
+			s_cardDragged = FALSE;
+			return MSG_HANDLED;
+
+		default:
+			return MSG_IGNORED;
+	}
+}
+
+/// Only together with the support button. Where a list of the menu reaches so far to the right, the card gets lower or stays away.
+static void placeSupportersCard(const MenuStyle::Page &page)
+{
+	if (cardSupporters == nullptr || buttonSupport == nullptr || buttonSupport->winIsHidden() || Supporters::getNames().empty())
+		return;
+	Real x, y, width, height;
+	page.getPlace(buttonSupport, x, y, width, height);
+	const Real bottom = y - CARD_GAP;
+	Real top = 20.0f;
+	if (s_part != PART_NONE && SIDE_LEFT + getSideWidth(page) + 24.0f > x)
+		top = s_sideBottom + 24.0f;
+	s_cardRows = min(min(CARD_ROWS, (Int)Supporters::getNames().size()), (Int)floorf((bottom - top - CARD_HEAD - CARD_END) / CARD_ROW));
+	if (s_cardRows <= 0)
+		return;
+	scrollCard(s_cardFirst);
+	const Real cardHeight = CARD_HEAD + s_cardRows * CARD_ROW + CARD_END;
+	page.place(cardSupporters, x, bottom - cardHeight, width, cardHeight);
+	MenuStyle::dress(cardSupporters, MenuStyle::PAGE).paint = paintSupportersCard;
+	cardSupporters->winSetInputFunc(supportersCardInput);
+	cardSupporters->winEnable(TRUE);
+	cardSupporters->winHide(FALSE);
+}
+
+/// The current list may come while the menu is open. Only the card changes, and not under the hand of the player.
+static void updateSupportersCard()
+{
+	if (s_cardDragged && TheWindowManager->winGetGrabWindow() == cardSupporters)
+		return;
+	const std::vector<UnicodeString> &names = Supporters::getNames();
+	const UnicodeString upper = s_cardFirst > 0 && s_cardFirst < (Int)names.size() ? names[s_cardFirst] : UnicodeString::TheEmptyString;
+	if (!Supporters::update() || !s_styled || cardSupporters == nullptr)
+		return;
+	// who was the upper one stays it
+	for (Int i = 0; !upper.isEmpty() && i < (Int)names.size(); ++i)
+	{
+		if (names[i] == upper)
+		{
+			s_cardFirst = i;
+			break;
+		}
+	}
+	cardSupporters->winHide(TRUE);
+	placeSupportersCard(MenuStyle::Page());
 }
 
 /// Shows the main list and, beside the pressed item, the list of this part.
@@ -1089,6 +1261,7 @@ static void showMenuPart(MenuPart part)
 	}
 	placeUpdateButton(page, footerX);
 	placeSupportButton(page);
+	placeSupportersCard(page);
 }
 
 /// "2:35 left" on the return button.
@@ -1108,6 +1281,8 @@ static void styleMainMenu()
 	buttonThisGame = buttonSwitchGame != nullptr ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonThisGameNMTEG") : nullptr;
 	buttonUpdate = UpdateCheck::canCheck() ? MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonUpdateNMTEG") : nullptr;
 	buttonSupport = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:ButtonSupportNMTEG");
+	cardSupporters = MenuStyle::createButton(parentMainMenu, "MainMenu.wnd:CardSupportersNMTEG");
+	s_cardDragged = FALSE;
 
 	MenuStyle::Page::placeFullScreen(parentMainMenu);
 	MenuStyle::dress(parentMainMenu, MenuStyle::PAGE).paint = paintMainMenu;
@@ -1185,6 +1360,8 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	TheWritableGlobalData->m_breakTheMovie = FALSE;
 
 	UpdateCheck::start();
+	if (MenuStyle::isActive())
+		Supporters::start();	// before the first picture: the names of this computer are in it
 	TheShell->showShellMap(TRUE);
 	TheMouse->setVisibility(TRUE);
 	//winVidManager = NEW WindowVideoManager;
@@ -1705,6 +1882,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	if (buttonSwitchGame != nullptr)
 		followExitButton(buttonSwitchGame, TRUE);
 	updateReturnMatchButton();
+	updateSupportersCard();
 	if (s_styled && buttonUpdate != nullptr && s_updateShown != UpdateCheck::getNewerVersion())
 		showMenuPart(s_part);
 	// not when another screen is on top: this function runs for all screens of the shell

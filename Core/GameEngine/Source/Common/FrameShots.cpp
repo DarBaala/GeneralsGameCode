@@ -1246,7 +1246,8 @@ static void serviceShotRequest()
 
 // TheSuperHackers @test <userData>click.req with "x y": a left click at that pixel, put into the message stream where the mouse puts
 // its messages (position, button down, button up). The window system then hit-tests and handles it as a real click; no window
-// message of the operating system is needed (a hidden test desktop delivers none to the game).
+// message of the operating system is needed (a hidden test desktop delivers none to the game). "x y wheel n" turns the wheel there
+// by n lines (negative: down), "x y drag x2 y2" pulls with the left button, "hold" does not let it go until the next click. Also without -lanTest when CLICKTEST is set.
 static void serviceClickRequest()
 {
 	static UnsignedInt s_lastCheck = 0;
@@ -1259,14 +1260,31 @@ static void serviceClickRequest()
 	FILE *f = fopen(request.str(), "rb");
 	if (f == nullptr)
 		return;
-	char text[32] = {};
+	char text[64] = {};
 	fread(text, 1, sizeof(text) - 1, f);
 	fclose(f);
 	DeleteFileA(request.str());
 	ICoord2D pos;
 	if (sscanf(text, "%d %d", &pos.x, &pos.y) != 2 || pos.x < 0 || pos.y < 0 || pos.x > 16384 || pos.y > 16384)
 		return;
-	MatchLog::event("test: left click at %d,%d", pos.x, pos.y);
+	char action[8] = "";
+	ICoord2D to = { 0, 0 };
+	const Int count = sscanf(text, "%*d %*d %7s %d %d", action, &to.x, &to.y);
+	if (count >= 2 && strcmp(action, "wheel") == 0)
+	{
+		MatchLog::event("test: wheel %d at %d,%d", to.x, pos.x, pos.y);
+		for (Int i = 0; i < abs(to.x) && i < 100; ++i)
+		{
+			GameMessage *wheel = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_WHEEL);
+			wheel->appendPixelArgument(pos);
+			wheel->appendRealArgument(to.x > 0 ? 1.0f : -1.0f);
+			wheel->appendIntegerArgument(0);
+		}
+		return;
+	}
+	const Bool isHold = count == 3 && strcmp(action, "hold") == 0;
+	const Bool isDrag = isHold || (count == 3 && strcmp(action, "drag") == 0);
+	MatchLog::event("test: left click at %d,%d%s", pos.x, pos.y, isDrag ? ", dragged" : "");
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_POSITION);
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
@@ -1274,6 +1292,17 @@ static void serviceClickRequest()
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
 	msg->appendIntegerArgument((Int)now);
+	if (isDrag)
+	{
+		ICoord2D delta = { to.x - pos.x, to.y - pos.y };
+		msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_LEFT_DRAG);
+		msg->appendPixelArgument(to);
+		msg->appendPixelArgument(delta);
+		msg->appendIntegerArgument(0);
+		pos = to;
+	}
+	if (isHold)
+		return;
 	msg = TheMessageStream->appendMessage(GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP);
 	msg->appendPixelArgument(pos);
 	msg->appendIntegerArgument(0);
@@ -1284,7 +1313,8 @@ static void serviceClickRequest()
 void FrameShots::onClientUpdated()
 {
 #if RTS_NETWORK_SIMULATION
-	if (s_lanTestSlot >= 0)
+	static const Bool s_isClickTest = getenv("CLICKTEST") != nullptr;
+	if (s_lanTestSlot >= 0 || s_isClickTest)
 	{
 		serviceShotRequest();
 		serviceClickRequest();
