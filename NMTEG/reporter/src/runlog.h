@@ -46,12 +46,19 @@ static const wchar_t *const LOG_LINES[] = {
     L"focus: start, desktop {n}x{n} at {n} Hz, {program} is in front[ (the game)], show command {n}[, the window is minimized]",
     L"focus: the game is in front again after {n} ms[, by itself]",
     L"focus: the game comes to the front",
+    L"focus: the window is active, but Windows did not say so",
     L"focus: lost to {program} without the player, {n} ms after the game came to the front, {n} ms after the display mode[ (never set)][, caused by its change]",
     L"maps: the list of the maps in the documents folder is damaged, all of them are read again",
     L"maps: the list of the maps could not be written, error {n}",
     L"cursor: the game is in front without the keyboard focus, the cursor is shown all the same",
     L"cursor: {n} files could not be loaded, the arrow of Windows is shown instead, first {cursor}, error {n}",
     L"settings: {settings} could not be written",
+    L"vertical sync: on, the screen has {n} Hz",
+    L"vertical sync: off (screen {n} Hz, the game needs {n} updates per second)",
+    L"vertical sync: no waiting for the screen for now, only {n} updates per second",
+    L"vertical sync: the pictures wait for the screen again, {n} updates per second",
+    L"language: game {lang}, {=found in the archives|its files are there|NO FILES of any language found}, registry: {=no value}; texts {=Russian|of the game}, voices {lang}",
+    L"language: game {lang}, {=found in the archives|its files are there|NO FILES of any language found}, registry: {lang}; texts {=Russian|of the game}, voices {lang}",
     L"Direct3D lists no graphics card",
     L"Graphics card {n} '{card}', vendor {n}, device {n}, {n} MB, flags {n}, Direct3D 12: {=not asked, software|works}",
     L"Graphics card {n} '{card}', vendor {n}, device {n}, {n} MB, flags {n}, Direct3D 12: {n}",
@@ -71,11 +78,17 @@ static const wchar_t *const LOG_LINES[] = {
     L"ui: return button placed {n} window level(s) above Direct Connect, it lies outside its frame",
     L"ui: {=return button|rooms button|switch button|return question Yes|rooms message OK|main menu return button on|main menu return button off} at {n},{n} size {n},{n}",
     L"ui: {=return button|rooms button|main menu switch button|main menu return button} pressed",
+    L"ui: cancel button of the map transfer at {n},{n} size {n},{n}",
+    L"ui: open room button of the empty list {=pressed|at {n},{n} size {n},{n}}",
     L"ui: the main menu asks about the {=match in the other game|running match}",
     L"support: the page is opened, {=https://boosty.to/nmteg|https://t.me/generals_nmteg}",
     L"support: the browser did not start, error {n}",
     L"support: the player is asked about {=the page|https://boosty.to/nmteg|https://t.me/generals_nmteg}",
-    L"test: left click at {n},{n}",
+    L"test: left click at {n},{n}[, dragged]",
+    L"test: wheel {n} at {n},{n}",
+    L"test: first picture of the main menu after {n} ms, the card is {=there|away}",
+    L"supporters: {=no answer|the answer is no list}, error {n}",
+    L"supporters: current list, {n} names, {=changed|the same}",
     // update
     L"update: cancelled by the player",
     L"update: the player does not wait for the answer",
@@ -90,11 +103,22 @@ static const wchar_t *const LOG_LINES[] = {
     L"update: not let in, this is {ver}, the host has {=an older one}",
     L"update: not let in, this is {ver}, the host has {ver}",
     // maps and replays
-    L"map loads: {map}[ (from a save)]",
+    L"map loads: {map}[ (from a save)][ (from the common folder of maps)]",
     L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}]",
     L"game speed of this match: {n} frames per second",
     L"the replay of an unfinished match was kept as {replay}",
     L"replay closed: {replay}",
+    // the map for the players without it, FileTransfer.cpp
+    L"map transfer: '{mapfile}' starts, {n} bytes to send, players without the map {hex}",
+    L"map transfer: '{mapfile}' starts, players without the map {hex}",
+    L"map transfer: '{mapfile}' after {n} s: [player {n} {=cancelled|refused|{n}%}[*, player {n} {=cancelled|refused|{n}%}]]",
+    L"map transfer: this player {=closes the game|pressed Cancel}",
+    L"map transfer: '{mapfile}' {=done|GIVEN UP, {=the host cancelled|a player cancelled|no progress|a player refused the file|the host is silent}} after {n} ms: "
+        L"[player {n} {=cancelled|refused|{n}%}[*, player {n} {=cancelled|refused|{n}%}]]",
+    L"map transfer: the map is missing after it was received, this player leaves",
+    L"map transfer: back in the room, reason {n}, player {n}",
+    L"received file refused: its content is not valid, {n} bytes",
+    L"received file could not be written, {n} bytes",
     // the network of a match: slots and numbers
     L"received map refused: packed with LZHL",
     L"command of slot {n} for frame {n} dropped: more than {n} frames ahead of frame {n}",
@@ -126,6 +150,10 @@ static const wchar_t *const LOG_LINES[] = {
     L"own network: Windows {=has the internet again|lost the internet on this computer|sees no internet on this computer}",
     L"lan: a player with another version was not let in ({=older})",
     L"lan: a player with another version was not let in ({ver})",
+    L"lan: the player of slot {n} asks again, its old place is given back",
+    L"lan: player {address} is not let in, reason {n}",
+    L"lan: known game {game}",
+    L"lan: let into game {game}, which is not one of the {n} known ones",
     L"return: the room of the match is not entered (number {n})",
     L"return: the address of the match is not on this computer yet",
     L"return: the match is started from the return file, slot {n}",
@@ -158,7 +186,10 @@ static const wchar_t *const LOG_LINES[] = {
     L"spot repair {=failed|done} after {n} ms",
     L"spot repair asks for a full resync",
     L"resync {=done|without the host|failed} after {n} ms (transfer {n} ms, {n} bytes, load {n} ms)",
-    L"waits for the others in the last minute: {n}, together {n} ms, longest {n} ms; run-ahead {n}",
+    L"waits for the others in the last minute: {n}, together {n} ms, longest {n} ms; run-ahead {n}"
+        L"[*; slot {n}: {n}, {n} ms, longest {n}][*; slot {n} fps {n}, latency {n} ms]",
+    L"wait of {n} ms[*; slot {n}: {n} ms ({=direct, no packet for {n} ms|through slot {n}}[, fps {n}, latency {n} ms][, its game stood])]"
+        L"[; no commands were missing, a lost player is looked after][; this computer itself stood {n} ms]",
     L"slot {n} is absent from frame {n}: its units wait up to {n} s for its return",
     L"network thread: the game was busy for {n} ms, {n} busy notes and {n} resends sent, {n} received packets dropped so far",
     // rooms: the numbers of the players in the room, never the code. A text for the player ("rooms: %ls") is left out.
@@ -168,7 +199,8 @@ static const wchar_t *const LOG_LINES[] = {
     L"rooms: in a room as number {n}, owner {n}",
     L"rooms: the room is {=open|closed}",
     L"rooms: player {n} {=joined|connected|interrupted|left} [{=direct|relay}]",
-    L"rooms: mesh {=ok|wait}, {n} pairs without a link",
+    L"rooms: mesh {=ok|wait}, {n} pairs without a link[: {n}-{n}[*, {n}-{n}]]",
+    L"rooms: a code of {n} characters is tried[, the same as before]",
     L"rooms: the owner is now {n}",
     L"rooms: the room was closed ({=kicked|left|lost|})",
     L"rooms: error {=login|notfound|full|locked|network|removed|version|internal}",
@@ -183,6 +215,13 @@ static const wchar_t *const LOG_LINES[] = {
     L"rooms: the owner left after the match, the room goes on with this player as the owner",
     L"rooms: the owner left before this player was in the game",
     L"rooms: the code is shown in the game options, clipboard {n}",
+    L"rooms: the host has a new game, it is asked for again",
+    L"rooms: the host does not let this player in yet, reason {n}",
+    L"rooms: the name is taken in the room, trying number {n}",
+    L"rooms: the room did not take this player ({n})",
+    L"rooms: the host of the setup screen is gone, the owner is now {n}",
+    L"rooms: the owner left, the room goes on with this player as the owner",
+    L"rooms: player {n} is out of the room, its place in the game is free",
     L"rooms: joining an open room from the list",
     L"rooms: the host left the setup screen, the guest is told",
     // the notes of the helper, NMTEG\rooms\rooms.cpp
@@ -201,7 +240,7 @@ static const wchar_t *const LOG_NOTES[] = {
 static const wchar_t *const LOG_WORDS[] = {L"run starts:", L"every 10 s:", L"side file", L"sound:", L"switch:", L"an earlier run", L"memory limit:", L"watchdog:",
     L"focus:", L"cursor:", L"settings:", L"Direct3D", L"Graphics card", L"Windows knows the graphics card", L"ui:", L"support:", L"test:", L"update:", L"map loads:",
     L"match start:", L"replay closed:", L"stall:", L"lan:", L"return:", L"return of slot", L"Reconnect:", L"repair", L"spot repair", L"resync", L"own network:",
-    L"network thread:", L"this computer leaves the match:", L"rooms:"};
+    L"network thread:", L"vertical sync:", L"language:", L"supporters:", L"map transfer:", L"wait of", L"this computer leaves the match:", L"rooms:"};
 
 // Programs that may stand in the report by name. Another one may be named after its player: it is only called "other program".
 static const wchar_t *const LOG_PROGRAMS = L"|none|unknown|generals.exe|generalszh.exe|zh_nmteg64.exe|nmtegreport.exe|nmtegrooms.exe|genlauncher.exe|worldbuilder.exe|"
@@ -294,8 +333,20 @@ static bool logValue(const ws &kind, const ws &v, bool cut, ws &out) {
         if (cut && p == ws::npos) { out.clear(); return true; }
         if (startsWith(number, L"0x")) number.erase(0, 2);
         if (number.empty() ? !cut : !onlyChars(number, L"", 16) || number.find_first_not_of(L"0123456789abcdefABCDEF") != ws::npos) return false;
-        out = p == ws::npos ? v : plain(module, listed(LOG_MODULES, module), L"<module>") + v.substr(p);
+        // cut off: half a number says nothing, and it could be the start of an address
+        out = p == ws::npos ? v : plain(module, listed(LOG_MODULES, module), L"<module>") + (cut ? ws(L"+0x") : v.substr(p));
         return true;
+    }
+    if (kind == L"game") { out = L"<game>"; return true; }    // a room in the network has the name of its host
+    if (kind == L"address") { out = L"<address>"; return !v.empty() && v.find_first_not_of(L"0123456789.") == ws::npos; }    // the end of an address
+    if (kind == L"hex") { out = v; return v.size() == 2 && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // one bit for each player
+    if (kind == L"lang") {
+        static const wchar_t *const KNOWN = L"|english|russian|german|germanzh|german2|french|spanish|italian|korean|chinese|brazilian|polish|ukrainian|";
+        out = plain(v, !cut && listed(KNOWN, v), L"<language>"); return true;
+    }
+    if (kind == L"mapfile") {    // the map and its picture have the name of the map, which can have the name of its author
+        static const wchar_t *const KNOWN = L"|map.ini|map.str|solo.ini|assetusage.txt|readme.txt|";
+        out = !cut && listed(KNOWN, v) ? v : !cut && endsWith(l, L".map") ? L"<map>.map" : !cut && endsWith(l, L".tga") ? L"<map>.tga" : L"<file>"; return true;
     }
     if (kind == L"program") { out = plain(v, !cut && listed(LOG_PROGRAMS, v), L"<other program>"); return true; }
     if (kind == L"card") { out = plain(v, !cut && isCardName(v), L"<card>"); return true; }
