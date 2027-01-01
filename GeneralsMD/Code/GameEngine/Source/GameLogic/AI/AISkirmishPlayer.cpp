@@ -31,7 +31,6 @@
 
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
-#include "Common/BotBuildLog.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
@@ -104,9 +103,9 @@ static Bool getStartOfPlayer(Player *player, Coord3D *pos)
 // enemy, also not when it is a harmless house. That is meant for supplies far from the base. Where two start positions are less
 // than 700 apart, the base of the neighbour alone makes every place of the own base unsafe, so the computer player never builds
 // anything and only keeps its money. See AISkirmishPlayer::processBaseBuilding.
-static const Real NEXT_DOOR_DISTANCE = getenv("ND_DIST") ? atof(getenv("ND_DIST")) : 700.0f;	///< No map of Zero Hour itself has enemies that close (the closest are 777 apart).
-static const Real NEXT_DOOR_BASE_RADIUS = getenv("ND_BASE") ? atof(getenv("ND_BASE")) : 500.0f;	///< Places this far from the own start belong to the base and its defenses.
-static const Real NEXT_DOOR_SAFE_RADIUS = getenv("ND_SAFE") ? atof(getenv("ND_SAFE")) : 100.0f;	///< Used for them instead of SupplyCenterSafeRadius.
+static const Real NEXT_DOOR_DISTANCE = 700.0f;	///< No map of Zero Hour itself has enemies that close (the closest are 777 apart).
+static const Real NEXT_DOOR_BASE_RADIUS = 500.0f;	///< Places this far from the own start belong to the base and its defenses.
+static const Real NEXT_DOOR_SAFE_RADIUS = 20.0f;	///< Used for them instead of SupplyCenterSafeRadius.
 
 Bool AISkirmishPlayer::isEnemyBaseNextDoor(Coord3D *ownStart) const
 {
@@ -117,6 +116,8 @@ Bool AISkirmishPlayer::isEnemyBaseNextDoor(Coord3D *ownStart) const
 		Player *other = ThePlayerList->getNthPlayer(i);
 		if (other == m_player || !other->isPlayableSide() || m_player->getRelationship(other->getDefaultTeam()) != ENEMIES)
 			continue;
+		if (other->getMpStartIndex() == m_player->getMpStartIndex())
+			continue; // Players of a mission have no start position of their own, all of them stand at 0.
 		Coord3D start;
 		if (getStartOfPlayer(other, &start) && sqr(start.x - ownStart->x) + sqr(start.y - ownStart->y) < sqr(NEXT_DOOR_DISTANCE))
 			return TRUE;
@@ -145,7 +146,6 @@ void AISkirmishPlayer::processBaseBuilding()
 		Bool powerUnderConstruction = false;
 		Coord3D ownStart;
 		const Bool isNextDoor = isEnemyBaseNextDoor(&ownStart);
-		++TheBotBuildLog[m_player->getPlayerIndex()].passes;
 		for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
 		{
 			AsciiString name = info->getTemplateName();
@@ -240,7 +240,6 @@ void AISkirmishPlayer::processBaseBuilding()
 					safeRadius = NEXT_DOOR_SAFE_RADIUS;
 			}
 			if (!isLocationSafe(info->getLocation(), curPlan, safeRadius)) {
-				++TheBotBuildLog[m_player->getPlayerIndex()].unsafe;
 				continue;
 			}
 			if (info->isPriorityBuild()) {
@@ -265,14 +264,12 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			Object *dozer = findDozer(info->getLocation());
 			if (dozer==nullptr) {
-				++TheBotBuildLog[m_player->getPlayerIndex()].noDozer;
 				if (isUnderPowered) {
 					queueDozer();
 				}
 				continue;
 			}
 			if (TheBuildAssistant->canMakeUnit(dozer, bldgPlan)!=CANMAKE_OK) {
-				++TheBotBuildLog[m_player->getPlayerIndex()].cantMake;
 				if (info->isBuildable()) {
 					AsciiString bldgName = info->getTemplateName();
 					bldgName.concat(" - Dozer unable to build - money or technology missing.");
@@ -296,23 +293,15 @@ void AISkirmishPlayer::processBaseBuilding()
 				DEBUG_LOG(("Forcing build of power plant."));
 			}
 		}
-		if (!bldgPlan) ++TheBotBuildLog[m_player->getPlayerIndex()].noChoice;
 		if (bldgPlan && bldgInfo) {
 #ifdef USE_DOZER
 			// dozer-construct the building
 			bldg = buildStructureWithDozer(bldgPlan, bldgInfo);
-			if (!bldg)
-			{
-				++TheBotBuildLog[m_player->getPlayerIndex()].stuck;
-				snprintf(TheBotBuildLog[m_player->getPlayerIndex()].lastStuck, sizeof(TheBotBuildLog[m_player->getPlayerIndex()].lastStuck), "%s%s", bldgPlan->getName().str(), m_player->canBuild(bldgPlan) ? "" : " (needs another building)");
-			}
 			// store the object with the build order
 			if (bldg)
 			{
 				bldgInfo->setObjectID( bldg->getID() );
 				bldgInfo->decrementNumRebuilds();
-				++TheBotBuildLog[m_player->getPlayerIndex()].begun;
-				++TheBotBuildLog[m_player->getPlayerIndex()].begunAll;
 
 				m_readyToBuildStructure = false;
 				m_structureTimer = TheAI->getAiData()->m_structureSeconds*LOGICFRAMES_PER_SECOND;

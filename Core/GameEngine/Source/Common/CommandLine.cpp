@@ -1319,36 +1319,6 @@ Int parseSoak(char *args[], int num)
 	return 1;
 }
 
-Int parseSkirmishStarts(char *args[], int num)
-{
-	if (num > 1)
-	{
-		FrameShots::setSkirmishStarts(args[1]);
-		return 2;
-	}
-	return 1;
-}
-
-Int parseSkirmishTeams(char *args[], int num)
-{
-	if (num > 1)
-	{
-		FrameShots::setSkirmishTeams(args[1]);
-		return 2;
-	}
-	return 1;
-}
-
-Int parseBotLog(char *args[], int num)
-{
-	if (num > 1)
-	{
-		FrameShots::setBotLog(atoi(args[1]));
-		return 2;
-	}
-	return 1;
-}
-
 Int parseSkirmishSides(char *args[], int num)
 {
 	if (num > 1)
@@ -2177,9 +2147,6 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-startTest", parseStartTest },
 	{ "-soak", parseSoak },
 	{ "-skirmishSides", parseSkirmishSides },
-	{ "-skirmishStarts", parseSkirmishStarts },
-	{ "-skirmishTeams", parseSkirmishTeams },
-	{ "-botLog", parseBotLog },
 	{ "-spotTest", parseSpotTest },
 	{ "-spotSelfTest", parseSpotSelfTest },
 #if RTS_NETWORK_SIMULATION

@@ -787,8 +787,8 @@ void StartCommandLineSkirmish()
 		ai.setState(levels[level]);
 		ai.setPlayerTemplate(findPlayerTemplateIndex(FrameShots::getSkirmishSide(i, factions[i % ARRAY_SIZE(factions)]).str()));
 		ai.setColor(i);
-		ai.setStartPos(FrameShots::getSkirmishStart(i));
-		ai.setTeamNumber(FrameShots::getSkirmishTeam(i));
+		ai.setStartPos(i);
+		ai.setTeamNumber(-1);
 		TheSkirmishGameInfo->setSlot(i + 1, ai);
 	}
 
