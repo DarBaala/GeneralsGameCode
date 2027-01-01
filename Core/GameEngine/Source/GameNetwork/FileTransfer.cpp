@@ -35,6 +35,7 @@
 #include "Common/GameState.h"
 #include "Common/LocalFileSystem.h"
 #include "Common/MatchLog.h"
+#include "Common/MessageStream.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
@@ -95,6 +96,9 @@ static AsciiString getTransferProgressText(const AsciiString &filename)
 
 static Bool isLeavingGame()
 {
+	// The window was closed: that is a message which only the normal update of the game reads, after the whole map.
+	if (TheMessageStream != nullptr && TheMessageStream->containsMessageOfType(GameMessage::MSG_META_DEMO_INSTANT_QUIT))
+		return TRUE;
 	return TheGameEngine->getQuitting() || (TheGameLogic != nullptr && TheGameLogic->isQuitToDesktopRequested());
 }
 
