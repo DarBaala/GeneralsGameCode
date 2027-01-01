@@ -703,7 +703,7 @@ Bool OptionPreferences::getCameraWASD() const
 
 Bool OptionPreferences::getNewLight() const
 {
-	return getOptionalYesNo("NewLight") != 0;
+	return getOptionalYesNo("SceneLight") == 1;
 }
 
 Bool OptionPreferences::getCameraDrag() const

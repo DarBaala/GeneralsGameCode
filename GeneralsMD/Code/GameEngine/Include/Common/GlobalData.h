@@ -122,7 +122,7 @@ public:
 	// Set by -fps (which wins over Options.ini), cleared by -noFPSLimit. Separate from m_framesPerSecondLimit, the GameData.ini nominal
 	// game rate, which network games also use as the upper clamp of the logic rate and which no user setting may change.
 	Int m_renderFpsLimit;
-	Bool m_newLight; ///< TheSuperHackers @feature Options.ini NewLight: the light over the battle picture. See W3DView.
+	Bool m_newLight; ///< TheSuperHackers @feature Options.ini SceneLight, off by default: the light over the battle picture. See W3DView.
 	Bool m_cameraWASD; ///< TheSuperHackers @feature Options.ini CameraWASD: W, A, S and D move the camera. See CameraKeyTranslator.
 	Bool m_showFps; ///< TheSuperHackers @feature Options.ini ShowFps: FPS and network delay in the corner of the screen. See InGameUI.
 	Bool m_newBattlePanel; ///< TheSuperHackers @feature Options.ini NewBattlePanel: the new control bar in a match.

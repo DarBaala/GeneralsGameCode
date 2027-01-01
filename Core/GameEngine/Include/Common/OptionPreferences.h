@@ -124,7 +124,8 @@ public:
 	Int getRenderFpsLimit();
 	/// TheSuperHackers @feature Optional key CameraWASD: yes to move the camera with W, A, S and D. No if absent.
 	Bool getCameraWASD() const;
-	/// TheSuperHackers @feature Optional key NewLight: no to turn the new light off. Yes if absent.
+	/// TheSuperHackers @feature Optional key SceneLight: yes to turn the new light on, off if absent. The key NewLight of earlier
+	/// versions does not count: the options menu wrote it on every Apply, so a "yes" there was no choice of the player.
 	Bool getNewLight() const;
 	/// TheSuperHackers @feature Optional key CameraDrag: yes to drag the view with the held wheel button. No if absent.
 	Bool getCameraDrag() const;

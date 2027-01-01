@@ -644,7 +644,7 @@ GlobalData::GlobalData()
 	m_cameraZoomOutPercent = 0;
 	m_showFps = FALSE;
 	m_newBattlePanel = TRUE;
-	m_newLight = TRUE;
+	m_newLight = FALSE;
 	m_chipSetType = 0;
 	m_headless = FALSE;
 	m_windowed = 0;
@@ -1307,7 +1307,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_showFps = optionPref.getShowFps();
 	TheWritableGlobalData->m_newBattlePanel = optionPref.getNewBattlePanel();
 
-	// TheSuperHackers @feature Optional NewLight key of Options.ini, on if absent.
+	// TheSuperHackers @feature Optional SceneLight key of Options.ini, off if absent: integrated graphics lost half of their pictures per second.
 	TheWritableGlobalData->m_newLight = optionPref.getNewLight();
 
 	// TheSuperHackers @feature Optional WarmFileCache and PreloadAssets keys of Options.ini; the command line wins. Both are off
