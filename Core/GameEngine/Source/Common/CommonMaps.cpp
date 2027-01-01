@@ -95,6 +95,11 @@ Bool isActive()
 	return s_ownDir[0] != '\0';
 }
 
+Bool isUserMap(const char *path)
+{
+	return getNameInOwnDir(path) != nullptr;
+}
+
 const char *findFile(const char *path, char (&buffer)[_MAX_PATH])
 {
 	const char *name = getNameInOwnDir(path);

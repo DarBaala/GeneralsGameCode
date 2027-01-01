@@ -195,6 +195,29 @@ ThingTemplate* ThingFactory::newOverride( ThingTemplate *thingTemplate )
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+void ThingFactory::removeLastTemplate( ThingTemplate *thingTemplate )
+{
+	if (thingTemplate == m_firstTemplate)
+	{
+		// Its number stays unused: the templates after it have the same numbers as for players whose version keeps it.
+		m_firstTemplate = thingTemplate->friend_getNextTemplate();
+		m_templateHashMap.erase(thingTemplate->getName());
+		deleteInstance(thingTemplate);
+		return;
+	}
+
+	Overridable *parent = findTemplateInternal(thingTemplate->getName(), FALSE);
+	while (parent != nullptr && parent->friend_getNextOverride() != thingTemplate)
+		parent = parent->friend_getNextOverride();
+	if (parent != nullptr)
+	{
+		parent->setNextOverride(nullptr);
+		deleteInstance(thingTemplate);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Init */
 //-------------------------------------------------------------------------------------------------
 void ThingFactory::init()
@@ -407,6 +430,9 @@ AsciiString TheThingTemplateBeingParsedName;
 		thingTemplate = TheThingFactory->newOverride( thingTemplate );
 	}
 
+	try
+	{
+
 	if (reskinFrom.isNotEmpty())
 	{
 		const ThingTemplate* reskinTmpl = TheThingFactory->findTemplate(reskinFrom);
@@ -433,6 +459,15 @@ AsciiString TheThingTemplateBeingParsedName;
 	if( ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES )
 	{
 		thingTemplate->resolveNames();
+	}
+
+	}
+	catch (...)
+	{
+		// Half an object could end the match later, for example one without a body.
+		if (ini->isLeavingOutUnknown())
+			TheThingFactory->removeLastTemplate(thingTemplate);
+		throw;
 	}
 
 #if defined(RTS_DEBUG) || defined(DEBUG_CRASHING)

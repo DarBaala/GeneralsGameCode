@@ -183,6 +183,8 @@ INI::INI()
 	m_lineNum						= 0;
 	m_buffer[0]					= 0;
 	m_endOfFile					= FALSE;
+	m_leaveOutUnknown		= FALSE;
+	m_leftOutCount			= 0;
 #ifdef DEBUG_CRASHING
 	m_curBlockStart[0]	= 0;
 #endif
@@ -375,6 +377,19 @@ static INIFieldParseProc findFieldParse(const FieldParse* parseTable, const char
 	}
 }
 
+/** After a block that broke off: FALSE for a line from the rest of it, TRUE where the next block starts. */
+static Bool isStartOfBlock( const char *line, const char *token )
+{
+	if (strchr(line, '=') != nullptr)
+		return FALSE;	// a field with the name of a block, such as Armor or CommandSet
+	if (stricmp(token, "ParticleSystem") != 0)
+		return TRUE;
+	// Inside of an FXList this word stands alone.
+	const char *name = strstr(line, token);
+	name += strlen(token);
+	return *(name + strspn(name, " \t\r\n")) != '\0';
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Load and parse an INI file */
 //-------------------------------------------------------------------------------------------------
@@ -385,6 +400,8 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 	StartProblem::forget();
 	s_xfer = pXfer;
 	prepFile(filename, loadType);
+
+	Bool isInLostBlock = FALSE;
 
 	try
 	{
@@ -403,6 +420,9 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 			if( token )
 			{
 				INIBlockParse parse = findBlockParse(token);
+				if (isInLostBlock && (!parse || !isStartOfBlock(currentLine.str(), token)))
+					continue;
+				isInLostBlock = FALSE;
 				if (parse)
 				{
 					#ifdef DEBUG_CRASHING
@@ -413,6 +433,12 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 						(*parse)( this );
 
 					} catch (...) {
+						if (m_leaveOutUnknown)
+						{
+							isInLostBlock = TRUE;
+							++m_leftOutCount;
+							continue;
+						}
 						DEBUG_CRASH(("Error parsing block '%s' in INI file '%s'", token, m_filename.str()) );
 						char buff[1024];
 						snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (Line: '%s')\n",
@@ -423,6 +449,11 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 					#ifdef DEBUG_CRASHING
 						strcpy(m_curBlockStart, "NO_BLOCK");
 					#endif
+				}
+				else if (m_leaveOutUnknown)
+				{
+					isInLostBlock = TRUE;
+					++m_leftOutCount;
 				}
 				else
 				{
@@ -1401,6 +1432,9 @@ void INI::parseSpecialPowerTemplate( INI* ini, void * /*instance*/, void *store,
 	const SpecialPowerTemplate *sPowerT = TheSpecialPowerStore->findSpecialPowerTemplate( AsciiString( token ) );
 	if( !sPowerT && stricmp( token, "None" ) != 0 )
 	{
+		// An object with such a module ends the game as soon as it is created.
+		if( ini->isLeavingOutUnknown() )
+			throw INI_INVALID_DATA;
 		DEBUG_CRASH( ("[LINE: %d in '%s'] Specialpower %s not found!", ini->getLineNum(), ini->getFilename().str(), token) );
 	}
 

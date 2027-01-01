@@ -192,6 +192,12 @@ public:
 	// Throws if the INI file is not found or is not read correctly.
 	UnsignedInt load( AsciiString filename, INILoadType loadType, Xfer *pXfer );
 
+	// TheSuperHackers @feature DarBaala 01/01/2027 For the map.ini of a map that was made for another game: a block that names things
+	// this game does not have is left out, instead of the end of the game. Everybody with the same files leaves out the same blocks.
+	void setLeaveOutUnknown( Bool leaveOut ) { m_leaveOutUnknown = leaveOut; }
+	Bool isLeavingOutUnknown() const { return m_leaveOutUnknown; }
+	Int getLeftOutCount() const { return m_leftOutCount; }
+
 	static Bool isDeclarationOfType( AsciiString blockType, AsciiString blockName, char *bufferToCheck );
 	static Bool isEndOfBlock( char *bufferToCheck );
 
@@ -413,6 +419,8 @@ protected:
 	UnsignedInt m_lineNum;										///< current line number that's been read
 	char m_buffer[ INI_MAX_CHARS_PER_LINE+1 ];///< buffer to read file contents into
 	Bool m_endOfFile;													///< TRUE when we've hit EOF
+	Bool m_leaveOutUnknown;										///< Blocks with errors are left out
+	Int m_leftOutCount;												///< Number of these blocks
 #ifdef DEBUG_CRASHING
 	char m_curBlockStart[ INI_MAX_CHARS_PER_LINE+1 ];	///< first line of cur block
 #endif

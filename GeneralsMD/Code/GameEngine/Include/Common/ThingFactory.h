@@ -95,6 +95,7 @@ public:
 private:
 
 	/// free all template database data
+	void removeLastTemplate( ThingTemplate *thingTemplate );	///< Takes back newTemplate or newOverride, only right after it
 	void freeDatabase();
 
 	void addTemplate( ThingTemplate *thing );		///< add the template to the DB

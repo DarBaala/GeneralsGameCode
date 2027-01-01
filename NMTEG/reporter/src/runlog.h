@@ -104,6 +104,7 @@ static const wchar_t *const LOG_LINES[] = {
     L"update: not let in, this is {ver}, the host has {ver}",
     // maps and replays
     L"map loads: {map}[ (from a save)][ (from the common folder of maps)]",
+    L"map rules: {n} blocks of {=map.ini|solo.ini} left out, this game does not know them",
     L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}]",
     L"game speed of this match: {n} frames per second",
     L"the replay of an unfinished match was kept as {replay}",

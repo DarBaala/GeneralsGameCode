@@ -2574,12 +2574,18 @@ void GameLogic::loadMapINI( AsciiString mapName )
 	}
 
 
+	// Maps of the players can be made for Zero Hour, and Contra does not have all objects of it.
+	const Bool isForeignPossible = CommonMaps::isUserMap(pristineMapName);
+
 	char fullFledgeFilename[_MAX_PATH];
 	snprintf(fullFledgeFilename, ARRAY_SIZE(fullFledgeFilename), "%s\\map.ini", filename);
 	if (TheFileSystem->doesFileExist(fullFledgeFilename)) {
 		DEBUG_LOG(("Loading map.ini"));
 		INI ini;
+		ini.setLeaveOutUnknown(isForeignPossible);
 		ini.load( AsciiString(fullFledgeFilename), INI_LOAD_CREATE_OVERRIDES, nullptr );
+		if (ini.getLeftOutCount() > 0)
+			MatchLog::event("map rules: %d blocks of map.ini left out, this game does not know them", ini.getLeftOutCount());
 	}
 
 	// TheSuperHackers @todo Implement ini load directory for map folder.
@@ -2589,7 +2595,10 @@ void GameLogic::loadMapINI( AsciiString mapName )
 	if (TheFileSystem->doesFileExist(fullFledgeFilename)) {
 		DEBUG_LOG(("Loading solo.ini"));
 		INI ini;
+		ini.setLeaveOutUnknown(isForeignPossible);
 		ini.load( AsciiString(fullFledgeFilename), INI_LOAD_CREATE_OVERRIDES, nullptr );
+		if (ini.getLeftOutCount() > 0)
+			MatchLog::event("map rules: %d blocks of solo.ini left out, this game does not know them", ini.getLeftOutCount());
 	}
 
 	// No error here. There could've just *not* been a map.ini file.

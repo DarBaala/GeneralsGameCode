@@ -36,6 +36,9 @@ namespace CommonMaps
 	/// There are two folders of maps.
 	Bool isActive();
 
+	/// There are two folders, and the map with this name is in one of them.
+	Bool isUserMap(const char *path);
+
 	/// The file to read for this name: in the common folder, written into the buffer, or the name itself.
 	const char *findFile(const char *path, char (&buffer)[_MAX_PATH]);
 
