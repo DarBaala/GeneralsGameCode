@@ -941,15 +941,21 @@ void initSinglePlayer()
 void displayChallengeWinLoss( const Image *imageGeneral, const UnicodeString strHeader, const UnicodeString strRemarks )
 {
 	// format the display for challenge mode win/loss
-	backdrop->winHide(TRUE);
+	// The screen of the original Generals has no place for the general of the challenge.
+	if (backdrop)
+		backdrop->winHide(TRUE);
 	gadgetParent->winHide(TRUE);
-	challengeWinLossText->winHide(FALSE);
-	challengeRemarks->winHide(FALSE);
-	challengePortrait->winHide(FALSE);
+	if (challengeWinLossText)
+		challengeWinLossText->winHide(FALSE);
+	if (challengeRemarks)
+		challengeRemarks->winHide(FALSE);
+	if (challengePortrait)
+		challengePortrait->winHide(FALSE);
 	parent->winSetEnabledImage(0, TheMappedImageCollection->findImageByName("GeneralsChallengeWinLoss"));
 
 	// display the defeated enemy general
-	challengePortrait->winSetEnabledImage(0, imageGeneral);
+	if (challengePortrait)
+		challengePortrait->winSetEnabledImage(0, imageGeneral);
 	GadgetStaticTextSetText(challengeWinLossText, strHeader);
 	GadgetStaticTextSetText(challengeRemarks, strRemarks);
 }

@@ -332,6 +332,8 @@ static UnicodeString formatMoneyForStartingCashComboBox( const Money & moneyAmou
 
 void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame)
 {
+  if (comboBox == nullptr)
+    return;
   GadgetComboBoxReset(comboBox);
 
   const MultiplayerStartingMoneyList & startingCashMap = TheMultiplayerSettings->getStartingMoneyList();

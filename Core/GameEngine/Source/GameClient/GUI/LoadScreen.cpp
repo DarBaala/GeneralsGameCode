@@ -1379,7 +1379,8 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		localName = pt->getDisplayName();
 	}
 	m_portraitLocalGeneral = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "MultiplayerLoadScreen.wnd:LocalGeneralPortrait"));
-	m_portraitLocalGeneral->winSetEnabledImage( 0, portrait);
+	if (m_portraitLocalGeneral)	// not in the screen of the original Generals
+		m_portraitLocalGeneral->winSetEnabledImage( 0, portrait);
 	m_featuresLocalGeneral = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "MultiplayerLoadScreen.wnd:LocalGeneralFeatures"));
 	AsciiString features = pt->getGeneralFeatures();
 	GadgetStaticTextSetText( m_featuresLocalGeneral, TheGameText->fetch( features.isEmpty() ? "GUI:PlayerObserver" : pt->getGeneralFeatures() ) );
@@ -1660,7 +1661,8 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		localName = pt->getDisplayName();
 	}
 	m_portraitLocalGeneral = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "GameSpyLoadScreen.wnd:LocalGeneralPortrait"));
-	m_portraitLocalGeneral->winSetEnabledImage( 0, portrait);
+	if (m_portraitLocalGeneral)	// not in the screen of the original Generals
+		m_portraitLocalGeneral->winSetEnabledImage( 0, portrait);
 	m_featuresLocalGeneral = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( "GameSpyLoadScreen.wnd:LocalGeneralFeatures"));
 	AsciiString features = pt->getGeneralFeatures();
 	GadgetStaticTextSetText( m_featuresLocalGeneral, TheGameText->fetch( features.isEmpty() ? "GUI:PlayerObserver" : pt->getGeneralFeatures() ) );

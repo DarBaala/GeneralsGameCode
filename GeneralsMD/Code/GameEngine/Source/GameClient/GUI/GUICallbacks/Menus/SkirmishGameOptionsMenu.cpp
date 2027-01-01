@@ -1521,8 +1521,13 @@ void InitSkirmishGameGadgets()
 	staticTextGameSpeed = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, staticTextGameSpeedID );
 	DEBUG_ASSERTCRASH(staticTextGameSpeed, ("Could not find the staticTextGameSpeed"));
   checkBoxLimitSuperweapons = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, checkBoxLimitSuperweaponsID );
+	// The screen of the original Generals has neither of the two, and it can win over the one of Zero Hour (see OptionsMenu.cpp).
+	if (checkBoxLimitSuperweapons == nullptr && MenuStyle::isActive())
+		checkBoxLimitSuperweapons = MenuStyle::createCheckBox( parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd:CheckboxLimitSuperweapons" );
   DEBUG_ASSERTCRASH(checkBoxLimitSuperweapons, ("Could not find the checkBoxLimitSuperweapons"));
   comboBoxStartingCash = TheWindowManager->winGetWindowFromId( parentSkirmishGameOptions, comboBoxStartingCashID );
+	if (comboBoxStartingCash == nullptr && MenuStyle::isActive())
+		comboBoxStartingCash = MenuStyle::createComboBox( parentSkirmishGameOptions, "SkirmishGameOptionsMenu.wnd:ComboBoxStartingCash", 8 );
   DEBUG_ASSERTCRASH(comboBoxStartingCash, ("Could not find the comboBoxStartingCash"));
   PopulateStartingCashComboBox(comboBoxStartingCash, TheSkirmishGameInfo );
 
