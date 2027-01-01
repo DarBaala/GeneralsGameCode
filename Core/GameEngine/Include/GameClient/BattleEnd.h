@@ -35,6 +35,6 @@ namespace BattleEnd
 	void dressBaseLost(GameWindow *window);
 	/// The window that says why a match of several players cannot go on.
 	void dressMismatch(GameWindow *window);
-	/// An original picture stands there. It is so big that the list of the players would cover its words.
-	Bool isClassicShown();
+	/// Victory, defeat or an original picture stands there. They are so big that the list of the players would cover their words.
+	Bool isBigShown();
 }

@@ -3580,7 +3580,7 @@ void InGameUI::postWindowDraw()
 	}
 
 	if (m_playerInfoListPointSize > 0 && TheGameLogic->isInGame() && TheControlBar->isObserverControlBarOn() && GetQuitMenuCover() == 0
-		&& !BattleEnd::isClassicShown())
+		&& !BattleEnd::isBigShown())
 	{
 		drawPlayerInfoList();
 	}
