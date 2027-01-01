@@ -21,12 +21,16 @@
 #include "GameClient/BattleEnd.h"
 
 #include "Common/GameUtility.h"
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "GameClient/Display.h"
 #include "GameClient/GameWindow.h"
+#include "GameClient/GameWindowManager.h"
 #include "GameClient/MenuStyle.h"
 #include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/ScriptEngine.h"
 #include "GameLogic/VictoryConditions.h"
 
 using MenuStyle::Page;
@@ -50,6 +54,8 @@ namespace
 	Bool s_wonByAllies = FALSE;	///< or lost together with them
 	Bool s_alliesFight = FALSE;
 	UnsignedInt s_start = 0;
+	MenuText::Id s_classicLine = MenuText::END_ALLIES_WON;	///< below the original picture
+	Int s_classicId = 0;	///< of the last original window, the scripts close it
 
 	Bool isMatch()
 	{
@@ -147,6 +153,59 @@ namespace
 		page.paragraph(text, x + 24.0f, 72.0f, width - 48.0f, 20.0f, MenuStyle::REGULAR, MenuStyle::fade(MenuStyle::TEXT_SOFT, appearance));
 	}
 
+	/// The player has the original control bar, so the original pictures of the game or of the mod stay as well.
+	Bool isClassic()
+	{
+		return !TheGlobalData->m_newBattlePanel;
+	}
+
+	/// The layout files are made for 4:3 and stretch with the screen. The picture in its frame keeps its proportions instead.
+	void keepProportions(GameWindow *window)
+	{
+		const Real factor = min(1.0f, (Real)TheDisplay->getHeight() * 4.0f / ((Real)TheDisplay->getWidth() * 3.0f));
+		Int x, y, width, height;
+		window->winGetPosition(&x, &y);
+		window->winGetSize(&width, &height);
+		const Int newWidth = REAL_TO_INT_FLOOR(0.5f + (Real)width * factor);
+		window->winSetPosition(x + (width - newWidth) / 2, y);
+		window->winSetSize(newWidth, height);
+		for (GameWindow *child = window->winGetChild(); child != nullptr; child = child->winGetNext())
+		{
+			child->winGetPosition(&x, &y);
+			child->winGetSize(&width, &height);
+			const Int left = REAL_TO_INT_FLOOR(0.5f + (Real)x * factor);
+			child->winSetPosition(left, y);
+			child->winSetSize(REAL_TO_INT_FLOOR(0.5f + (Real)(x + width) * factor) - left, height);
+		}
+	}
+
+	/// The original window, and below it what its picture does not say.
+	void drawClassic(GameWindow *window, WinInstanceData *data)
+	{
+		TheWindowManager->getDefaultDraw()(window, data);
+
+		const Page page(0.0f, MIN_WIDTH);
+		Real x, y, width, height;
+		page.getPlace(window, x, y, width, height);
+		page.fill(x, y + height, width, 52.0f, (Color)0xF0090E15);
+		page.text(MenuText::get(s_classicLine), x + 16.0f, y + height, width - 32.0f, 50.0f, 27.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE, MenuStyle::CENTER);
+	}
+
+	void keepClassic(GameWindow *window, Bool hasLine, MenuText::Id line)
+	{
+		s_classicId = window->winGetWindowId();
+		keepProportions(window);
+		// the battle gets every click, also the one on the picture
+		window->winSetStatus(WIN_STATUS_NO_INPUT);
+		for (GameWindow *child = window->winGetChild(); child != nullptr; child = child->winGetNext())
+			child->winSetStatus(WIN_STATUS_NO_INPUT);
+		if (hasLine)
+		{
+			s_classicLine = line;
+			window->winSetDrawFunc(drawClassic);
+		}
+	}
+
 	void take(GameWindow *window, Result result)
 	{
 		s_result = result;
@@ -176,6 +235,13 @@ void dress(GameWindow *window, Bool victorious)
 		s_wonByAllies = victorious ? TheVictoryConditions->isLocalDefeat() : hasAlly();
 	}
 	const Bool isWatching = !s_isMission && (TheGameLogic->isInReplayGame() || TheVictoryConditions->amIObserver());
+	if (isClassic())
+	{
+		// A player who lost earlier gets "Game over" from the scripts, whoever wins then.
+		const Bool hasLine = !s_isMission && !isWatching && (TheScriptEngine->hasShownMPLocalDefeatWindow() || (victorious && s_wonByAllies));
+		keepClassic(window, hasLine, victorious ? MenuText::END_ALLIES_WON : s_wonByAllies ? MenuText::END_TEAM_LOST : MenuText::END_BASE_LOST);
+		return;
+	}
 	const Result result = isWatching ? OVER : victorious ? VICTORY : DEFEAT;
 	take(window, result);
 }
@@ -186,13 +252,26 @@ void dressBaseLost(GameWindow *window)
 		return;
 
 	s_alliesFight = hasAlly(TRUE);
+	if (isClassic())
+	{
+		keepClassic(window, s_alliesFight, MenuText::END_ALLIES_FIGHT);
+		return;
+	}
 	take(window, BASE_LOST);
 }
 
 void dressMismatch(GameWindow *window)
 {
+	// the same with the original control bar: the original window does not say what comes next
 	if (window != nullptr && MenuStyle::isActive())
 		take(window, MISMATCH);
+}
+
+Bool isClassicShown()
+{
+	if (s_classicId != 0 && TheWindowManager->winGetWindowFromId(nullptr, s_classicId) == nullptr)
+		s_classicId = 0;
+	return s_classicId != 0;
 }
 
 } // namespace BattleEnd

@@ -19,6 +19,7 @@
 // TheSuperHackers @feature DarBaala 28/12/2026 The end of the match over the battle: the emblem with the word for victory or
 // defeat, a small plate when only the own base is lost, one quiet word for everybody who watches. It only draws, in the
 // windows the scripts of the match open and close, so the time it stands and the input stay as they were.
+// With the original control bar (Options.ini NewBattlePanel = no) the original pictures of the game or of the mod stay.
 
 #pragma once
 
@@ -34,4 +35,6 @@ namespace BattleEnd
 	void dressBaseLost(GameWindow *window);
 	/// The window that says why a match of several players cannot go on.
 	void dressMismatch(GameWindow *window);
+	/// An original picture stands there. It is so big that the list of the players would cover its words.
+	Bool isClassicShown();
 }
