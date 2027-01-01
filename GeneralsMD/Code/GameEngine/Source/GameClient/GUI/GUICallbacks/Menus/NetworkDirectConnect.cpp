@@ -297,6 +297,8 @@ static Bool s_roomsLanAsGuest = FALSE;		///< the LAN of the room was started to 
 static Bool s_roomsAfterMatch = FALSE;		///< a match of this room is over (for the host maybe not yet) and the room goes on
 static Bool s_roomsGameFull = FALSE;			///< the game of a closed room has no free place now, the host can change that
 static Int s_roomsRefusal = -1;						///< the last reason why the host did not let this player into its game, for the log
+static UnsignedInt s_roomsUnknownSince = 0;	///< since when the host lets this player into games it does not know, 0: it does not
+static UnsignedInt s_roomsUnknownLast = 0;
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
 static UnsignedInt s_roomsHostGoneTime = 0;	///< since when the room has another owner than the game this player is in, 0: it has not
@@ -424,6 +426,24 @@ Bool NetworkDirectConnectJoinRefused(Int reason)
 		return FALSE;
 	if (reason == LANAPIInterface::RET_BUSY || reason == LANAPIInterface::RET_CRC_MISMATCH)
 		return FALSE;
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The host made its next game between the two messages of a join: this player asked for
+	// the game of the last match and was let into the new one, which it had not heard of. That is no refusal, and leaving the room made
+	// the host throw the player out. Asked again, the host tells its new game first and gives the same place back.
+	if (reason == LANAPIInterface::RET_UNKNOWN)
+	{
+		const UnsignedInt UNKNOWN_LIMIT = 15 * 1000;
+		const UnsignedInt UNKNOWN_PAUSE = 6 * 1000;	// longer than a try takes: a new case
+		const UnsignedInt now = timeGetTime();
+		if (s_roomsUnknownSince == 0 || now - s_roomsUnknownLast > UNKNOWN_PAUSE)
+			s_roomsUnknownSince = max(now, 1u);
+		s_roomsUnknownLast = now;
+		if (now - s_roomsUnknownSince < UNKNOWN_LIMIT)
+		{
+			MatchLog::event("rooms: the host has a new game, it is asked for again");
+			s_roomsNextJoin = now + 250;
+			return TRUE;
+		}
+	}
 	if (reason != s_roomsRefusal)
 	{
 		s_roomsRefusal = reason;
@@ -468,6 +488,7 @@ static void roomsDeleteLan()
 	s_roomsHostGoneTime = 0;
 	s_roomsGameFull = FALSE;
 	s_roomsRefusal = -1;
+	s_roomsUnknownSince = 0;
 	delete TheLAN;
 	TheLAN = nullptr;
 	s_roomsLanStarted = FALSE;
@@ -728,6 +749,7 @@ static void roomsUpdate()
 		s_roomsGuestOf = owner;
 		s_roomsGameFull = FALSE;
 		s_roomsRefusal = -1;
+		s_roomsUnknownSince = 0;
 	}
 	if (TheLAN->GetMyGame() == nullptr && !LANbuttonPushed && now >= s_roomsNextJoin
 			&& (ownerState == RoomLink::PEER_DIRECT || ownerState == RoomLink::PEER_RELAY))
