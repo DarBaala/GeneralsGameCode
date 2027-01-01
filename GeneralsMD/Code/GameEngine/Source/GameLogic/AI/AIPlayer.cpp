@@ -1009,12 +1009,12 @@ Bool AIPlayer::isSupplySourceSafe( Int minSupplies )
 //-------------------------------------------------------------------------------------------------
 /** Is this location safe for building this thing? */
 //-------------------------------------------------------------------------------------------------
-Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing )
+Bool AIPlayer::isLocationSafe(const Coord3D *pos, const ThingTemplate *tthing, Real safeRadius )
 {
 	if (tthing == nullptr) return 0;
 
 	// See if we have enemies.
-	Real radius = TheAI->getAiData()->m_supplyCenterSafeRadius;
+	Real radius = safeRadius >= 0.0f ? safeRadius : TheAI->getAiData()->m_supplyCenterSafeRadius;
 	radius += tthing->getTemplateGeometryInfo().getBoundingCircleRadius();
 
 	// only consider enemies.

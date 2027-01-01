@@ -88,6 +88,43 @@ AISkirmishPlayer::~AISkirmishPlayer()
 }
 
 
+static Bool getStartOfPlayer(Player *player, Coord3D *pos)
+{
+	AsciiString name;
+	name.format("Player_%d_Start", player->getMpStartIndex() + 1);
+	const Waypoint *way = TheTerrainLogic->getWaypointByName(name);
+	if (way == nullptr)
+		return FALSE;
+	*pos = *way->getLocation();
+	return TRUE;
+}
+
+// TheSuperHackers @bugfix A computer player builds nowhere within SupplyCenterSafeRadius (300) of anything that belongs to an
+// enemy, also not when it is a harmless house. That is meant for supplies far from the base. Where two start positions are less
+// than 700 apart, the base of the neighbour alone makes every place of the own base unsafe, so the computer player never builds
+// anything and only keeps its money. See AISkirmishPlayer::processBaseBuilding.
+static const Real NEXT_DOOR_DISTANCE = 700.0f;	///< No map of Zero Hour itself has enemies that close (the closest are 777 apart).
+static const Real NEXT_DOOR_BASE_RADIUS = 500.0f;	///< Places this far from the own start belong to the base and its defenses.
+static const Real NEXT_DOOR_SAFE_RADIUS = 20.0f;	///< Used for them instead of SupplyCenterSafeRadius.
+
+Bool AISkirmishPlayer::isEnemyBaseNextDoor(Coord3D *ownStart) const
+{
+	if (!getStartOfPlayer(m_player, ownStart))
+		return FALSE;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *other = ThePlayerList->getNthPlayer(i);
+		if (other == m_player || !other->isPlayableSide() || m_player->getRelationship(other->getDefaultTeam()) != ENEMIES)
+			continue;
+		if (other->getMpStartIndex() == m_player->getMpStartIndex())
+			continue; // Players of a mission have no start position of their own, all of them stand at 0.
+		Coord3D start;
+		if (getStartOfPlayer(other, &start) && sqr(start.x - ownStart->x) + sqr(start.y - ownStart->y) < sqr(NEXT_DOOR_DISTANCE))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /**
  * Build our base.
  */
@@ -107,6 +144,8 @@ void AISkirmishPlayer::processBaseBuilding()
 		BuildListInfo	*powerInfo = nullptr;
 		Bool isUnderPowered = !m_player->getEnergy()->hasSufficientPower();
 		Bool powerUnderConstruction = false;
+		Coord3D ownStart;
+		const Bool isNextDoor = isEnemyBaseNextDoor(&ownStart);
 		for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
 		{
 			AsciiString name = info->getTemplateName();
@@ -194,12 +233,19 @@ void AISkirmishPlayer::processBaseBuilding()
 				continue; // already built.
 			}
 			// Make sure it is safe to build here.
-			if (!isLocationSafe(info->getLocation(), curPlan)) {
+			Real safeRadius = -1.0f;
+			if (isNextDoor) {
+				const Coord3D *place = info->getLocation();
+				if (sqr(place->x - ownStart.x) + sqr(place->y - ownStart.y) < sqr(NEXT_DOOR_BASE_RADIUS))
+					safeRadius = NEXT_DOOR_SAFE_RADIUS;
+			}
+			if (!isLocationSafe(info->getLocation(), curPlan, safeRadius)) {
 				continue;
 			}
 			if (info->isPriorityBuild()) {
 				// Always take priority build, unless we already have priority build.
-				if (!isPriority) {
+				// TheSuperHackers @bugfix With an enemy next door, a building whose own requirement is lost must not hold up the list.
+				if (!isPriority && (!isNextDoor || m_player->canBuild(curPlan))) {
 					bldgPlan = curPlan;
 					bldgInfo = info;
 					isPriority = true;
