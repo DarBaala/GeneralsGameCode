@@ -56,6 +56,7 @@
 
 #include "Common/INI.h"
 #include "Common/FileSystem.h"
+#include "Common/GameLanguage.h"
 #include "Common/Registry.h"
 #include "GameClient/HeaderTemplate.h"
 #include "GameClient/GameFont.h"
@@ -132,7 +133,7 @@ void HeaderTemplateManager::init()
 {
 	{
 		AsciiString fname;
-		fname.format("Data\\%s\\HeaderTemplate", GetRegistryLanguage().str());
+		fname.format("Data\\%s\\HeaderTemplate", GameLanguage::getTextFolder("HeaderTemplate.ini").str());
 
 		INI ini;
 		ini.loadFileDirectory( fname, INI_LOAD_OVERWRITE, nullptr );

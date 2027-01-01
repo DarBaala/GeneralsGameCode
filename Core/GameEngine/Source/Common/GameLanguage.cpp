@@ -24,7 +24,9 @@
 #include "Common/ArchiveFileSystem.h"
 #include "Common/file.h"
 #include "Common/GameChoice.h"
+#include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
+#include "Common/LocalFileSystem.h"
 #include "Common/Registry.h"
 
 namespace GameLanguage
@@ -35,6 +37,15 @@ namespace
 	const char *const RUSSIAN_ARCHIVE = "00RussianZH.big";
 	const char *const PICTURE_ARCHIVE = "!ZH_HD_Textures.big";
 	const char *const CONTRA_ENGLISH = "Texts_English.str";
+	const char *const ENGLISH_FOLDER = "English";
+
+	/// Every edition of Zero Hour has these below Data\<language>. The last one is in no archive that only changes texts or keys.
+	const char *const s_editionFiles[] =
+	{
+		"CommandMap.ini", "generals.csf", "HeaderTemplate.ini", "Language.ini", "Art\\Textures\\SCShellUserInterface512_001.tga",
+	};
+	const Int POINTS_ZERO_HOUR = 10;	///< for a file of Zero Hour itself
+	const Int POINTS_GENERALS = 1;	///< for one of Generals, whose archives lie in another folder: its texts are not enough
 
 	/// The pictures of our texture archive that were made from the ones of the Russian archive.
 	const char *const s_russianPictures[] =
@@ -96,12 +107,24 @@ namespace
 		AsciiString choice;
 		std::vector<VoiceSet> sets;
 		AsciiString folder;
-		AsciiString original;	///< the folder of the game
 	};
 	Voices &voices()
 	{
 		static Voices *s_voices = NEW Voices;
 		return *s_voices;
+	}
+
+	/// Never deleted, too.
+	struct Edition
+	{
+		AsciiString folder;
+		AsciiString note;
+		AsciiString textFolder;
+	};
+	Edition &edition()
+	{
+		static Edition *s_edition = NEW Edition;
+		return *s_edition;
 	}
 
 	const char *getLeaf(const char *path)
@@ -283,25 +306,56 @@ namespace
 		fclose(file);
 	}
 
+	/// The choice of the player, otherwise the voices of the edition, otherwise the first ones.
+	void pickVoice()
+	{
+		s_voiceIndex = findVoice(voices().choice);
+		if (s_voiceIndex < 0)
+			s_voiceIndex = findVoice(getEdition());
+		if (s_voiceIndex < 0 && !voices().sets.empty())
+			s_voiceIndex = 0;
+		voices().folder = s_voiceIndex >= 0 ? voices().sets[s_voiceIndex].id : getEdition();
+	}
+
 	void load()
 	{
 		if (s_isLoaded)
 			return;
 		s_isLoaded = TRUE;
 		s_isRussianThere = isFile(RUSSIAN_ARCHIVE);
-		voices().original = GetRegistryLanguage();
 		readChoice();
 
 		findVoiceSets(AsciiString::TheEmptyString, "Speech", "ZH.big", FALSE);
 		const AsciiString dir = GameChoice::getVoiceDir();
 		if (dir.isNotEmpty())
 			findVoiceSets(dir, "", ".ctr", TRUE);
-		s_voiceIndex = findVoice(voices().choice);
-		if (s_voiceIndex < 0)
-			s_voiceIndex = findVoice(GetRegistryLanguage());
-		if (s_voiceIndex < 0 && !voices().sets.empty())
-			s_voiceIndex = 0;
-		voices().folder = s_voiceIndex >= 0 ? voices().sets[s_voiceIndex].id : GetRegistryLanguage();
+		pickVoice();
+	}
+
+	/// How much of an edition is there in this language. The Russian archive is no edition.
+	Int ratePresence(const ArchiveFileSystem &archives, const AsciiString &language)
+	{
+		Int points = 0;
+		for (size_t i = 0; i < ARRAY_SIZE(s_editionFiles); ++i)
+		{
+			AsciiString path;
+			path.format("Data\\%s\\%s", language.str(), s_editionFiles[i]);
+			Int best = 0;
+			for (FileInstance instance = 0; best < POINTS_ZERO_HOUR; ++instance)
+			{
+				ArchiveFile *const archive = archives.getArchiveFile(path, instance);
+				if (archive == nullptr)
+					break;
+				const AsciiString name = archive->getName();
+				const char *const leaf = getLeaf(name.str());
+				if (stricmp(leaf, RUSSIAN_ARCHIVE) != 0)
+					best = leaf == name.str() ? POINTS_ZERO_HOUR : POINTS_GENERALS;
+			}
+			if (best < POINTS_ZERO_HOUR && TheLocalFileSystem->doesFileExist(path.str()))
+				best = POINTS_ZERO_HOUR;
+			points += best;
+		}
+		return points;
 	}
 
 	/// Whether the texts in this file are Russian: the string file keeps its letters inverted, so 04xx becomes FBxx.
@@ -340,7 +394,7 @@ namespace
 			return isContraEnglishThere();
 		}
 		AsciiString name;
-		name.format("Data\\%s\\generals.csf", GetRegistryLanguage().str());
+		name.format("Data\\%s\\generals.csf", getEdition().str());
 		for (FileInstance i = 0; ArchiveFile *archive = TheArchiveFileSystem->getArchiveFile(name, i); ++i)
 		{
 			if (stricmp(getLeaf(archive->getName().str()), RUSSIAN_ARCHIVE) == 0)
@@ -350,6 +404,70 @@ namespace
 		}
 		return FALSE;
 	}
+}
+
+void findEdition(const ArchiveFileSystem &archives)
+{
+	Bool isSet = FALSE;
+	const AsciiString registry = GetRegistryLanguage(&isSet);
+	AsciiString best = registry;
+	Int points = ratePresence(archives, registry);
+	if (points < (Int)ARRAY_SIZE(s_editionFiles) * POINTS_ZERO_HOUR)
+	{
+		// only a language with more files than the one of the registry
+		if (const ArchivedDirectoryInfo *const data = const_cast<ArchiveFileSystem &>(archives).friend_getArchivedDirectoryInfo("Data\\"))
+		{
+			for (ArchivedDirectoryInfoMap::const_iterator it = data->m_directories.begin(); it != data->m_directories.end(); ++it)
+			{
+				const Int other = ratePresence(archives, it->first);
+				if (other > points)
+				{
+					best = it->first;
+					points = other;
+				}
+			}
+		}
+	}
+	edition().folder = best;
+	edition().note.format("%s, %s, registry: %s", best.str(),
+		best.compareNoCase(registry) != 0 ? "found in the archives" : points > 0 ? "its files are there" : "NO FILES of any language found",
+		isSet ? registry.str() : "no value");
+
+	load();
+	pickVoice();
+	const Bool isEnglishFolder = (isRussianText() || GameChoice::isContra()) && best.compareNoCase(ENGLISH_FOLDER) != 0;
+	edition().textFolder = isEnglishFolder ? AsciiString(ENGLISH_FOLDER) : best;
+}
+
+const AsciiString &getEdition()
+{
+	if (edition().folder.isEmpty())
+		edition().folder = GetRegistryLanguage();
+	return edition().folder;
+}
+
+const AsciiString &getEditionNote()
+{
+	return edition().note;
+}
+
+const AsciiString &getTextFolder()
+{
+	if (edition().textFolder.isEmpty())
+		return getEdition();
+	return edition().textFolder;
+}
+
+const AsciiString &getTextFolder(const Char *file)
+{
+	const AsciiString &folder = getTextFolder();
+	if (folder.compareNoCase(getEdition()) == 0)
+		return folder;
+	AsciiString path;
+	path.format("Data\\%s\\%s", folder.str(), file);
+	if (TheFileSystem->doesFileExist(path.str()))
+		return folder;
+	return getEdition();
 }
 
 Int getTextChoice()
@@ -381,7 +499,7 @@ std::vector<TextLanguage> getTextLanguages()
 	if (isGameThere && !isGameRussian)
 	{
 		language.russian = FALSE;
-		language.name = getOwnName(GameChoice::isContra() ? AsciiString("English") : GetRegistryLanguage());
+		language.name = getOwnName(GameChoice::isContra() ? AsciiString("English") : getEdition());
 		list.push_back(language);
 	}
 	return list;
@@ -442,7 +560,7 @@ void setVoiceIndex(Int index)
 const AsciiString &getVoiceFolder()
 {
 	load();
-	return s_useOriginalVoice ? voices().original : voices().folder;
+	return s_useOriginalVoice ? getEdition() : voices().folder;
 }
 
 OriginalVoiceScope::OriginalVoiceScope(Bool on) : m_before(s_useOriginalVoice)

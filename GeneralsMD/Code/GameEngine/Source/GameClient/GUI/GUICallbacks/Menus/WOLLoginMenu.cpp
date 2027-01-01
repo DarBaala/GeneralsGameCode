@@ -34,6 +34,7 @@
 #include "Common/STLTypedefs.h"
 
 #include "Common/file.h"
+#include "Common/GameLanguage.h"
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
 #include "Common/GameSpyMiscPreferences.h"
@@ -1421,7 +1422,7 @@ WindowMsgHandledType WOLLoginMenuSystem( GameWindow *window, UnsignedInt msg,
 					// The terms of service are a UTF-8 text file.
 					GadgetListBoxReset(listboxTOS);
 					AsciiString fileName;
-					fileName.format("Data\\%s\\TOS.txt", GetRegistryLanguage().str());
+					fileName.format("Data\\%s\\TOS.txt", GameLanguage::getTextFolder("TOS.txt").str());
 					File *theFile = TheFileSystem->openFile(fileName.str(), File::READ);
 					if (theFile)
 					{

@@ -810,7 +810,7 @@ void AudioEventRTS::adjustForLocalization(AsciiString &strToAdjust)
 	}
 
 	// TheSuperHackers @feature DarBaala 31/12/2026 A line that the chosen voices do not have is heard in the language of the game.
-	if (GameLanguage::getVoiceFolder().compareNoCase(GetRegistryLanguage()) != 0) {
+	if (GameLanguage::getVoiceFolder().compareNoCase(GameLanguage::getEdition()) != 0) {
 		GameLanguage::OriginalVoiceScope original(TRUE);
 		localizedFilePath = generateFilenamePrefix(m_eventInfo->m_soundType, TRUE);
 		localizedFilePath.concat(filename);

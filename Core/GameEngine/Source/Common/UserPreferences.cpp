@@ -37,6 +37,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 #include "Common/GameChoice.h"
+#include "Common/GameLanguage.h"
 #include "Common/GameSpyMiscPreferences.h"
 #include "Common/UserPreferences.h"
 #include "Common/LadderPreferences.h"
@@ -636,7 +637,7 @@ Bool CustomMatchPreferences::getDisallowAsianText()
 	{
 		// since English Win98 machines don't have a Unicode font installed by default,
 		// we're forced to disable asian chat by default for English builds.
-		if (GetRegistryLanguage().compareNoCase("chinese") == 0 || GetRegistryLanguage().compareNoCase("korean") == 0 )
+		if (GameLanguage::getEdition().compareNoCase("chinese") == 0 || GameLanguage::getEdition().compareNoCase("korean") == 0 )
 			return FALSE;
 		else
 			return TRUE;

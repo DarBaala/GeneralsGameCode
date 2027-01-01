@@ -394,10 +394,10 @@ extern const Char *g_csfFile;
 void GameTextManager::init()
 {
 	AsciiString csfFile;
-	csfFile.format(g_csfFile, GetRegistryLanguage().str());
+	csfFile.format(g_csfFile, GameLanguage::getTextFolder("generals.csf").str());
 	const AsciiString ownFile = GameLanguage::getTextFile();
 	const Char *const strFile = ownFile.isNotEmpty() ? ownFile.str() : g_strFile;
-	MatchLog::event("language: texts %s, voices %s", GameLanguage::isRussianText() ? "Russian" : "of the game", GameLanguage::getVoiceFolder().str());
+	MatchLog::event("language: game %s; texts %s, voices %s", GameLanguage::getEditionNote().str(), GameLanguage::isRussianText() ? "Russian" : "of the game", GameLanguage::getVoiceFolder().str());
 	Int format;
 
 	if ( m_initialized )

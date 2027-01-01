@@ -199,18 +199,28 @@ Bool GetUnsignedIntFromRegistry(AsciiString path, AsciiString key, UnsignedInt& 
 	return getUnsignedIntFromRegistry(HKEY_LOCAL_MACHINE, fullPath.str(), key.str(), val);
 }
 
-AsciiString GetRegistryLanguage()
+AsciiString GetRegistryLanguage(Bool *isSet)
 {
 	static Bool cached = FALSE;
+	static Bool found = FALSE;
 	// NOTE: static causes a memory leak, but we have to keep it because the value is cached.
 	static AsciiString val = "english";
-	if (cached) {
-		return val;
-	} else {
+	if (!cached) {
 		cached = TRUE;
+		found = GetStringFromRegistry("", "Language", val);
+#if RTS_TEST_SYNC_CHECK
+		// Test builds only: -testLanguage <value> stands for the value in the registry.
+		for (int arg = 1; arg + 1 < __argc; ++arg) {
+			if (stricmp(__argv[arg], "-testLanguage") == 0) {
+				val = __argv[arg + 1];
+				found = TRUE;
+			}
+		}
+#endif
 	}
-
-	GetStringFromRegistry("", "Language", val);
+	if (isSet != nullptr) {
+		*isSet = found;
+	}
 	return val;
 }
 

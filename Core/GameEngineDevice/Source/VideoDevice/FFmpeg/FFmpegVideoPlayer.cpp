@@ -289,10 +289,10 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 		char localizedFilePath[ _MAX_PATH ];
 		snprintf( localizedFilePath, ARRAY_SIZE(localizedFilePath), VIDEO_LANG_PATH_FORMAT, GameLanguage::getVoiceFolder().str(), pVideo->m_filename.str(), VIDEO_EXT );
 		File* file =  TheFileSystem->openFile(localizedFilePath);
-		if (!file && GameLanguage::getVoiceFolder().compareNoCase(GetRegistryLanguage()) != 0)
+		if (!file && GameLanguage::getVoiceFolder().compareNoCase(GameLanguage::getEdition()) != 0)
 		{
 			// a movie that the chosen voices do not have
-			snprintf( localizedFilePath, ARRAY_SIZE(localizedFilePath), VIDEO_LANG_PATH_FORMAT, GetRegistryLanguage().str(), pVideo->m_filename.str(), VIDEO_EXT );
+			snprintf( localizedFilePath, ARRAY_SIZE(localizedFilePath), VIDEO_LANG_PATH_FORMAT, GameLanguage::getEdition().str(), pVideo->m_filename.str(), VIDEO_EXT );
 			file = TheFileSystem->openFile(localizedFilePath);
 		}
 		DEBUG_ASSERTLOG(!file, ("opened localized bink file %s", localizedFilePath));
