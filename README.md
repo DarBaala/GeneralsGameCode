@@ -57,7 +57,7 @@
 - Рустем Кудусов
 - Maksym Maksymov
 - Sam McQueen
-- Шахмар Аббасов
+- Шахмар
 - Ша Миль
 - BLAZER PLAY
 
