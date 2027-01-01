@@ -1877,8 +1877,29 @@ Bool MiniaudioAudioDevice::decodeSample(AudioSampleInfo *info, void *fileBytes, 
 	return TRUE;
 }
 
+/// TheSuperHackers @bugfix DarBaala 01/01/2027 A safety net: a voice that still reads the sample is stopped first and reported as
+/// ended, so a wrong count in the manager's cache can cut a sound short, but the audio thread never reads freed memory.
 void MiniaudioAudioDevice::freeSample(void *deviceData)
 {
+	MiniaudioDeviceState *s = m_state;
+	{
+		std::lock_guard<std::mutex> guard(s->lock);
+		for (size_t i = 0; i < s->voices.size(); ++i)
+		{
+			MiniaudioVoice *v = s->voices[i];
+			if (v->kind == AVK_Stream || !v->soundReady || v->buffer.pData != (const unsigned char *)deviceData + WAV_HEADER_BYTES) {
+				continue;
+			}
+			stopSound(v);
+			if (v->playing)
+			{
+				v->paused = false;
+				std::lock_guard<std::mutex> q(s->endQueueLock);
+				MiniaudioEnd e = { v, v->generation };
+				s->endQueue.push_back(e);
+			}
+		}
+	}
 	delete [] (unsigned char *)deviceData;
 }
 

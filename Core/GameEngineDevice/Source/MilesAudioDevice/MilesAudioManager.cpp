@@ -789,6 +789,10 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 			DEBUG_LOG(("- Sound"));
 		#endif
 
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 Held until the new sound is in its list. The end thread can free cache space at
+			// any moment: it did not see a sound that had its file open but was not in the list yet, and it gives voices back to the
+			// pool this code takes them from.
+			CriticalSectionClass::LockClass completionLock(m_completionCS);
 
 			if (event->isPositionalAudio()) {
 				// Sounds that are non-global are positional 3-D sounds. Deal with them accordingly
@@ -863,7 +867,6 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 							audioLogVoiceId(sample3D), event->getFilename().str(), getEffectiveVolume(event), (float)logVol,
 							(int)logRate, logMin, logMax, logOcclusion, event->getDelay());
 					}
-					CriticalSectionClass::LockClass completionLock(m_completionCS);
 					CriticalSectionClass::LockClass lock(m_playing3DSoundsCS);
 					m_playing3DSounds.push_back(newPlaying);
 					newPlaying = nullptr;
@@ -936,7 +939,6 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 							audioLogVoiceId(sample), event->getFilename().str(), getEffectiveVolume(event), logVol, logPan,
 							(int)logRate, event->getDelay());
 					}
-					CriticalSectionClass::LockClass completionLock(m_completionCS);
 					CriticalSectionClass::LockClass lock(m_playingSoundsCS);
 					m_playingSounds.push_back(newPlaying);
 					newPlaying = nullptr;
@@ -1728,6 +1730,7 @@ void MilesAudioManager::notifyOfAudioCompletion( uintptr_t handle, UnsignedInt f
 	{
 		if (playing->m_audioEventRTS->getNextPlayPortion() != PP_Done) {
 			closeFile(playing->m_file);	// close it so as not to leak it.
+			playing->m_file = nullptr;	// opening the next file can free this one
 			playing->m_file = playSample(playing->m_audioEventRTS.Peek(), playing->m_voice);
 
 			// If we don't have a file now, then we should drop to the stopped status so that
@@ -1742,6 +1745,7 @@ void MilesAudioManager::notifyOfAudioCompletion( uintptr_t handle, UnsignedInt f
 	{
 		if (playing->m_audioEventRTS->getNextPlayPortion() != PP_Done) {
 			closeFile(playing->m_file);	// close it so as not to leak it.
+			playing->m_file = nullptr;	// opening the next file can free this one
 			playing->m_file = playSample3D(playing->m_audioEventRTS.Peek(), playing->m_voice);
 
 			// If we don't have a file now, then we should drop to the stopped status so that
@@ -2705,6 +2709,9 @@ Real MilesAudioManager::getFileLengthMS( AsciiString strToLoad ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The caller deletes the file, so a stopped sound must forget it. It kept the address until
+// its own release and closed it then. When the next loaded file had got the same address, that file was counted as unused while it
+// played, and the next clean-up of the cache deleted it under the audio thread (access violation in the mixer).
 void MilesAudioManager::closeAnySamplesUsingFile( const void *fileToClose )
 {
 	CriticalSectionClass::LockClass completionLock(m_completionCS);
@@ -2716,6 +2723,7 @@ void MilesAudioManager::closeAnySamplesUsingFile( const void *fileToClose )
 
 		if (playing->m_file == fileToClose) {
 			stopPlayingAudio(playing, "closefile");
+			playing->m_file = nullptr;
 		}
 	}
 
@@ -2724,6 +2732,7 @@ void MilesAudioManager::closeAnySamplesUsingFile( const void *fileToClose )
 
 		if (playing->m_file == fileToClose) {
 			stopPlayingAudio(playing, "closefile");
+			playing->m_file = nullptr;
 		}
 	}
 }
