@@ -30,13 +30,14 @@ namespace
 	struct PageInfo
 	{
 		const WideChar *address;	///< starts with https://
+		const WideChar *mark;		///< tells the statistics of the page that the visitor comes from the game; never shown
 		MenuText::Id title;
 		MenuText::Id question;
 	};
 	const PageInfo PAGES[] =
 	{
-		{ L"https://boosty.to/nmteg", MenuText::SUPPORT, MenuText::SUPPORT_QUESTION },
-		{ L"https://t.me/generals_nmteg", MenuText::CHANNEL, MenuText::CHANNEL_QUESTION },
+		{ L"https://boosty.to/nmteg", L"?utm_source=game&utm_medium=menu", MenuText::SUPPORT, MenuText::SUPPORT_QUESTION },
+		{ L"https://t.me/generals_nmteg", L"", MenuText::CHANNEL, MenuText::CHANNEL_QUESTION },
 	};
 	static_assert(ARRAY_SIZE(PAGES) == SupportPage::PAGE_COUNT, "Incorrect array size");
 
@@ -70,7 +71,9 @@ namespace
 	{
 		// The fullscreen game goes to the task bar when the browser comes, and does not take the front back.
 		FocusGuard::expectProgram(TRUE, BROWSER_START_MS);
-		const DWORD error = openBrowser(s_asked->address);
+		UnicodeString full(s_asked->address);
+		full.concat(s_asked->mark);
+		const DWORD error = openBrowser(full.str());
 		if (error == 0)
 		{
 			MatchLog::event("support: the page is opened, %ls", s_asked->address);
