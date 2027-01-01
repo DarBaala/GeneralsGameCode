@@ -86,7 +86,10 @@ void W3DOverlordTankDraw::doDrawModule(const Matrix3D* transformMtx)
 		)
 	{
 		Drawable *riderDraw = me->getContain()->friend_getRider()->getDrawable();
-		riderDraw->setColorTintEnvelope( *getDrawable()->getColorTintEnvelope() );
+		// TheSuperHackers @bugfix The tank has no tint before it was tinted for the first time.
+		TintEnvelope *env = getDrawable()->getColorTintEnvelope();
+		if( env )
+			riderDraw->setColorTintEnvelope( *env );
 
 		riderDraw->notifyDrawableDependencyCleared();
 		riderDraw->draw();
