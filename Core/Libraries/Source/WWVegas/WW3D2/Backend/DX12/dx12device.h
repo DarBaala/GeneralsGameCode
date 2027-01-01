@@ -357,6 +357,8 @@ public:
 	// command list and ends with the next present (or is submitted after 16 such calls in a row);
 	// outside a frame, pending uploads are executed.
 	static void End_Frame(bool present);
+	// The next present waits for a free place in the queue of the screen (vertical sync). Only for that one.
+	static void Wait_For_Screen_Once() { WaitForScreen = true; }
 	// Clears the current viewport of the current render target and, when one is bound, its depth
 	// stencil buffer.
 	static void Clear(bool clear_color, bool clear_z_stencil, unsigned argb, float z, unsigned stencil);
@@ -468,5 +470,6 @@ private:
 	static ID3D12Device * Device;
 	static unsigned Width;
 	static unsigned Height;
+	static bool WaitForScreen;
 	static unsigned long long FrameNumber;
 };

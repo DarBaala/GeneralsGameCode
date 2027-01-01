@@ -126,6 +126,8 @@ public:
 	Bool getCameraWASD() const;
 	/// TheSuperHackers @feature Optional key NewLight: no to turn the new light off. Yes if absent.
 	Bool getNewLight() const;
+	/// TheSuperHackers @feature Optional key VerticalSync: yes to turn it on. No if absent.
+	Bool getVerticalSync() const;
 	/// TheSuperHackers @feature Optional key CameraDrag: yes to drag the view with the held wheel button. No if absent.
 	Bool getCameraDrag() const;
 	/// TheSuperHackers @feature Optional key CameraZoomOut: how far the player can zoom out, in percent of the original game. 0 if absent.

@@ -120,6 +120,7 @@ static GameWindow *		checkCameraWASD		= nullptr;
 static NameKeyType		checkNewLightID	= NAMEKEY_INVALID;
 static GameWindow *		checkNewLight		= nullptr;
 
+static GameWindow *		checkVerticalSync	= nullptr;	///< only in the new look, see styleOptions
 static GameWindow *		checkShowFps		= nullptr;	///< only in the new look, see styleOptions
 static GameWindow *		checkNewPanel		= nullptr;	///< the same, see OptionPreferences::BATTLE_PANEL_EXISTS
 
@@ -313,6 +314,8 @@ static void setDefaults()
 		GadgetCheckBoxSetChecked( checkCameraDrag, FALSE );
 	if (sliderCameraZoomOut)
 		GadgetSliderSetPosition( sliderCameraZoomOut, getCameraZoomOutPosition( View::getDefaultUserZoomOutPercent() ) );
+	if (checkVerticalSync)
+		GadgetCheckBoxSetChecked( checkVerticalSync, FALSE );
 	if (checkShowFps)
 		GadgetCheckBoxSetChecked( checkShowFps, FALSE );
 	if (checkNewPanel)
@@ -698,6 +701,13 @@ static void saveOptions()
 	{
 		TheWritableGlobalData->m_newLight = GadgetCheckBoxIsChecked( checkNewLight );
 		(*pref)["NewLight"] = TheWritableGlobalData->m_newLight ? "yes" : "no";
+	}
+
+	if (checkVerticalSync)
+	{
+		// FramePacer looks at it for every picture, so it works at once
+		TheWritableGlobalData->m_verticalSync = GadgetCheckBoxIsChecked( checkVerticalSync );
+		(*pref)["VerticalSync"] = TheWritableGlobalData->m_verticalSync ? "yes" : "no";
 	}
 
 	if (checkShowFps)
@@ -1254,6 +1264,7 @@ static const Real OPTIONS_LEFT = 560.0f;
 static const Real OPTIONS_TOP = 182.0f;
 static const Real OPTIONS_WIDTH = 1264.0f;
 static const Real OPTIONS_ROW = 78.0f;
+static const Real OPTIONS_SCREEN_ROW = 72.0f;	///< the longest section: its own detail settings end above the buttons
 static const Real OPTIONS_SMALL_ROW = 44.0f;
 static const Real OPTIONS_CONTROL_HEIGHT = 52.0f;
 
@@ -1276,6 +1287,7 @@ static OptionsRow s_optionsRows[] =
 	{ SECTION_SCREEN, &comboBoxResolution, MenuStyle::COMBO, MenuText::RESOLUTION, MenuText::COUNT, 440.0f },
 	{ SECTION_SCREEN, &sliderGamma, MenuStyle::SLIDER, MenuText::BRIGHTNESS, MenuText::COUNT, 616.0f },
 	{ SECTION_SCREEN, &checkNewLight, MenuStyle::SWITCH, MenuText::NEW_LIGHT, MenuText::NEW_LIGHT_HINT, 0.0f },
+	{ SECTION_SCREEN, &checkVerticalSync, MenuStyle::SWITCH, MenuText::VERTICAL_SYNC, MenuText::VERTICAL_SYNC_HINT, 0.0f },
 	{ SECTION_SCREEN, &checkShowFps, MenuStyle::SWITCH, MenuText::SHOW_FPS, MenuText::SHOW_FPS_HINT, 0.0f },
 	{ SECTION_SCREEN, &comboBoxDetail, MenuStyle::COMBO, MenuText::DETAIL, MenuText::DETAIL_HINT, 380.0f },
 	{ SECTION_SOUND, &sliderMusicVolume, MenuStyle::SLIDER, MenuText::MUSIC, MenuText::COUNT, 616.0f },
@@ -1352,9 +1364,10 @@ static Real getHintWidth(const OptionsRow &row)
 
 static Real getRowHeight(const MenuStyle::Page &page, const OptionsRow &row)
 {
+	const Real lowest = row.section == SECTION_SCREEN ? OPTIONS_SCREEN_ROW : OPTIONS_ROW;
 	if (row.hint == MenuText::COUNT || row.kind == MenuStyle::SWITCH)
-		return OPTIONS_ROW;
-	return max(OPTIONS_ROW, 50.0f + page.paragraphHeight(getOptionsText(row.hint), getHintWidth(row), 20.0f, MenuStyle::REGULAR));
+		return lowest;
+	return max(lowest, 50.0f + page.paragraphHeight(getOptionsText(row.hint), getHintWidth(row), 20.0f, MenuStyle::REGULAR));
 }
 
 static void paintOptions(GameWindow *, const MenuStyle::Page &)
@@ -1568,6 +1581,7 @@ static void styleOptions(GameWindow *parent)
 	comboBoxVoiceLanguage = nullptr;
 	s_textLanguageChanged = FALSE;
 	s_optionsParent = nullptr;
+	checkVerticalSync = nullptr;
 	checkShowFps = nullptr;
 	checkNewPanel = nullptr;
 	sliderCameraZoomOut = nullptr;
@@ -1575,6 +1589,9 @@ static void styleOptions(GameWindow *parent)
 		return;
 	s_optionsParent = parent;
 	initLanguages(parent);
+	checkVerticalSync = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckVerticalSyncNMTEG");
+	if (checkVerticalSync != nullptr)
+		GadgetCheckBoxSetChecked(checkVerticalSync, TheGlobalData->m_verticalSync);
 	checkShowFps = MenuStyle::createCheckBox(parent, "OptionsMenu.wnd:CheckShowFpsNMTEG");
 	if (checkShowFps != nullptr)
 		GadgetCheckBoxSetChecked(checkShowFps, TheGlobalData->m_showFps);

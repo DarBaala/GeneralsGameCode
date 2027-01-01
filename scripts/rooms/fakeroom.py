@@ -11,6 +11,8 @@
   fakeroom.py helper --hub <port> --id <identity>
       What the game starts (-roomHelper): talks to the game on standard input/output and loopback UDP, to the hub over TCP/UDP.
       Ends when its standard input closes.
+      --list-file <file>: what the list of open rooms answers: "none", "error", "silent" (no answer), or a number of rooms.
+      What the game asks for goes to <file>.asked.
   fakeroom.py run <tag> <copies> <seconds> <map> [lostrun arguments]
       Starts a hub and C:/zh64/tools/lostrun.py with -roomTest and a helper for every copy (identity = copy number).
       real:<NMTEGRooms.exe>|<config path>[|p2p] uses the real helper instead (test transport, or real P2P with one
@@ -374,7 +376,7 @@ class Hub:
 
 # ------------------------------------------------------------------------------------------------------------------ helper
 
-def helper(hub_port, ident):
+def helper(hub_port, ident, list_file=None):
     out = sys.stdout
     out_lock = threading.Lock()
 
@@ -420,12 +422,25 @@ def helper(hub_port, ident):
         words = line.split()
         if not words:
             continue
+        if list_file:
+            with open(list_file + '.asked', 'a') as f:
+                f.write(line)
         if words[0] == 'hello' and len(words) >= 3:
             game[0] = ('127.0.0.1', int(words[2]))
             ctl.sendall(line.encode('utf-8') if line.endswith('\n') else (line + '\n').encode('utf-8'))
             say('ready %d' % my_port)
         elif words[0] == 'myport' and len(words) >= 2:
             game[0] = ('127.0.0.1', int(words[1]))
+        elif words[0] == 'list' and list_file:
+            with open(list_file) as f:
+                what = f.read().strip()
+            if what == 'error':
+                say('list\terror\tnetwork')
+            elif what != 'silent':
+                rooms = 0 if what == 'none' else int(what)
+                for i in range(rooms):
+                    say('list\troom\tTEST%s\t0\t-\t1\t4\t%s\t0\tMap %d\tPlayer %d\t-' % ('ABCDEFGH'[i % 8] * 2, words[1], i + 1, i + 1))
+                say('list\tend\t%d' % rooms)
         elif words[0] == 'quit':
             break
         else:
@@ -587,7 +602,7 @@ def main():
     elif mode == 'helper':
         a = sys.argv[2:]
         opts = dict(zip(a[0::2], a[1::2]))
-        helper(int(opts['--hub']), opts.get('--id', str(os.getpid())))
+        helper(int(opts['--hub']), opts.get('--id', str(os.getpid())), opts.get('--list-file'))
     elif mode == 'run':
         return run(sys.argv[2:])
     else:

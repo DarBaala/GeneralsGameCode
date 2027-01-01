@@ -71,4 +71,8 @@ public:
 	// seconds after that, never without B. Works with -audio miniaudio-null, where every output is a null backend device.
 	// Returns false (and leaves the values) when not given.
 	static bool getAudioTestDeviceLoss(Real *lossAfterSeconds, Real *backAfterSeconds);
+#if RTS_NETWORK_SIMULATION
+	/// -audioTestFault A,N,E,K: see MiniaudioAudioDevice::TestOptions. Only in test builds.
+	static bool getAudioTestFault(Real *afterSeconds, Int *count, Real *everySeconds, Int *kind);
+#endif
 };

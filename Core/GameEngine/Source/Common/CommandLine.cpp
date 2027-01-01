@@ -391,6 +391,24 @@ Int parseAudioTestDeviceLoss(char *[], int num)
 	return num > 1 ? 2 : 1;
 }
 
+#if RTS_NETWORK_SIMULATION
+bool CommandLine::getAudioTestFault(Real *afterSeconds, Int *count, Real *everySeconds, Int *kind)
+{
+	for (int arg = 1; arg + 1 < __argc; ++arg)
+	{
+		if (stricmp(__argv[arg], "-audioTestFault") == 0)
+			return sscanf(__argv[arg + 1], "%f,%d,%f,%d", afterSeconds, count, everySeconds, kind) == 4;
+	}
+	return false;
+}
+
+// Parsed from the raw command line; this entry only makes the option and its value known.
+Int parseAudioTestFault(char *[], int num)
+{
+	return num > 1 ? 2 : 1;
+}
+#endif
+
 // TheSuperHackers @feature -audioLog: see CommandLine::isAudioLogEnabled(). Parsed from the raw command line; this entry only
 // makes the option known.
 Int parseAudioLog(char *[], int)
@@ -2075,6 +2093,9 @@ static CommandLineParam paramsForStartup[] =
 	{ "-audioLenDump", parseAudioLenDump },
 	{ "-audio", parseAudioDevice },
 	{ "-audioTestDeviceLoss", parseAudioTestDeviceLoss },
+#if RTS_NETWORK_SIMULATION
+	{ "-audioTestFault", parseAudioTestFault },
+#endif
 
 	// TheSuperHackers @feature 2026 Do not read or write the Direct3D 12 shader cache.
 	{ "-noShaderCache", parseNoShaderCache },

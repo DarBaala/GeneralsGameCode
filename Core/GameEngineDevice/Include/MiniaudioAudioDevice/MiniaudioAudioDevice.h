@@ -50,6 +50,15 @@ public:
 		/// device can be opened again B seconds after that (B < 0: never). See testSimulateOutputLoss.
 		Real testLossAfterSeconds;
 		Real testBackAfterSeconds;
+#if RTS_NETWORK_SIMULATION
+		/// -audioTestFault A,N,E,K (test builds only): A seconds after the open and then every E seconds, N times in all, a call for
+		/// the buffer of the output fails. K: 1 GetBuffer in Windows, 2 in our own code (ends the game with a report), 3 ReleaseBuffer
+		/// in Windows, 4 as 1 and the thread that opens the output again hangs.
+		Real testFaultAfterSeconds;
+		Real testFaultEverySeconds;
+		Int testFaultCount;
+		Int testFaultKind;
+#endif
 	};
 
 	MiniaudioAudioDevice();

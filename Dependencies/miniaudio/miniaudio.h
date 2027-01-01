@@ -7901,6 +7901,8 @@ struct ma_device
             ma_wasapi_usage usage;
             void* hAvrtHandle;
             ma_mutex rerouteLock;
+            long isFaulted;                                         /* NMTEG: Windows failed with an access violation inside of a call for the render buffer. See ma_device_get_fault(). */
+            const void* pFaultAddress;                              /* NMTEG: Where. */
         } wasapi;
 #endif
 #ifdef MA_SUPPORT_DSOUND
@@ -9042,6 +9044,19 @@ ma_device_init()
 ma_device_stop()
 */
 MA_API void ma_device_uninit(ma_device* pDevice);
+
+
+/*
+NMTEG: Returns true if Windows failed with an access violation inside of IAudioRenderClient::GetBuffer() or ReleaseBuffer() of
+this playback device. The device has stopped then (with the stopped notification) and cannot be started again. Its Windows objects
+may be in any state and may hold a lock for ever, so ma_device_uninit() leaves them alone instead of releasing them.
+*/
+MA_API ma_bool32 ma_device_get_fault(const ma_device* pDevice, const void** ppAddress);
+
+#ifdef MA_TEST_FAULT
+/* NMTEG, test builds only: the next call for the render buffer fails once. 1: GetBuffer in Windows, 2: in our own code, 3: ReleaseBuffer in Windows. */
+extern volatile long ma_test_fault;
+#endif
 
 
 /*
@@ -22279,6 +22294,85 @@ static MA_INLINE ULONG   ma_IAudioRenderClient_Release(ma_IAudioRenderClient* pT
 static MA_INLINE HRESULT ma_IAudioRenderClient_GetBuffer(ma_IAudioRenderClient* pThis, ma_uint32 numFramesRequested, BYTE** ppData)   { return pThis->lpVtbl->GetBuffer(pThis, numFramesRequested, ppData); }
 static MA_INLINE HRESULT ma_IAudioRenderClient_ReleaseBuffer(ma_IAudioRenderClient* pThis, ma_uint32 numFramesWritten, DWORD dwFlags) { return pThis->lpVtbl->ReleaseBuffer(pThis, numFramesWritten, dwFlags); }
 
+/*
+NMTEG: The two calls for the render buffer, guarded. A player's game ended with a read of address 0 inside of AUDIOSES.DLL, below
+GetBuffer(). Only an access violation inside of a DLL is caught, so a fault of our own code still ends in the crash report.
+*/
+#define MA_AUDCLNT_E_FAULTED    ((HRESULT)0x8889FFFF)   /* Not a code of Windows. */
+
+#ifdef MA_TEST_FAULT
+volatile long ma_test_fault = 0;
+
+static void ma_test_fault_here(long inWindows, long inOwnCode)
+{
+    if (inWindows != 0 && InterlockedCompareExchange(&ma_test_fault, 0, inWindows) == inWindows) {
+        typedef void (WINAPI * ma_test_copy_proc)(void* pTo, const void* pFrom, size_t size);
+        char data[64];
+        ((ma_test_copy_proc)GetProcAddress(GetModuleHandleA("ntdll.dll"), "RtlMoveMemory"))(data, NULL, sizeof(data));
+    }
+    if (inOwnCode != 0 && InterlockedCompareExchange(&ma_test_fault, 0, inOwnCode) == inOwnCode) {
+        *(volatile int*)NULL = 1;
+    }
+}
+#else
+#define ma_test_fault_here(inWindows, inOwnCode)
+#endif
+
+static MA_INLINE ma_bool32 ma_device_is_faulted__wasapi(const ma_device* pDevice)
+{
+    return InterlockedCompareExchange((volatile LONG*)&pDevice->wasapi.isFaulted, 0, 0) != 0;
+}
+
+#if defined(_MSC_VER)
+static LONG ma_device_fault_filter__wasapi(ma_device* pDevice, const EXCEPTION_RECORD* pRecord)
+{
+    MEMORY_BASIC_INFORMATION info;
+
+    if (pRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || VirtualQuery(pRecord->ExceptionAddress, &info, sizeof(info)) == 0) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    if (info.State != MEM_COMMIT || info.Type != MEM_IMAGE || info.AllocationBase == (void*)GetModuleHandleA(NULL)) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    pDevice->wasapi.pFaultAddress = pRecord->ExceptionAddress;
+    InterlockedExchange((volatile LONG*)&pDevice->wasapi.isFaulted, 1);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+#define MA_GUARDED(pDevice, call)   \
+    __try { call; } __except (ma_device_fault_filter__wasapi(pDevice, (GetExceptionInformation())->ExceptionRecord)) { hr = MA_AUDCLNT_E_FAULTED; }
+#else
+#define MA_GUARDED(pDevice, call)   call;
+#endif
+
+static HRESULT ma_device_get_render_buffer__wasapi(ma_device* pDevice, ma_uint32 frameCount)
+{
+    HRESULT hr = MA_AUDCLNT_E_FAULTED;
+
+    if (!ma_device_is_faulted__wasapi(pDevice)) {
+        MA_GUARDED(pDevice, ma_test_fault_here(1, 2); hr = ma_IAudioRenderClient_GetBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, frameCount, (BYTE**)&pDevice->wasapi.pMappedBufferPlayback))
+    }
+
+    if (hr == MA_AUDCLNT_E_FAULTED) {
+        pDevice->wasapi.pMappedBufferPlayback = NULL;
+    }
+
+    return hr;
+}
+
+static HRESULT ma_device_release_render_buffer__wasapi(ma_device* pDevice)
+{
+    HRESULT hr = MA_AUDCLNT_E_FAULTED;
+
+    if (!ma_device_is_faulted__wasapi(pDevice)) {
+        MA_GUARDED(pDevice, ma_test_fault_here(3, 0); hr = ma_IAudioRenderClient_ReleaseBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, pDevice->wasapi.mappedBufferPlaybackCap, 0))
+    }
+
+    return hr;
+}
+
 
 /* IAudioCaptureClient */
 typedef struct
@@ -23629,9 +23723,14 @@ static ma_result ma_device_uninit__wasapi(ma_device* pDevice)
     }
     #endif
 
+    /* NMTEG: The client and its event stay: a call could fail again or wait for ever for the lock of the call that failed. */
+    if (ma_device_is_faulted__wasapi(pDevice)) {
+        return MA_SUCCESS;
+    }
+
     if (pDevice->wasapi.pRenderClient) {
         if (pDevice->wasapi.pMappedBufferPlayback != NULL) {
-            ma_IAudioRenderClient_ReleaseBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, pDevice->wasapi.mappedBufferPlaybackCap, 0);
+            ma_device_release_render_buffer__wasapi(pDevice);
             pDevice->wasapi.pMappedBufferPlayback   = NULL;
             pDevice->wasapi.mappedBufferPlaybackCap = 0;
             pDevice->wasapi.mappedBufferPlaybackLen = 0;
@@ -24195,6 +24294,11 @@ static ma_result ma_device_reinit__wasapi(ma_device* pDevice, ma_device_type dev
         return MA_INVALID_ARGS;
     }
 
+    /* NMTEG */
+    if (ma_device_is_faulted__wasapi(pDevice)) {
+        return MA_ERROR;
+    }
+
 
     /*
     Before reinitializing the device we need to free the previous audio clients.
@@ -24617,6 +24721,11 @@ static ma_result ma_device_start__wasapi_nolock(ma_device* pDevice)
 {
     HRESULT hr;
 
+    /* NMTEG */
+    if (ma_device_is_faulted__wasapi(pDevice)) {
+        return MA_ERROR;
+    }
+
     if (pDevice->pContext->wasapi.hAvrt) {
         const char* pTaskName = ma_to_usage_string__wasapi(pDevice->wasapi.usage);
         if (pTaskName) {
@@ -24676,6 +24785,12 @@ static ma_result ma_device_stop__wasapi_nolock(ma_device* pDevice)
         pDevice->wasapi.hAvrtHandle = NULL;
     }
 
+    /* NMTEG: Success, else there is no stopped notification. */
+    if (ma_device_is_faulted__wasapi(pDevice)) {
+        ma_atomic_bool32_set(&pDevice->wasapi.isStartedPlayback, MA_FALSE);
+        return MA_SUCCESS;
+    }
+
     if (pDevice->type == ma_device_type_capture || pDevice->type == ma_device_type_duplex || pDevice->type == ma_device_type_loopback) {
         /* If we have a mapped buffer we need to release it. */
         if (pDevice->wasapi.pMappedBufferCapture != NULL) {
@@ -24708,7 +24823,7 @@ static ma_result ma_device_stop__wasapi_nolock(ma_device* pDevice)
                 pDevice->wasapi.mappedBufferPlaybackCap - pDevice->wasapi.mappedBufferPlaybackLen,
                 pDevice->playback.internalFormat, pDevice->playback.internalChannels
             );
-            ma_IAudioRenderClient_ReleaseBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, pDevice->wasapi.mappedBufferPlaybackCap, 0);
+            ma_device_release_render_buffer__wasapi(pDevice);
             pDevice->wasapi.pMappedBufferPlayback = NULL;
             pDevice->wasapi.mappedBufferPlaybackCap = 0;
             pDevice->wasapi.mappedBufferPlaybackLen = 0;
@@ -25032,7 +25147,7 @@ static ma_result ma_device_write__wasapi(ma_device* pDevice, const void* pFrames
 
             /* If the data buffer has been fully consumed we need to release it. */
             if (pDevice->wasapi.mappedBufferPlaybackLen == pDevice->wasapi.mappedBufferPlaybackCap) {
-                ma_IAudioRenderClient_ReleaseBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, pDevice->wasapi.mappedBufferPlaybackCap, 0);
+                ma_device_release_render_buffer__wasapi(pDevice);
                 pDevice->wasapi.pMappedBufferPlayback   = NULL;
                 pDevice->wasapi.mappedBufferPlaybackCap = 0;
                 pDevice->wasapi.mappedBufferPlaybackLen = 0;
@@ -25061,7 +25176,7 @@ static ma_result ma_device_write__wasapi(ma_device* pDevice, const void* pFrames
                 bufferSizeInFrames = pDevice->wasapi.periodSizeInFramesPlayback;
             }
 
-            hr = ma_IAudioRenderClient_GetBuffer((ma_IAudioRenderClient*)pDevice->wasapi.pRenderClient, bufferSizeInFrames, (BYTE**)&pDevice->wasapi.pMappedBufferPlayback);
+            hr = ma_device_get_render_buffer__wasapi(pDevice, bufferSizeInFrames);
             if (hr == S_OK) {
                 /* We have data available. */
                 pDevice->wasapi.mappedBufferPlaybackCap = bufferSizeInFrames;
@@ -44362,6 +44477,20 @@ MA_API void ma_device_uninit(ma_device* pDevice)
     }
 
     MA_ZERO_OBJECT(pDevice);
+}
+
+MA_API ma_bool32 ma_device_get_fault(const ma_device* pDevice, const void** ppAddress)
+{
+#ifdef MA_HAS_WASAPI
+    if (pDevice != NULL && pDevice->pContext != NULL && pDevice->pContext->backend == ma_backend_wasapi && ma_device_is_faulted__wasapi(pDevice)) {
+        if (ppAddress != NULL) {
+            *ppAddress = pDevice->wasapi.pFaultAddress;
+        }
+        return MA_TRUE;
+    }
+#endif
+    (void)ppAddress;
+    return MA_FALSE;
 }
 
 MA_API ma_context* ma_device_get_context(ma_device* pDevice)

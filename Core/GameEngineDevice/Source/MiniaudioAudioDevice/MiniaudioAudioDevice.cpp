@@ -41,6 +41,12 @@
 // stream passes and movie sound go on in real time, and tries the real default device again every 2 seconds. The
 // listener gets each change (onDeviceEvent). With nullBackend the real output is a null backend device as well: no
 // path ever opens another backend.
+//
+// TheSuperHackers @bugfix DarBaala 31/12/2026 Windows can fail inside of its own sound DLL while the audio thread asks for the
+// buffer (a read of address 0 in AUDIOSES.DLL ended the game of a player). miniaudio.h catches that at the two calls and the
+// device stops, which is a loss like any other. But the broken Windows objects may hold a lock for ever. So from then on another
+// thread closes and opens the real device, while the null backend goes on, and nobody waits for that thread: if it hangs, the
+// sound stays away and the game runs on. When the fault comes again and again, the tries become rarer, up to one per minute.
 
 #include "Lib/BaseType.h"
 #include "MiniaudioAudioDevice/MiniaudioAudioDevice.h"
@@ -57,6 +63,7 @@
 #include <list>
 #include <math.h>
 #include <mutex>
+#include <objbase.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -430,6 +437,16 @@ struct MiniaudioDeviceState
 	UnsignedInt lostSinceMS;         ///< when the real output was lost (main thread)
 	UnsignedInt nextRetryMS;
 	bool retryFailedLogged;
+	bool hadFault;                   ///< Windows failed inside of its sound DLL once: only the opener touches the real device
+	UnsignedInt lastFaultMS;
+	UnsignedInt faultWaitMS;         ///< the pause before the next try, longer with each fault that comes soon again
+	HANDLE opener;                   ///< the thread that closes the broken device and opens a new one
+	std::atomic<int> openerState;    ///< OPENER_* ; until it is OPENED or FAILED, 'device' belongs to the opener
+	bool openerOpens;                ///< false: only close
+	bool openerLateLogged;
+	UnsignedInt openerStartMS;
+	int testFaults;                  ///< TestOptions::testFaultCount: so many were made
+	UnsignedInt testFaultMS;
 	UnsignedInt openMS;
 	bool testLossDone;               ///< TestOptions::testLossAfterSeconds has fired
 	bool testRealBlocked;            ///< testSimulateOutputLoss: the real device cannot be opened
@@ -468,8 +485,13 @@ namespace
 	//---------------------------------------------------------------------------------------------
 	// The output device.
 	enum { OUTPUT_NONE, OUTPUT_REAL, OUTPUT_FALLBACK };
+	enum { OPENER_IDLE, OPENER_WORKS, OPENER_OPENED, OPENER_FAILED };
 	const UnsignedInt kLossGraceMS = 300;        ///< after the last notification: miniaudio's own reroute is done by then
 	const UnsignedInt kRetryMS = 2000;           ///< the real default device is tried this often while it is lost
+	const UnsignedInt kFaultAgainMS = 5 * 60 * 1000;   ///< a fault within this time after the last one makes the pause longer
+	const UnsignedInt kMaxFaultWaitMS = 60 * 1000;
+	const UnsignedInt kOpenerLateMS = 10 * 1000;       ///< for the log: the opener hangs
+	const UnsignedInt kOpenerCloseMS = 2000;           ///< close() waits so long for the opener, then it is left behind
 	const UnsignedInt kMaxCatchUpMS = 10000;     ///< the most engine time the fallback makes up for at its start
 
 	/// What ma_engine_init's own device callback does.
@@ -670,6 +692,127 @@ namespace
 			now - s->lostSinceMS, (unsigned long long)engineTime(s));
 	}
 
+	/// Where Windows failed, for the log: the DLL and the place in it.
+	void logFault(MiniaudioDeviceState *s, const void *address)
+	{
+		char path[MAX_PATH] = "";
+		HMODULE module = nullptr;
+		if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (const char *)address, &module)) {
+			GetModuleFileNameA(module, path, sizeof(path));
+		}
+		const char *name = strrchr(path, '\\');
+		char event[160];
+		snprintf(event, sizeof(event), "failed inside of Windows, %.64s+0x%llx, next try in %u ms", name != nullptr ? name + 1 : "?",
+			(unsigned long long)((const char *)address - (const char *)module), s->faultWaitMS);
+		outputEvent(s, event, "engine_frames=%llu", (unsigned long long)engineTime(s));
+	}
+
+	/// Closes the broken device and opens the default one again, not started. May hang inside of Windows.
+	DWORD WINAPI openerMain(LPVOID param)
+	{
+		MiniaudioDeviceState *s = (MiniaudioDeviceState *)param;
+		const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+#if RTS_NETWORK_SIMULATION
+		if (s->options.testFaultKind == 4) {
+			Sleep(INFINITE);
+		}
+#endif
+		ma_device_uninit(&s->device);    // does nothing when it is closed
+		bool opened = false;
+		if (s->openerOpens)
+		{
+			ma_device_config dc = outputConfig(s);
+			opened = ma_device_init(&s->context, &dc, &s->device) == MA_SUCCESS;
+		}
+		if (SUCCEEDED(com)) {
+			CoUninitialize();
+		}
+		s->openerState.store(opened ? OPENER_OPENED : OPENER_FAILED);
+		return 0;
+	}
+
+	bool startOpener(MiniaudioDeviceState *s, UnsignedInt now, bool open)
+	{
+		s->openerOpens = open;
+		s->openerLateLogged = false;
+		s->openerStartMS = now;
+		s->openerState.store(OPENER_WORKS);
+		s->opener = CreateThread(nullptr, 0, openerMain, s, 0, nullptr);
+		if (s->opener == nullptr) {
+			s->openerState.store(OPENER_IDLE);
+			return false;
+		}
+		s->deviceReady = false;
+		return true;
+	}
+
+	/// The thread has said that it is ready: 'device' is ours again.
+	void endOpener(MiniaudioDeviceState *s)
+	{
+		WaitForSingleObject(s->opener, INFINITE);
+		CloseHandle(s->opener);
+		s->opener = nullptr;
+		s->deviceReady = s->openerState.load() == OPENER_OPENED;
+		s->openerState.store(OPENER_IDLE);
+	}
+
+	/// restoreReal() after a fault: the same with the opener.
+	void restoreAfterFault(MiniaudioDeviceState *s, UnsignedInt now)
+	{
+		switch (s->openerState.load())
+		{
+			case OPENER_IDLE:
+				if ((Int)(now - s->nextRetryMS) >= 0 && (!s->contextReady || !realAvailable(s, now) || !startOpener(s, now, true))) {
+					s->nextRetryMS = now + kRetryMS;
+				}
+				return;
+
+			case OPENER_WORKS:
+				if (!s->openerLateLogged && now - s->openerStartMS >= kOpenerLateMS) {
+					s->openerLateLogged = true;
+					outputEvent(s, "hangs inside of Windows, no sound from now on", "engine_frames=%llu", (unsigned long long)engineTime(s));
+				}
+				return;
+
+			default:
+				break;
+		}
+		endOpener(s);
+		s->nextRetryMS = now + kRetryMS;
+		if (!s->deviceReady)
+		{
+			if (!s->retryFailedLogged) {
+				s->retryFailedLogged = true;
+				outputEvent(s, "retry_failed", "next_try_ms=%u", kRetryMS);
+			}
+			if (s->output == OUTPUT_NONE) {
+				openFallback(s, now, now);
+			}
+			return;
+		}
+		closeOutput(s, &s->fallbackDevice, &s->fallbackReady);    // never two outputs reading the engine at once
+		if (!startReal(s)) {
+			openFallback(s, now, now);
+			return;
+		}
+		outputEvent(s, "restored", "device=%s endpoint=%s after_ms=%u engine_frames=%llu", s->name, s->device.playback.name,
+			now - s->lostSinceMS, (unsigned long long)engineTime(s));
+	}
+
+#if RTS_NETWORK_SIMULATION
+	/// -audioTestFault: Windows (or our own code) fails at the next call for the buffer.
+	void makeTestFault(MiniaudioDeviceState *s, UnsignedInt now)
+	{
+		if (s->testFaults >= s->options.testFaultCount || s->output != OUTPUT_REAL
+			|| now - (s->testFaults > 0 ? s->testFaultMS : s->openMS) < (UnsignedInt)((s->testFaults > 0 ? s->options.testFaultEverySeconds : s->options.testFaultAfterSeconds) * 1000.0f)) {
+			return;
+		}
+		++s->testFaults;
+		s->testFaultMS = now;
+		ma_test_fault = s->options.testFaultKind == 4 ? 1 : s->options.testFaultKind;
+	}
+#endif
+
 	void simulateOutputLoss(MiniaudioDeviceState *s, Int realUnavailableMS)
 	{
 		ma_device *active = s->output == OUTPUT_REAL ? &s->device : (s->output == OUTPUT_FALLBACK ? &s->fallbackDevice : nullptr);
@@ -692,6 +835,10 @@ namespace
 			simulateOutputLoss(s, s->options.testBackAfterSeconds < 0.0f ? -1 : (Int)(s->options.testBackAfterSeconds * 1000.0f));
 		}
 
+#if RTS_NETWORK_SIMULATION
+		makeTestFault(s, now);
+#endif
+
 		const UnsignedInt reroutes = s->reroutes.load();
 		if (reroutes != s->reroutesSeen && s->output == OUTPUT_REAL)
 		{
@@ -713,13 +860,28 @@ namespace
 			s->lost.store(0);
 			const UnsignedInt lostAt = s->lostAtMS.load();
 			outputEvent(s, "lost", "device=%s endpoint=%s engine_frames=%llu", s->name, ready ? active->playback.name : "-", (unsigned long long)engineTime(s));
+			const void *faultAddress = nullptr;
+			if (s->output == OUTPUT_REAL && ready && ma_device_get_fault(&s->device, &faultAddress))
+			{
+				const bool again = s->hadFault && now - s->lastFaultMS < kFaultAgainMS;
+				s->faultWaitMS = !again ? 0 : s->faultWaitMS == 0 ? kRetryMS : s->faultWaitMS * 2 < kMaxFaultWaitMS ? s->faultWaitMS * 2 : kMaxFaultWaitMS;
+				s->hadFault = true;
+				s->lastFaultMS = now;
+				logFault(s, faultAddress);
+				s->output = OUTPUT_NONE;
+				s->lostSinceMS = lostAt;
+				s->retryFailedLogged = false;
+				openFallback(s, now, lostAt);
+				s->nextRetryMS = now + s->faultWaitMS;
+				return;
+			}
 			if (s->output == OUTPUT_REAL)
 			{
 				closeOutput(s, &s->device, &s->deviceReady);
 				s->output = OUTPUT_NONE;
 				s->lostSinceMS = lostAt;
 				s->retryFailedLogged = false;
-				if (initReal(s, now))
+				if (!s->hadFault && initReal(s, now))
 				{
 					const UnsignedInt missedMS = catchUp(s, now, lostAt);
 					if (startReal(s)) {
@@ -739,6 +901,12 @@ namespace
 			}
 			openFallback(s, now, lostAt);
 			s->nextRetryMS = now + kRetryMS;
+			return;
+		}
+
+		if (s->output != OUTPUT_REAL && s->hadFault)
+		{
+			restoreAfterFault(s, now);
 			return;
 		}
 
@@ -1048,43 +1216,59 @@ namespace
 }
 
 //-------------------------------------------------------------------------------------------------
+/// The values before open().
+static void initState(MiniaudioDeviceState *s)
+{
+	s->options.noOutputDevice = FALSE;
+	s->options.endsInUpdate = FALSE;
+	s->options.noJobThread = FALSE;
+	s->options.nullBackend = FALSE;
+	s->contextReady = false;
+	s->options.testLossAfterSeconds = 0.0f;
+	s->options.testBackAfterSeconds = -1.0f;
+	s->deviceReady = false;
+	s->fallbackContextReady = false;
+	s->fallbackReady = false;
+	s->output = OUTPUT_NONE;
+	s->ourStop.store(0);
+	s->lost.store(0);
+	s->lostAtMS.store(0);
+	s->lastNotifyMS.store(0);
+	s->reroutes.store(0);
+	s->reroutesSeen = 0;
+	s->lostSinceMS = 0;
+	s->nextRetryMS = 0;
+	s->retryFailedLogged = false;
+	s->openMS = 0;
+	s->testLossDone = false;
+	s->testRealBlocked = false;
+	s->testRealBlockedForever = false;
+	s->testRealBackMS = 0;
+	snprintf(s->name, sizeof(s->name), "miniaudio");
+	s->resourceManagerReady = false;
+	s->engineReady = false;
+	s->listener = nullptr;
+	s->endEvent = nullptr;
+	s->endThread = nullptr;
+	s->quit.store(0);
+	s->listenerPosition.x = s->listenerPosition.y = s->listenerPosition.z = 0.0f;
+	s->listenerLook.x = 0.0f; s->listenerLook.y = 1.0f; s->listenerLook.z = 0.0f;
+	s->hadFault = false;
+	s->lastFaultMS = 0;
+	s->faultWaitMS = 0;
+	s->opener = nullptr;
+	s->openerState.store(OPENER_IDLE);
+	s->openerOpens = false;
+	s->openerLateLogged = false;
+	s->openerStartMS = 0;
+	s->testFaults = 0;
+	s->testFaultMS = 0;
+}
+
 MiniaudioAudioDevice::MiniaudioAudioDevice()
 	: m_state(new MiniaudioDeviceState)
 {
-	m_state->options.noOutputDevice = FALSE;
-	m_state->options.endsInUpdate = FALSE;
-	m_state->options.noJobThread = FALSE;
-	m_state->options.nullBackend = FALSE;
-	m_state->contextReady = false;
-	m_state->options.testLossAfterSeconds = 0.0f;
-	m_state->options.testBackAfterSeconds = -1.0f;
-	m_state->deviceReady = false;
-	m_state->fallbackContextReady = false;
-	m_state->fallbackReady = false;
-	m_state->output = OUTPUT_NONE;
-	m_state->ourStop.store(0);
-	m_state->lost.store(0);
-	m_state->lostAtMS.store(0);
-	m_state->lastNotifyMS.store(0);
-	m_state->reroutes.store(0);
-	m_state->reroutesSeen = 0;
-	m_state->lostSinceMS = 0;
-	m_state->nextRetryMS = 0;
-	m_state->retryFailedLogged = false;
-	m_state->openMS = 0;
-	m_state->testLossDone = false;
-	m_state->testRealBlocked = false;
-	m_state->testRealBlockedForever = false;
-	m_state->testRealBackMS = 0;
-	snprintf(m_state->name, sizeof(m_state->name), "miniaudio");
-	m_state->resourceManagerReady = false;
-	m_state->engineReady = false;
-	m_state->listener = nullptr;
-	m_state->endEvent = nullptr;
-	m_state->endThread = nullptr;
-	m_state->quit.store(0);
-	m_state->listenerPosition.x = m_state->listenerPosition.y = m_state->listenerPosition.z = 0.0f;
-	m_state->listenerLook.x = 0.0f; m_state->listenerLook.y = 1.0f; m_state->listenerLook.z = 0.0f;
+	initState(m_state);
 }
 
 MiniaudioAudioDevice::MiniaudioAudioDevice(const TestOptions &options)
@@ -1164,6 +1348,17 @@ AudioDevice::OpenResult MiniaudioAudioDevice::open(const AudioSettings *settings
 		ec.pResourceManagerVFS = (ma_vfs *)&s->vfs;
 	}
 
+	// Before the device starts: it can stop by itself at once.
+	s->openMS = (UnsignedInt)::GetTickCount();
+	s->lost.store(0);
+#if RTS_NETWORK_SIMULATION
+	if (s->options.testFaultCount > 0 && s->options.testFaultAfterSeconds <= 0.0f) {
+		s->testFaults = 1;
+		s->testFaultMS = s->openMS;
+		ma_test_fault = s->options.testFaultKind == 4 ? 1 : s->options.testFaultKind;
+	}
+#endif
+
 	if (ma_engine_init(&ec, &s->engine) != MA_SUCCESS)
 	{
 		closeOutput(s, &s->device, &s->deviceReady);
@@ -1187,8 +1382,6 @@ AudioDevice::OpenResult MiniaudioAudioDevice::open(const AudioSettings *settings
 		s->output = OUTPUT_NONE;
 		snprintf(s->name, sizeof(s->name), "miniaudio (no device)");
 	}
-	s->openMS = (UnsignedInt)::GetTickCount();
-	s->lost.store(0);
 	s->reroutesSeen = s->reroutes.load();
 	s->testLossDone = false;
 	s->testRealBlocked = false;
@@ -1232,11 +1425,29 @@ void MiniaudioAudioDevice::close()
 	s->movieSounds.clear();
 	s->endQueue.clear();
 	// The outputs before the engine: no audio thread may read the engine while it goes.
+	bool leftBehind = false;
+	if (s->opener == nullptr && s->deviceReady && ma_device_get_fault(&s->device, nullptr)) {
+		startOpener(s, (UnsignedInt)::GetTickCount(), false);
+	}
+	if (s->opener != nullptr)
+	{
+		leftBehind = WaitForSingleObject(s->opener, kOpenerCloseMS) != WAIT_OBJECT_0;
+		if (leftBehind) {
+			CloseHandle(s->opener);
+			s->opener = nullptr;
+		} else {
+			endOpener(s);
+		}
+	}
 	closeOutput(s, &s->device, &s->deviceReady);
 	closeOutput(s, &s->fallbackDevice, &s->fallbackReady);
 	s->output = OUTPUT_NONE;
 	s->lost.store(0);
+	s->hadFault = false;
 	if (s->engineReady) {
+		if (leftBehind) {
+			s->engine.pDevice = nullptr;    // it belongs to the opener, the engine would stop it
+		}
 		ma_engine_uninit(&s->engine);
 		s->engineReady = false;
 	}
@@ -1244,7 +1455,7 @@ void MiniaudioAudioDevice::close()
 		ma_resource_manager_uninit(&s->resourceManager);
 		s->resourceManagerReady = false;
 	}
-	if (s->contextReady) {
+	if (s->contextReady && !leftBehind) {
 		ma_context_uninit(&s->context);
 		s->contextReady = false;
 	}
@@ -1255,6 +1466,13 @@ void MiniaudioAudioDevice::close()
 	snprintf(s->name, sizeof(s->name), "miniaudio");
 	s->fileLengths.clear();
 	s->listener = nullptr;
+	if (leftBehind)
+	{
+		// The opener still hangs inside of Windows and may come back: its device and context stay where they are, for ever.
+		m_state = new MiniaudioDeviceState;
+		initState(m_state);
+		m_state->options = s->options;
+	}
 }
 
 const char *MiniaudioAudioDevice::name() const { return m_state->name; }
