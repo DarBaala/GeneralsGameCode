@@ -900,16 +900,32 @@ Int ScreenMotionBlurFilter::init()
 	return true;
 }
 
+static Bool s_blurCopies = false;
+static Bool s_blurSceneDrawn = false;
 Bool ScreenMotionBlurFilter::preRender(Bool &skipRender, CustomScenePassModes &scenePassMode)
 {
 	skipRender = m_skipRender;
-	W3DShaderManager::startRenderToTexture();
+	// The scene goes into the back buffer like every other picture, the effect works with a copy of it. Before, the whole scene with
+	// its stencil passes was drawn into the texture, which happens nowhere else; a graphics card hung in exactly these pictures.
+	s_blurCopies = W3DShaderManager::updateRenderTargetTexture();
+	s_blurSceneDrawn = !skipRender;
+	if (!s_blurCopies)
+		W3DShaderManager::startRenderToTexture();
 	return true;
 }
 
 Bool ScreenMotionBlurFilter::postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender)
 {
-	W3DShaderManager::endRenderToTexture();
+	if (s_blurCopies)
+	{
+		// The scene is in the back buffer, as without the effect.
+		TextureClass *copy = W3DShaderManager::getRenderTargetTexture();
+		if (copy != nullptr && s_blurSceneDrawn)
+			DX12Device::Copy_Target_To_Texture(copy->Peek_DX12_Texture(), nullptr, 0, 0);
+		W3DShaderManager::setFilterTextureStates();
+	}
+	else
+		W3DShaderManager::endRenderToTexture();
 	TextureClass *targetTex = W3DShaderManager::getRenderTargetTexture();	//Direct3D 12 mode renders into this instead.
 	DEBUG_ASSERTCRASH(targetTex, ("Require rendered texture."));
 	if (!targetTex) return false;
@@ -2824,6 +2840,12 @@ void W3DShaderManager::endRenderToTexture()
 	//return; the rendered image is in getRenderTargetTexture().
 	DX8Wrapper::Set_DX12_Render_Target_Raw(nullptr);
 
+	setFilterTextureStates();
+	m_renderingToTexture = false;
+}
+
+void W3DShaderManager::setFilterTextureStates()
+{
 	//assume render target texture will be in stage 0, with the same states as below.
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
@@ -2831,8 +2853,6 @@ void W3DShaderManager::endRenderToTexture()
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
 	DX8Wrapper::Set_DX8_Texture_Stage_State( 0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
-
-	m_renderingToTexture = false;
 }
 
 /**Direct3D 12 mode: makes sure m_renderTargetTexture is a render target texture of the back buffer size, as the
