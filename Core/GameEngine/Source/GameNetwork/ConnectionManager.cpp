@@ -1234,6 +1234,14 @@ PlayerLeaveCode ConnectionManager::processPlayerLeave(NetPlayerLeaveCommandMsg *
 		{
 			if (m_connections[i])
 			{
+				// TheSuperHackers @bugfix DarBaala 01/01/2027 A player that left before this one may be gone and never acknowledge the last
+				// commands: this computer waited 30 s for that before the menu came. That player does not need our leave.
+				if ((i != playerID) && m_connections[i]->isQuitting())
+				{
+					deleteInstance(m_connections[i]);
+					m_connections[i] = nullptr;
+					continue;
+				}
 				m_connections[i]->clearCommandsExceptFrom(m_localSlot);
 				m_connections[i]->setQuitting();
 			}

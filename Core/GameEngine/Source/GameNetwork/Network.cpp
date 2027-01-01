@@ -2466,6 +2466,11 @@ void Network::update()
 				m_conMgr->printStall();
 			}
 		}
+
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 After the leave of this player its last frames ran on every round of the main loop,
+		// since the picture is no longer tied to the logic: the battle went several times too fast until the menu came.
+		if (m_localStatus == NETLOCALSTATUS_LEFT)
+			m_frameDataReady = timeForNewFrame();
 	}
 }
 
@@ -2554,7 +2559,7 @@ Bool Network::timeForNewFrame() {
  * Returns true if the game commands for the next frame have been put on the command list.
  */
 Bool Network::isFrameDataReady() {
-	return (m_frameDataReady || (m_localStatus == NETLOCALSTATUS_LEFT));
+	return m_frameDataReady;	// after the leave of this player too, see update
 }
 
 Bool Network::isStalling()
