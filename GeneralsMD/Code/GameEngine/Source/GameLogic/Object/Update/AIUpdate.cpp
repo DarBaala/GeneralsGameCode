@@ -238,6 +238,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_bumpSpeedLimit = FAST_AS_POSSIBLE;
 	m_ignoreCollisionsUntil = 0;
 	m_queueForPathFrame = 0;
+	m_isFirstPathOfOrder = FALSE;
 	m_finalPosition.zero();
 	m_repulsor1 = INVALID_ID;
 	m_repulsor2 = INVALID_ID;
@@ -472,6 +473,26 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 #endif
 }
 
+//-------------------------------------------------------------------------------------------------
+/** TheSuperHackers @bugfix A unit that asks for a path less than 3 frames after its last one waits one or two seconds, so that it cannot
+	* search all the time. A player who clicked twice quickly made the units stand still for that time. The first request after an order of
+	* the player is served at once now, all others wait as before. */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::isRepathTooSoon()
+{
+#if !RETAIL_COMPATIBLE_CRC
+	if (m_isFirstPathOfOrder)
+	{
+		m_isFirstPathOfOrder = FALSE;
+		if (m_queueForPathFrame > TheGameLogic->getFrame())
+			setQueueForPathTime(0);
+		return FALSE;
+	}
+#endif
+	return m_pathTimestamp > TheGameLogic->getFrame()-3;
+}
+
+//-------------------------------------------------------------------------------------------------
 /* Requests a path to be found.  Note that if it is possible to do it without having to use the
 pathfinder (air units just move point to point) it generates the path immediately.  Otherwise the path
 will be processed when we get to the front of the pathfind queue. jba */
@@ -496,7 +517,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		return;
 	}
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
+	if (isRepathTooSoon()) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",
 			//TheGameLogic->getFrame()));
@@ -529,7 +550,7 @@ void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* vic
 	m_isApproachPath = FALSE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
+	if (isRepathTooSoon()) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 2 second",TheGameLogic->getFrame()));
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
@@ -553,7 +574,7 @@ void AIUpdateInterface::requestApproachPath( Coord3D *destination )
 	m_isApproachPath = TRUE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
+	if (isRepathTooSoon()) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 2 second",TheGameLogic->getFrame()));
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
@@ -577,7 +598,7 @@ void AIUpdateInterface::requestSafePath( ObjectID repulsor )
 	m_isApproachPath = FALSE;
 	m_isSafePath = TRUE;
 	m_waitingForPath = TRUE;
-	if (m_pathTimestamp > TheGameLogic->getFrame()-3) {
+	if (isRepathTooSoon()) {
 		/* Requesting path very quickly.  Can cause a spin. */
 		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 2 second",TheGameLogic->getFrame()));
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
@@ -2637,6 +2658,9 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
+
+	if (parms->m_cmdSource == CMD_FROM_PLAYER)
+		m_isFirstPathOfOrder = TRUE;
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds
@@ -5368,6 +5392,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferBool(&m_retryPath);
 		xfer->xferBool(&m_allowedToChase);
 		xfer->xferUnsignedInt(&m_pathTimestamp);
+		xfer->xferBool(&m_isFirstPathOfOrder);
 		xfer->xferInt(&m_blockedFrames);
 		xfer->xferReal(&m_curMaxBlockedSpeed);
 		xfer->xferBool(&m_isBlocked);
