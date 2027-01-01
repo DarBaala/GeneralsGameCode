@@ -74,6 +74,8 @@ public:
 	Bool canGetHealedAt( const Object *obj, const Object *healDest, CommandSourceType commandSource );
 	Bool canRepairObject( const Object *obj, const Object *objectToRepair, CommandSourceType commandSource );
 	Bool canResumeConstructionOf( const Object *obj, const Object *objectBeingConstructed, CommandSourceType commandSource );
+	Bool canBuildForOwnerOf( const Object *builder, const Object *objectBeingConstructed );	///< own building, or the one of an ally that a human player helps
+	Bool isAllyFinishing( const Object *builder, const Object *objectBeingConstructed );		///< 'builder' belongs to an ally of the owner and has the order to finish it
 	Bool canEnterObject( const Object *obj, const Object *objectToEnter, CommandSourceType commandSource, CanEnterType mode );
 	CanAttackResult getCanAttackObject( const Object *obj, const Object *objectToAttack, CommandSourceType commandSource, AbleToAttackType attackType );
 	Bool canConvertObjectToCarBomb( const Object *obj, const Object *objectToConvert, CommandSourceType commandSource );

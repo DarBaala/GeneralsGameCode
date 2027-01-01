@@ -735,7 +735,10 @@ void WorkerAIUpdate::resumePreviousTask()
 	if (m_previousTask == DOZER_TASK_BUILD)
 	{
 		Object* target = TheGameLogic->findObjectByID(m_previousTaskInfo.m_targetObjectID);
-		if (target && target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		// TheSuperHackers @feature The building of an ally only when nobody else has taken it over in the meantime.
+		if (target && target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+			(target->getControllingPlayer() == getObject()->getControllingPlayer() ||
+				TheActionManager->canResumeConstructionOf(getObject(), target, CMD_FROM_PLAYER)))
 			newTask(m_previousTask, target);
 	}
 	else if (m_previousTask == DOZER_TASK_REPAIR || m_previousTask == DOZER_TASK_FORTIFY)
