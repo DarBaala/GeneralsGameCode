@@ -7068,6 +7068,13 @@ void ScriptEngine::friend_executeAction( ScriptAction *pActionHead, Team *pThisT
 	if (pThisTeam) {
 		m_currentPlayer = pThisTeam->getControllingPlayer();
 	}
+#if !RETAIL_COMPATIBLE_CRC
+	// TheSuperHackers @bugfix Without a team, "<This Team>" means no team. Before, it meant the team whose
+	// sequential script ran last, and that can be a team of any computer player. TeamFactory::createInactiveTeam runs the
+	// actions of the production condition this way, mostly "guard". So each time a computer player began to build a team,
+	// some other team stopped in the middle of its attack, and its sequential script never went on.
+	LatchRestore<Team *> latch(m_conditionTeam, pThisTeam ? m_conditionTeam : nullptr);
+#endif
 	executeActions(pActionHead);
 	m_callingTeam = pSavCallingTeam;
 	m_currentPlayer = pSavPlayer;
