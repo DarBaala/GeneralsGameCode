@@ -56,6 +56,7 @@
 - Maksym Maksymov
 - Sam McQueen
 - Ша Миль
+- BLAZER PLAY
 
 </details>
 
