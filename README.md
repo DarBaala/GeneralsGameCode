@@ -56,6 +56,7 @@
 - Zubovich
 - Рустем Кудусов
 - Maksym Maksymov
+- Денис
 - Sam McQueen
 - Ша Миль
 - BLAZER PLAY
