@@ -100,6 +100,27 @@ AsciiString ScienceStore::getInternalNameForScience(ScienceType science) const
 }
 
 //-----------------------------------------------------------------------------
+// The sciences that only the map.ini knows are marked as overrides themselves.
+Int ScienceStore::getMessageKey(ScienceType science) const
+{
+	for (size_t i = 0; i < m_sciences.size(); ++i)
+	{
+		if (m_sciences[i]->m_science == science && m_sciences[i]->isOverride())
+			return -1 - (Int)i;
+	}
+	return (Int)science;
+}
+
+//-----------------------------------------------------------------------------
+ScienceType ScienceStore::findScienceByMessageKey(Int key) const
+{
+	if (key >= 0)
+		return (ScienceType)key;
+	const size_t index = (size_t)(-(key + 1));
+	return index < m_sciences.size() ? m_sciences[index]->m_science : SCIENCE_INVALID;
+}
+
+//-----------------------------------------------------------------------------
 // return a vector of all the currently-known science names
 // NOTE: this is really only for use by WorldBuilder! Please
 // do not use it in RTS!

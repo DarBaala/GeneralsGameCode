@@ -64,6 +64,7 @@
 #include "GameClient/MenuText.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/FPUControl.h"
+#include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
 
@@ -661,7 +662,7 @@ Bool MapCache::addMap(
 		const MapMetaData& md = it->second;
 
 		// A map in two folders can change its place, and two files of the same size are not the same map.
-		const Bool isSameFile = isOfficial || !CommonMaps::isActive()
+		const Bool isSameFile = isOfficial
 			|| (md.m_timestamp.m_lowTimeStamp == (UnsignedInt)fileInfo.timestampLow && md.m_timestamp.m_highTimeStamp == (UnsignedInt)fileInfo.timestampHigh);
 
 		if (md.m_filesize == fileInfo.sizeLow && md.m_CRC != 0 && isSameFile)
@@ -795,6 +796,37 @@ MapCache *TheMapCache = nullptr;
 Bool WouldMapTransfer( const AsciiString& mapName )
 {
 	return mapName.startsWithNoCase(TheMapCache->getUserMapDir());
+}
+
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The checksum of the room was the one of the .map alone. Two players with another map.ini
+// beside the same .map counted as having the same map, they played with different rules and every repair ended in the next mismatch. Now
+// such a player gets the map of the host. Without files beside the .map it is still the checksum of the .map.
+UnsignedInt getMapRulesCRC( const AsciiString& mapName, const MapMetaData& mapData )
+{
+	if (!WouldMapTransfer(mapName))
+		return mapData.m_CRC;
+
+	CRC crc;
+	crc.computeCRC(&mapData.m_CRC, sizeof(mapData.m_CRC));
+	Bool hasRules = FALSE;
+	const AsciiString files[] = { GetINIFromMap(mapName), GetSoloINIFromMap(mapName), GetStrFileFromMap(mapName) };
+	for (Int i = 0; i < ARRAY_SIZE(files); ++i)
+	{
+		char commonName[_MAX_PATH];
+		File *file = TheLocalFileSystem->openFile(CommonMaps::findFile(files[i].str(), commonName));
+		if (file == nullptr)
+			continue;
+		const Int size = file->size();
+		char *data = file->readEntireAndClose();
+		if (data != nullptr && size > 0)
+		{
+			crc.computeCRC(&i, sizeof(i));
+			crc.computeCRC(data, size);
+			hasRules = TRUE;
+		}
+		delete[] data;
+	}
+	return hasRules ? crc.get() : mapData.m_CRC;
 }
 
 //-------------------------------------------------------------------------------------------------

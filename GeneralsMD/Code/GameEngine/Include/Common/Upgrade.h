@@ -239,6 +239,10 @@ public:
 
 	UpgradeTemplate *firstUpgradeTemplate(); ///< return the first upgrade template
 	const UpgradeTemplate *findUpgradeByKey( NameKeyType key ) const; ///< find upgrade by name key
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The name key of an upgrade that a map.ini adds is another number on every computer, so the
+	// messages of the match carry its place in the map.ini, as a negative number.
+	Int getMessageKey( const UpgradeTemplate *upgrade ) const;		///< the number of an upgrade in a message of the match
+	const UpgradeTemplate *findUpgradeByMessageKey( Int key ) const;	///< the upgrade that a message of the match means
 	const UpgradeTemplate *findUpgrade( const AsciiString& name ) const; ///< find and return upgrade by name
 	const UpgradeTemplate *findUpgrade( const char* name ) const; ///< find and return upgrade by name
 	const UpgradeTemplate *findVeterancyUpgrade(VeterancyLevel level) const; ///< find and return upgrade by veterancy level

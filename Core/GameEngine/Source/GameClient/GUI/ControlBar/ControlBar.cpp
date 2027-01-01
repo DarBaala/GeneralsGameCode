@@ -524,7 +524,7 @@ void ControlBar::updateContextPurchaseScience()
 		if (st != SCIENCE_INVALID)
 		{
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_PURCHASE_SCIENCE );
-			msg->appendIntegerArgument( st );
+			msg->appendIntegerArgument( TheScienceStore->getMessageKey( st ) );
 		}
 
 		switchToContext( CB_CONTEXT_NONE, nullptr );

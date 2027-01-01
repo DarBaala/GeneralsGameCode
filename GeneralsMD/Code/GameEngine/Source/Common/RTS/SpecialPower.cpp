@@ -369,6 +369,9 @@ void SpecialPowerStore::reset()
 		if (temp == nullptr)
 		{
 			it = m_specialPowerTemplates.erase(it);
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 The number goes over the network: with a map.ini that adds powers it was another
+			// one for a player who had played on such a map before.
+			--m_nextSpecialPowerID;
 		}
 		else
 		{

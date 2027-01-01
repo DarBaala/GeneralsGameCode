@@ -526,7 +526,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			// send the message
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_QUEUE_UPGRADE );
 			msg->appendObjectIDArgument( obj->getID() );
-			msg->appendIntegerArgument( upgradeT->getUpgradeNameKey() );
+			msg->appendIntegerArgument( TheUpgradeCenter->getMessageKey( upgradeT ) );
 
 			break;
 
@@ -571,7 +571,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			// send the message
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_QUEUE_UPGRADE );
 			msg->appendObjectIDArgument( objID );
-			msg->appendIntegerArgument( upgradeT->getUpgradeNameKey() );
+			msg->appendIntegerArgument( TheUpgradeCenter->getMessageKey( upgradeT ) );
 
 			break;
 
@@ -612,7 +612,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 
 			// send the message
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_CANCEL_UPGRADE );
-			msg->appendIntegerArgument( upgradeT->getUpgradeNameKey() );
+			msg->appendIntegerArgument( TheUpgradeCenter->getMessageKey( upgradeT ) );
 
 			break;
 
@@ -885,7 +885,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 
 
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_PURCHASE_SCIENCE );
-			msg->appendIntegerArgument( st );
+			msg->appendIntegerArgument( TheScienceStore->getMessageKey( st ) );
 
 			markUIDirty();
 

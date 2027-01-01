@@ -28,7 +28,6 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/CommonMaps.h"
 #include "Common/CRCDebug.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
@@ -631,26 +630,15 @@ void GameInfo::setMap( AsciiString mapName )
 	}
 }
 
-// TheSuperHackers @feature DarBaala 01/01/2027 The checksum of the room is the one of the .map alone. A map.ini changes the rules of the
-// match, and Contra players can have another one in Contra\Maps than in the common folder. So a guest takes such a map from the host,
-// as before the common folder was read, and the received files go to Contra\Maps.
-static Bool hasUnknownRules( const AsciiString &mapName, Int hostContentsMask )
-{
-	const Int RULES_MASK = 4 | 16;	// map.ini, solo.ini
-	if (!CommonMaps::isInCommonFolder(mapName.str()))
-		return FALSE;
-	return (hostContentsMask & RULES_MASK) != 0 || TheFileSystem->doesFileExist(GetINIFromMap(mapName).str())
-		|| TheFileSystem->doesFileExist(GetSoloINIFromMap(mapName).str());
-}
-
 void GameInfo::updateLocalMapAvailability()
 {
 	if (!TheMapCache || !m_inGame || getLocalSlotNum() < 0)
 		return;
 
 	const MapMetaData *mapData = TheMapCache->findMap(m_mapName);
-	const Bool isSameMap = mapData != nullptr && mapData->m_CRC == m_mapCRC;
-	getSlot(getLocalSlotNum())->setMapAvailability(isSameMap && (amIHost() || !hasUnknownRules(m_mapName, m_mapMask)));
+	// The rules beside the map count as well: they can differ between the two folders of maps of a Contra player, too.
+	const Bool isSameMap = mapData != nullptr && getMapRulesCRC(m_mapName, *mapData) == m_mapCRC;
+	getSlot(getLocalSlotNum())->setMapAvailability(isSameMap);
 }
 
 void GameInfo::setMapContentsMask( Int mask )
@@ -1108,7 +1096,7 @@ static Int grabHexInt(const char *s)
 	Int b = strtol(tmp, nullptr, 16);
 	return b;
 }
-Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
+Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int *hasMapMask)
 {
 	// Parse game options
 	char *buf = strdup(options.str());
@@ -1618,6 +1606,16 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		// we start a game.
 		if (!game)
 			return true;
+
+		if (hasMapMask != nullptr)
+		{
+			*hasMapMask = 0;
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (newSlot[i].hasMap())
+					*hasMapMask |= 1 << i;
+			}
+		}
 
 		//DEBUG_LOG(("ParseAsciiStringToGameInfo - game options all good, setting info"));
 

@@ -91,9 +91,12 @@ SAMPLES = {
     'test: first picture of the main menu after %d ms, the card is %s': [['there'], ['away']],
     'rooms: router type: no answer (%s)': [['EOS_NoConnection'], ['EOS_TimedOut']],
     'rooms: router type: %s': [['open'], ['moderate'], ['strict'], ['unknown']],
+    'map files: %s': [['map 730131 bytes 7A86E0C3, map.ini 275 bytes F6C694B5, solo.ini none, map.str none'], ['map 730131 bytes 7A86E0C3, map.ini none, solo.ini 1 bytes 00000001, map.str 20 bytes 0A0B0C0D']],
+    "map transfer: '%s' of an older map %s": [['map.ini', 'is put away'], ['solo.ini', 'could not be put away']],
+    'mismatch: the checksums of frame %u differ, %d of %d are there%s': [['; slot 0: 1A2B3C4D; slot 1: 0F0E0D0C'], ['; slot 0: 1A2B3C4D; slot 2: 1A2B3C4D; slot 3: 00000000'], ['']],
     # texts that are put together before: the whole line
     '%s': [['repair waits 5 s'], ['repair waits 5 s; slot 1 silent for 6.2 s; slot 3 silent for -1.0 s']] +
-          [['match start: map %s, network; slot 0: human (this computer), side 3, team -1, color 2; slot 1: computer, side -1, team 0, color -1' % m] for m in MAPS] + [['match start: map %s, skirmish' % MAPS[0]]],
+          [['match start: map %s, network; slot 0: human (this computer), side 3, team -1, color 2, start 0; slot 1: computer, side -1, team 0, color -1, start -1' % m] for m in MAPS] + [['match start: map %s, skirmish' % MAPS[0]]],
     'every 10 s: private %llu MB, free RAM %llu MB, free commit %llu MB, handles %lu, GDI %lu, USER %lu, %.1f fps, longest frame %.0f ms, disk: %ld of %ld events flushed, %lld bytes in %ld flushes, replay %lld bytes in %ld flushes, %ld records, longest disk write %ld ms, longest wait of a line for the disk %ld ms%s%s':
         [['', ''], ['; ', 'frame limit 30 (set 30)'], ['; ', 'frame limit 30 (set 30), waiting for players; this computer slot 0, router 1, slot 1: last packet 0.1 s ago, latency 0.035, slot 2 (quitting): no packet yet'], ['; ', 'frame limit 30 (set 30); ']],
 }

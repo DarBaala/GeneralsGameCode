@@ -38,6 +38,7 @@
 #include "Common/MatchLog.h"
 #include "Common/MessageStream.h"
 #include "GameClient/LoadScreen.h"
+#include "GameClient/MapUtil.h"
 #include "GameClient/Shell.h"
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/FileTransfer.h"
@@ -367,6 +368,19 @@ AsciiString GetReadmeFromMap( AsciiString path )
 //-------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------
 
+// TheSuperHackers @bugfix DarBaala 01/01/2027 The player had another map in a folder of this name. Its map.ini stayed beside the new map when
+// the host has none, so this player alone played with these rules.
+static void putAwayOldFile(const AsciiString &path, Bool isSent)
+{
+	if (isSent || !TheLocalFileSystem->doesFileExist(path.str()))
+		return;
+	AsciiString oldPath = path;
+	oldPath.concat(".old");
+	const Bool isMoved = MoveFileExA(path.str(), oldPath.str(), MOVEFILE_REPLACE_EXISTING);
+	TheFileSystem->forgetFile(path.str());
+	MatchLog::event("map transfer: '%s' of an older map %s", TheGameState->getMapLeafName(path).str(), isMoved ? "is put away" : "could not be put away");
+}
+
 Bool DoAnyMapTransfers(GameInfo *game, MapTransferResult *result)
 {
 	TheGameInfo = game;
@@ -409,6 +423,12 @@ Bool DoAnyMapTransfers(GameInfo *game, MapTransferResult *result)
 		ok = doFileTransfer(GetReadmeFromMap(map), ls, mask, FALSE, *result);
 	if (ok)
 		ok = doFileTransfer(map, ls, mask, TRUE, *result);
+	if (ok && WouldMapTransfer(map) && (mask & (1 << game->getLocalSlotNum())))
+	{
+		putAwayOldFile(GetINIFromMap(map), (contents & 4) != 0);
+		putAwayOldFile(GetStrFileFromMap(map), (contents & 8) != 0);
+		putAwayOldFile(GetSoloINIFromMap(map), (contents & 16) != 0);
+	}
 
 	TheNetwork->setFileTransferMode(FALSE);
 	delete ls;
