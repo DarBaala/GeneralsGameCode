@@ -381,6 +381,19 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 				}
 			}	
 
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 A player whose game was closed, or who never got the answer of the host, asks again
+			// from the same address. Its own old place refused it for up to 80 seconds, because the name was taken.
+			for (player = 1; canJoin && player<MAX_SLOTS; ++player)
+			{
+				if (m_currentGame->getLANSlot(player)->isHuman() && m_currentGame->getIP(player) == senderIP)
+				{
+					MatchLog::event("lan: the player of slot %d asks again, its old place is given back", player);
+					LANGameSlot freeSlot;
+					freeSlot.setState(SLOT_OPEN);
+					m_currentGame->setSlot(player, freeSlot);
+				}
+			}
+
 			// Then see if the player has a duplicate name
 			for (player = 0; canJoin && player<MAX_SLOTS; ++player)
 			{
@@ -445,6 +458,15 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 		reply.GameNotJoined.gameIP = m_localIP;
 		reply.GameNotJoined.playerIP = senderIP;
 	}
+	if (reply.messageType == LANMessage::MSG_JOIN_DENY)
+	{
+		// a guest in a room asks every two seconds
+		static UnsignedInt toldIP = 0, toldReason = 0;
+		if (senderIP != toldIP || (UnsignedInt)reply.GameNotJoined.reason != toldReason)
+			MatchLog::event("lan: player %u.%u is not let in, reason %d", (senderIP >> 8) & 0xFF, senderIP & 0xFF, (Int)reply.GameNotJoined.reason);
+		toldIP = senderIP;
+		toldReason = reply.GameNotJoined.reason;
+	}
 	sendMessage(&reply, responseIP);
 	RequestGameOptions(GenerateGameOptionsString(), true);
 }
@@ -506,9 +528,11 @@ void LANAPI::handleJoinDeny( LANMessage *msg, UnsignedInt senderIP )
 		if (m_pendingAction == ACT_JOIN) // Are we trying to join?
 		{
 			UpdateCheck::readWireVersion(msg->GameNotJoined.nmtegVersion, m_refusingVersion);
-			OnGameJoin(msg->GameNotJoined.reason, LookupGame(UnicodeString(msg->GameNotJoined.gameName)));
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 First over, then told: the answer to a taken name is another name, and that is
+			// not possible while a join is under way.
 			m_pendingAction = ACT_NONE;
 			m_expiration = 0;
+			OnGameJoin(msg->GameNotJoined.reason, LookupGame(UnicodeString(msg->GameNotJoined.gameName)));
 		}
 	}
 }

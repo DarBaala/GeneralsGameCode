@@ -38,6 +38,7 @@
 #include "Common/FrameProfile.h"
 
 #include "GameNetwork/LANAPICallbacks.h"
+#include "GameNetwork/RoomLink.h"
 
 extern DWORD TheMessageTime;
 
@@ -107,6 +108,9 @@ void Win32GameEngine::update()
 				TheLAN->setIsActive(isActive());
 				TheLAN->update();
 			}
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 The room as well: a player in the task bar who became the owner never heard of it,
+			// so the room stayed locked after the match and new players were told that a match is running.
+			RoomLink::update();
 
 			// If we are running a multiplayer game, keep running the logic.
 			// There is code in the client to skip client redraw if we are

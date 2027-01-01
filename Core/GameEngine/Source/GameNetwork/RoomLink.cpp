@@ -521,6 +521,9 @@ namespace
 				MatchLog::event("rooms: back in the room of the match");
 				s_recoverCode.clear();
 			}
+			// TheSuperHackers @bugfix DarBaala 01/01/2027 Who comes into a room that is already its own (the last other player left at that moment)
+			// takes over the lock of the old owner as well. Counted as locked here, update() opens it; in a match it is locked again.
+			s_locked = me == owner && TheNetwork == nullptr;
 			MatchLog::event("rooms: in a room as number %d, owner %d", me, owner);
 			setState(STATE_IN_ROOM);
 			changed();
@@ -996,6 +999,10 @@ void join(const AsciiString &code)
 		changed();
 		return;
 	}
+	// never the code itself: it opens the room
+	static char s_lastCode[40] = "";
+	MatchLog::event("rooms: a code of %d characters is tried%s", clean.getLength(), strcmp(clean.str(), s_lastCode) == 0 ? ", the same as before" : "");
+	strlcpy(s_lastCode, clean.str(), ARRAY_SIZE(s_lastCode));
 	AsciiString request;
 	request.format("join %s", clean.str());
 	if (s_state == STATE_STARTING)

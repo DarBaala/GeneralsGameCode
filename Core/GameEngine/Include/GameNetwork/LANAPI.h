@@ -297,6 +297,7 @@ public:
 	virtual void RequestGameJoin( LANGameInfo *game, UnsignedInt ip = 0 ) override;				///< Request to join a game
 	virtual void RequestGameJoinDirectConnect( UnsignedInt ipaddress ) override;						///< Request to join a game at an IP address
 	virtual void RequestGameLeave() override;																				///< Tell everyone we're leaving
+	void dropLostPlayer(Int player);																										///< As host: this player is gone and said nothing, its place is free again
 	void leaveGameOfLostHost();																												///< The host is gone and said nothing: as if it had said that it leaves
 	virtual void RequestAccept() override;																						///< Indicate we're OK with the game options
 	virtual void RequestHasMap() override;																						///< Send our map status
