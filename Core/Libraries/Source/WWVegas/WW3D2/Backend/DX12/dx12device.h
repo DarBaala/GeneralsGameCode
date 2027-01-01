@@ -398,6 +398,8 @@ public:
 	// Shading, light and color over the 3D picture drawn so far on the back buffer. Does nothing while
 	// a texture is the target. Main thread only.
 	static void Apply_Scene_Look(const DX12SceneLook & look);
+	// The picture is drawn without the look: frees its textures, if there are any. Main thread only.
+	static void Drop_Scene_Look();
 	// -dx12stats: the time the graphics card needs from here to the next mark is counted under this name (a literal).
 	static void Mark_GPU_Time(const char * name);
 	// Called when only the ground is drawn: the scene look treats it differently from what stands on it.

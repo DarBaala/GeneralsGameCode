@@ -1896,7 +1896,11 @@ static void applySceneLook( CameraClass *camera )
 {
 	if (!TheGlobalData->m_newLight || TheTerrainRenderObject == nullptr || TheTerrainRenderObject->getMap() == nullptr
 		|| !TheTerrainRenderObject->getMap()->hasTilesHD())
+	{
+		// Nothing of the light stays in the video memory after it was switched off or the map was left.
+		DX12Device::Drop_Scene_Look();
 		return;
+	}
 
 	Vector2 planeMin, planeMax;
 	camera->Get_View_Plane(planeMin, planeMax);
