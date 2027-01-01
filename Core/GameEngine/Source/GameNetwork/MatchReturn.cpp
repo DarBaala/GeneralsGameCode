@@ -381,7 +381,7 @@ static Bool startFromFile(UnicodeString *why, Bool *canRetry)
 		return FALSE;
 	}
 	md = TheMapCache ? TheMapCache->findMap(game->getMap()) : nullptr;
-	if (md == nullptr || md->m_CRC != header.mapCRC || md->m_filesize != header.mapSize)
+	if (md == nullptr || getMapRulesCRC(game->getMap(), *md) != header.mapCRC || md->m_filesize != header.mapSize)
 	{
 		delete game;
 		if (why)

@@ -105,7 +105,9 @@ static const wchar_t *const LOG_LINES[] = {
     // maps and replays
     L"map loads: {map}[ (from a save)][ (from the common folder of maps)]",
     L"map rules: {n} blocks of {=map.ini|solo.ini} left out, this game does not know them",
-    L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}]",
+    L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}[, start {n}]]",
+    L"map files: map {n} bytes {crc}, map.ini {=none|{n} bytes {crc}}, solo.ini {=none|{n} bytes {crc}}, map.str {=none|{n} bytes {crc}}",
+    L"map transfer: '{mapfile}' of an older map {=is put away|could not be put away}",
     L"game speed of this match: {n} frames per second",
     L"the replay of an unfinished match was kept as {replay}",
     L"replay closed: {replay}",
@@ -121,6 +123,8 @@ static const wchar_t *const LOG_LINES[] = {
     L"received file refused: its content is not valid, {n} bytes",
     L"received file could not be written, {n} bytes",
     // the network of a match: slots and numbers
+    L"mismatch: the checksums of frame {n} differ, {n} of {n} are there[*; slot {n}: {crc}]",
+    L"mismatch: it cannot be repaired, the match ends with the message on the screen",
     L"received map refused: packed with LZHL",
     L"command of slot {n} for frame {n} dropped: more than {n} frames ahead of frame {n}",
     L"slot {n} asks for the commands from frame {n} again (this computer is at {n})",
@@ -241,7 +245,7 @@ static const wchar_t *const LOG_NOTES[] = {
 static const wchar_t *const LOG_WORDS[] = {L"run starts:", L"every 10 s:", L"side file", L"sound:", L"switch:", L"an earlier run", L"memory limit:", L"watchdog:",
     L"focus:", L"cursor:", L"settings:", L"Direct3D", L"Graphics card", L"Windows knows the graphics card", L"ui:", L"support:", L"test:", L"update:", L"map loads:",
     L"match start:", L"replay closed:", L"stall:", L"lan:", L"return:", L"return of slot", L"Reconnect:", L"repair", L"spot repair", L"resync", L"own network:",
-    L"network thread:", L"vertical sync:", L"language:", L"supporters:", L"map transfer:", L"wait of", L"this computer leaves the match:", L"rooms:"};
+    L"network thread:", L"vertical sync:", L"language:", L"supporters:", L"map transfer:", L"map files:", L"mismatch:", L"wait of", L"this computer leaves the match:", L"rooms:"};
 
 // Programs that may stand in the report by name. Another one may be named after its player: it is only called "other program".
 static const wchar_t *const LOG_PROGRAMS = L"|none|unknown|generals.exe|generalszh.exe|zh_nmteg64.exe|nmtegreport.exe|nmtegrooms.exe|genlauncher.exe|worldbuilder.exe|"
@@ -341,6 +345,7 @@ static bool logValue(const ws &kind, const ws &v, bool cut, ws &out) {
     if (kind == L"game") { out = L"<game>"; return true; }    // a room in the network has the name of its host
     if (kind == L"address") { out = L"<address>"; return !v.empty() && v.find_first_not_of(L"0123456789.") == ws::npos; }    // the end of an address
     if (kind == L"hex") { out = v; return v.size() == 2 && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // one bit for each player
+    if (kind == L"crc") { out = v; return v.size() == 8 && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // a checksum
     if (kind == L"lang") {
         static const wchar_t *const KNOWN = L"|english|russian|german|germanzh|german2|french|spanish|italian|korean|chinese|brazilian|polish|ukrainian|";
         out = plain(v, !cut && listed(KNOWN, v), L"<language>"); return true;

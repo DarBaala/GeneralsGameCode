@@ -274,7 +274,8 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 		}
 	}
 
-	if (ParseAsciiStringToGameInfo(game, options))
+	Int hasMapMask = 0;
+	if (ParseAsciiStringToGameInfo(game, options, &hasMapMask))
 	{
 		Int newLocalSlotNum = (game->isInGame()) ? game->getLocalSlotNum() : -1;
 		Bool isInGame = newLocalSlotNum >= 0;
@@ -288,6 +289,12 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 				TheLAN->RequestHasMap();
 				lanUpdateSlotList();
 				updateGameOptions();
+			}
+			else if (game == TheLAN->GetMyGame() && ((hasMapMask >> newLocalSlotNum) & 1) != (game->getSlot(newLocalSlotNum)->hasMap() ? 1 : 0))
+			{
+				// TheSuperHackers @bugfix DarBaala 01/01/2027 This message goes out once and can get lost. The host then did not send the map: he
+				// loaded and waited for a player who waited for the map, for two minutes, and the match never began.
+				TheLAN->RequestHasMap(TRUE);
 			}
 		}
 		// clean up LAN users, etc.

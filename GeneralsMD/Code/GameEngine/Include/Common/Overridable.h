@@ -99,6 +99,11 @@ class Overridable : public MemoryPoolObject
 			m_isOverride = true;
 		}
 
+		Bool isOverride() const
+		{
+			return m_isOverride;
+		}
+
 		// used in factory reset() calls at the end of a game to clean up overrides.  Can return nullptr
 		// if the first Overridable is itself an override
 		Overridable *deleteOverrides()

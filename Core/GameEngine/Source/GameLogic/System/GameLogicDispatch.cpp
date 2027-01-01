@@ -1810,7 +1810,7 @@ bool GameLogic::onDoForceAttackGround(MAYBE_UNUSED GameMessage *msg, AIGroupPtr 
 
 bool GameLogic::onQueueUpgrade(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlySelectedGroup)
 {
-	const UpgradeTemplate *upgradeT = TheUpgradeCenter->findUpgradeByKey( (NameKeyType)(msg->getArgument( 1 )->integer) );
+	const UpgradeTemplate *upgradeT = TheUpgradeCenter->findUpgradeByMessageKey( msg->getArgument( 1 )->integer );
 	if (!upgradeT)	// sanity
 		return false;
 
@@ -1829,7 +1829,7 @@ bool GameLogic::onCancelUpgrade(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curre
 #else
 	Object *producer = getSingleObjectFromSelection(currentlySelectedGroup.Peek());
 #endif
-	const UpgradeTemplate *upgradeT = TheUpgradeCenter->findUpgradeByKey( (NameKeyType)(msg->getArgument( 0 )->integer) );
+	const UpgradeTemplate *upgradeT = TheUpgradeCenter->findUpgradeByMessageKey( msg->getArgument( 0 )->integer );
 
 	// sanity
 	if( producer == nullptr || upgradeT == nullptr )
@@ -2477,7 +2477,7 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 bool GameLogic::onPurchaseScience(MAYBE_UNUSED GameMessage *msg)
 {
 	Player *msgPlayer = getMessagePlayer(msg);
-	ScienceType science = (ScienceType)msg->getArgument( 0 )->integer;
+	ScienceType science = TheScienceStore->findScienceByMessageKey( msg->getArgument( 0 )->integer );
 
 	// sanity
 	if( science == SCIENCE_INVALID )

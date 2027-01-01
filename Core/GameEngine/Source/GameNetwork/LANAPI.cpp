@@ -820,9 +820,10 @@ void LANAPI::RequestAccept()
 	msg.Accept.isAccepted = true;
 	wcslcpy(msg.Accept.gameName, m_currentGame->getName().str(), ARRAY_SIZE(msg.Accept.gameName));
 	sendMessage(&msg);
+	RequestHasMap( TRUE );	// the host starts soon and has to know it
 }
 
-void LANAPI::RequestHasMap()
+void LANAPI::RequestHasMap( Bool isRepeated )
 {
 	if (m_inLobby || !m_currentGame)
 		return;
@@ -839,7 +840,7 @@ void LANAPI::RequestHasMap()
 	msg.MapStatus.mapCRC = mapNameCRC.get();
 	sendMessage(&msg);
 
-	if (!msg.MapStatus.hasMap)
+	if (!msg.MapStatus.hasMap && !isRepeated)
 	{
 		UnicodeString text;
 		UnicodeString mapDisplayName;

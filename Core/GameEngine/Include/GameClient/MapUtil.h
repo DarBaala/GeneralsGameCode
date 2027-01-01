@@ -150,3 +150,4 @@ Bool parseMapPreviewChunk(DataChunkInput &file, DataChunkInfo *info, void *userD
 void findDrawPositions( Int startX, Int startY, Int width, Int height, Region3D extent,
 															 ICoord2D *ul, ICoord2D *lr );
 Bool WouldMapTransfer( const AsciiString& mapName );
+UnsignedInt getMapRulesCRC( const AsciiString& mapName, const MapMetaData& mapData );	///< The checksum of the map together with its map.ini, solo.ini and map.str

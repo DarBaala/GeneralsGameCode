@@ -33,6 +33,7 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
 #include "Common/CommonMaps.h"
+#include "Common/CRC.h"
 #include "Common/CRCDebug.h"
 #include "Common/CrashRecord.h"
 #include "Common/MatchLog.h"
@@ -847,6 +848,14 @@ static void populateRandomStartPosition( GameInfo *game )
 				{
 					Coord3D p1 = c1->second;
 					Coord3D p2 = c2->second;
+					// TheSuperHackers @bugfix DarBaala 01/01/2027 A computer that read the map in this run of the game has the exact numbers here,
+					// one that knows it from MapCache.ini those with two decimals. Places about equally far away were then given to other players.
+					for (Coord3D *p : { &p1, &p2 })
+					{
+						char text[64];
+						snprintf(text, ARRAY_SIZE(text), "%.2f %.2f", p->x, p->y);
+						sscanf(text, "%f %f", &p->x, &p->y);
+					}
 					startSpotDistance[i][j] = WWMath::Sqrt( sqr(p1.x-p2.x) + sqr(p1.y-p2.y) );
 				}
 			}
@@ -1187,9 +1196,9 @@ void GameLogic::logMatchStart()
 			const GameSlot *slot = TheGameInfo->getConstSlot(i);
 			if (!slot || !slot->isOccupied())
 				continue;
-			const Int n = snprintf(text + used, sizeof(text) - used, "; slot %d: %s%s, side %d, team %d, color %d", i,
+			const Int n = snprintf(text + used, sizeof(text) - used, "; slot %d: %s%s, side %d, team %d, color %d, start %d", i,
 				slot->isHuman() ? "human" : "computer", (TheGameInfo->getLocalSlotNum() == i) ? " (this computer)" : "",
-				slot->getPlayerTemplate(), slot->getTeamNumber(), slot->getColor());
+				slot->getPlayerTemplate(), slot->getTeamNumber(), slot->getColor(), slot->getStartPos());
 			if (n > 0)
 				used += n;
 		}
@@ -2538,6 +2547,39 @@ static void findAndSelectCommandCenter(Object *obj, void* alreadyFound)
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
+// TheSuperHackers @feature DarBaala 01/01/2027 The match log names the files of the map with size and checksum, so that the logs of two
+// players show at once whether they played with the same rules.
+static void logMapFiles( const char *mapName, const char *directory )
+{
+	static const char *const names[] = { nullptr, "map.ini", "solo.ini", "map.str" };
+	AsciiString text;
+	for (Int i = 0; i < ARRAY_SIZE(names); ++i)
+	{
+		char path[_MAX_PATH];
+		if (names[i] == nullptr)
+			strlcpy(path, mapName, ARRAY_SIZE(path));
+		else
+			snprintf(path, ARRAY_SIZE(path), "%s\\%s", directory, names[i]);
+		AsciiString part;
+		File *file = TheFileSystem->openFile(path);
+		if (file == nullptr)
+		{
+			part.format("%s%s none", i > 0 ? ", " : "", names[i] != nullptr ? names[i] : "map");
+		}
+		else
+		{
+			const Int size = file->size();
+			char *data = file->readEntireAndClose();
+			CRC crc;
+			crc.computeCRC(data, size);
+			delete[] data;
+			part.format("%s%s %d bytes %08X", i > 0 ? ", " : "", names[i] != nullptr ? names[i] : "map", size, crc.get());
+		}
+		text.concat(part);
+	}
+	MatchLog::event("map files: %s", text.str());
+}
+
 void GameLogic::loadMapINI( AsciiString mapName )
 {
 
@@ -2578,6 +2620,15 @@ void GameLogic::loadMapINI( AsciiString mapName )
 	const Bool isForeignPossible = CommonMaps::isUserMap(pristineMapName);
 
 	char fullFledgeFilename[_MAX_PATH];
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 A file that was put beside the map or taken away while the game runs: what is sent to
+	// the others looks at the disk, so the match has to look as well.
+	for (const char *name : { "map.ini", "solo.ini", "map.str" })
+	{
+		snprintf(fullFledgeFilename, ARRAY_SIZE(fullFledgeFilename), "%s\\%s", filename, name);
+		TheFileSystem->forgetFile(fullFledgeFilename);
+	}
+	logMapFiles(pristineMapName, filename);
+
 	snprintf(fullFledgeFilename, ARRAY_SIZE(fullFledgeFilename), "%s\\map.ini", filename);
 	if (TheFileSystem->doesFileExist(fullFledgeFilename)) {
 		DEBUG_LOG(("Loading map.ini"));
@@ -2832,6 +2883,16 @@ void GameLogic::processCommandList( CommandList *list )
 					player?player->getPlayerDisplayName().str():L"<NONE>", crcIt->second));
 			}
 #endif // DEBUG_LOGGING
+			// TheSuperHackers @feature DarBaala 01/01/2027 Only the screen told that the computers did not agree any more, the log of the run did not.
+			AsciiString text;
+			for (CachedCRCMap::const_iterator it = m_cachedCRCs.begin(); it != m_cachedCRCs.end(); ++it)
+			{
+				AsciiString part;
+				part.format("; slot %d: %8.8X", ThePlayerList->getSlotIndex(it->first), it->second);
+				text.concat(part);
+			}
+			MatchLog::event("mismatch: the checksums of frame %u differ, %d of %d are there%s", m_frame, (Int)m_cachedCRCs.size(), numPlayers, text.str());
+
 			TheNetwork->setSawCRCMismatch();
 		}
 	}

@@ -77,7 +77,7 @@ public:
 	virtual void RequestGameJoinDirectConnect( UnsignedInt ipaddress ) = 0;						///< Request to join a game at an IP address
 	virtual void RequestGameLeave() = 0;																				///< Tell everyone we're leaving
 	virtual void RequestAccept() = 0;																						///< Indicate we're OK with the game options
-	virtual void RequestHasMap() = 0;																						///< Send our map status
+	virtual void RequestHasMap( Bool isRepeated = FALSE ) = 0;																						///< Send our map status
 	virtual void RequestChat( UnicodeString message, ChatType format ) = 0;						///< Send a chat message
 	virtual void RequestPlayerChat( UnicodeString message ) = 0;
 	virtual void RequestGameStart() = 0;																				///< Tell everyone the game is starting
@@ -300,7 +300,7 @@ public:
 	void dropLostPlayer(Int player);																										///< As host: this player is gone and said nothing, its place is free again
 	void leaveGameOfLostHost();																												///< The host is gone and said nothing: as if it had said that it leaves
 	virtual void RequestAccept() override;																						///< Indicate we're OK with the game options
-	virtual void RequestHasMap() override;																						///< Send our map status
+	virtual void RequestHasMap( Bool isRepeated = FALSE ) override;																						///< Send our map status
 	virtual void RequestChat( UnicodeString message, ChatType format ) override;						///< Send a chat message
 	virtual void RequestPlayerChat( UnicodeString message ) override;
 	virtual void RequestGameStart() override;																				///< Tell everyone the game is starting

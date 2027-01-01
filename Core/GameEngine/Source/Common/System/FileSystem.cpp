@@ -335,6 +335,23 @@ Bool FileSystem::doesFileExist(const Char *filename, FileInstance instance) cons
 }
 
 //============================================================================
+// FileSystem::forgetFile
+//============================================================================
+
+void FileSystem::forgetFile(const Char *filename)
+{
+#if ENABLE_FILESYSTEM_EXISTENCE_CACHE
+	Char keyBuffer[_MAX_PATH];
+	Char commonName[_MAX_PATH];
+	const Char* key = getFileExistKey(keyBuffer, ARRAY_SIZE(keyBuffer), CommonMaps::findFile(filename, commonName));
+	FastCriticalSectionClass::LockClass lock(m_fileExistMutex);
+	FileExistMap::iterator it = m_fileExist.find(FileExistMap::key_type::temporary(key));
+	if (it != m_fileExist.end())
+		m_fileExist.erase(it);
+#endif
+}
+
+//============================================================================
 // FileSystem::getFileListInDirectory
 //============================================================================
 void FileSystem::getFileListInDirectory(const AsciiString& directory, const AsciiString& searchName, FilenameList &filenameList, Bool searchSubdirectories) const

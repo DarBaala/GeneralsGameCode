@@ -393,7 +393,7 @@ WindowMsgHandledType LanMapSelectMenuSystem( GameWindow *window, UnsignedInt msg
 					if (it != TheMapCache->end())
 					{
 						TheLAN->GetMyGame()->getSlot(0)->setMapAvailability(true);
-						TheLAN->GetMyGame()->setMapCRC( it->second.m_CRC );
+						TheLAN->GetMyGame()->setMapCRC( getMapRulesCRC( asciiMap, it->second ) );
 						TheLAN->GetMyGame()->setMapSize( it->second.m_filesize );
 
 						TheLAN->GetMyGame()->resetStartSpots();

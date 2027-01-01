@@ -758,7 +758,7 @@ static void startCommandLineLanTest()
 	game->setMap(mapName);
 	if (md != nullptr)
 	{
-		game->setMapCRC(md->m_CRC);
+		game->setMapCRC(getMapRulesCRC(mapName, *md));
 		game->setMapSize(md->m_filesize);
 	}
 #if RTS_NETWORK_SIMULATION

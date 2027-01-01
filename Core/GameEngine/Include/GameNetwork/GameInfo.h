@@ -287,7 +287,7 @@ Bool        GameInfo::oldFactionsOnly() const           { return m_oldFactionsOn
 void        GameInfo::setOldFactionsOnly( Bool oldFactionsOnly ) { m_oldFactionsOnly = oldFactionsOnly; }
 
 AsciiString GameInfoToAsciiString( const GameInfo *game );
-Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options );
+Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options, Int *hasMapMask = nullptr );	///< hasMapMask: the players who have the map, as the text says
 
 
 /**

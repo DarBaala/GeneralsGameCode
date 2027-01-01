@@ -109,6 +109,9 @@ public:
 	ScienceType getScienceFromInternalName(const AsciiString& name) const;
 	AsciiString getInternalNameForScience(ScienceType science) const;
 
+	Int getMessageKey(ScienceType science) const;					///< the number of a science in a message of the match, see UpgradeCenter::getMessageKey
+	ScienceType findScienceByMessageKey(Int key) const;		///< the science that a message of the match means
+
 	/** return a list of the sciences the given player can purchase now, and a list he might be able to purchase in the future,
 		but currently lacks prereqs or points for. (either might be an empty list) */
 	void getPurchasableSciences(const Player* player, ScienceVec& purchasable, ScienceVec& potentiallyPurchasable) const;

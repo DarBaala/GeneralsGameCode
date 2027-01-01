@@ -297,6 +297,28 @@ void UpgradeCenter::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** The number of an upgrade in a message of the match */
+//-------------------------------------------------------------------------------------------------
+Int UpgradeCenter::getMessageKey( const UpgradeTemplate *upgrade ) const
+{
+	for( size_t i = 0; i < m_mapUpgrades.size(); ++i )
+		if( m_mapUpgrades[i] == upgrade )
+			return -1 - (Int)i;
+	return (Int)upgrade->getUpgradeNameKey();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The upgrade that a message of the match means */
+//-------------------------------------------------------------------------------------------------
+const UpgradeTemplate *UpgradeCenter::findUpgradeByMessageKey( Int key ) const
+{
+	if( key >= 0 )
+		return findUpgradeByKey( (NameKeyType)key );
+	const size_t index = (size_t)(-(key + 1));
+	return index < m_mapUpgrades.size() ? m_mapUpgrades[index] : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Undo what the settings file of the current map changed */
 //-------------------------------------------------------------------------------------------------
 void UpgradeCenter::restoreOriginalUpgrades()

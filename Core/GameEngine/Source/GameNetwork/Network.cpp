@@ -1998,6 +1998,7 @@ void Network::setSawCRCMismatch()
 void Network::endMatchByCRCMismatch()
 {
 	m_sawCRCMismatch = TRUE;
+	MatchLog::event("mismatch: it cannot be repaired, the match ends with the message on the screen");
 
 	TheScriptActions->closeWindows( TRUE );
 	m_messageWindow = TheWindowManager->winCreateFromScript("Menus/CRCMismatch.wnd");
