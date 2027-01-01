@@ -578,7 +578,10 @@ namespace
 				&& memcmp(pairs, s_meshPairs, sizeof(pairs[0]) * pairCount) == 0;
 			if (!same)
 			{
-				MatchLog::event("rooms: mesh %s, %d pairs without a link", ok ? "ok" : "wait", pairCount);
+				char names[200] = "";
+				for (Int i = 0, used = 0; i < pairCount && used < (Int)sizeof(names) - 8; ++i)
+					used += snprintf(names + used, sizeof(names) - used, "%s%d-%d", i == 0 ? ": " : ", ", pairs[i][0], pairs[i][1]);
+				MatchLog::event("rooms: mesh %s, %d pairs without a link%s", ok ? "ok" : "wait", pairCount, names);
 				s_meshKnown = TRUE;
 				s_meshOk = ok;
 				s_meshPairCount = pairCount;

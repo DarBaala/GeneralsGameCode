@@ -1027,7 +1027,7 @@ void GameEngine::update()
 		MatchLog::setFrame(frame);
 		if (MatchLog::isPeriodicDue())
 		{
-			char network[480];
+			char network[700];
 			Int used = snprintf(network, sizeof(network), "frame limit %d (set %d)%s", TheFramePacer->getActualFramesPerSecondLimit(),
 				TheFramePacer->getFramesPerSecondLimit(), TheFramePacer->isWaitingForPlayers() ? ", waiting for players" : "");
 			if (used < 0 || used >= (Int)sizeof(network))

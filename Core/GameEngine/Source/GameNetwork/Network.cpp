@@ -268,6 +268,20 @@ protected:
 	Int m_waitTotal;		///< ms
 	Int m_waitLongest;	///< ms
 	UnsignedInt m_waitReportTime;
+	// TheSuperHackers @info DarBaala 01/01/2027 Whose commands were missing, by the number of the slot. For the log only.
+	void noteMissing();
+	void logLongWait(Int waited);
+	Int m_slotWait[MAX_SLOTS];					///< ms, the wait that runs now
+	Int m_slotSilence[MAX_SLOTS];				///< ms without a packet in this wait, direct links only
+	Int m_slotWaitCount[MAX_SLOTS];			///< these three: since the last report
+	Int m_slotWaitTotal[MAX_SLOTS];			///< ms
+	Int m_slotWaitLongest[MAX_SLOTS];		///< ms
+	UnsignedInt m_waitMissing;					///< slots without their commands at the last look
+	UnsignedInt m_waitBusy;							///< slots that sent a busy note in this wait
+	Int m_longWaitLines;								///< since the last report
+	UnsignedInt m_updateTime;
+	UnsignedInt m_ownPauseTime;					///< when this computer itself did not come round for a while
+	Int m_ownPause;											///< ms
 
 	// CRC info
 	Bool m_checkCRCsThisFrame;
@@ -479,6 +493,12 @@ void Network::init()
 	m_waitTotal = 0;
 	m_waitLongest = 0;
 	m_waitReportTime = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_slotWait[i] = m_slotSilence[i] = m_slotWaitCount[i] = m_slotWaitTotal[i] = m_slotWaitLongest[i] = 0;
+	m_waitMissing = m_waitBusy = 0;
+	m_longWaitLines = 0;
+	m_updateTime = m_ownPauseTime = 0;
+	m_ownPause = 0;
 	m_lastFrame = 0;
 	m_runAhead = min(max(30, MIN_RUNAHEAD), MAX_FRAMES_AHEAD/2); ///< @todo: don't hard-code the run-ahead.
 	m_frameRate = 30;	// every match starts at the normal speed, a chosen speed comes with the first seconds
@@ -2263,6 +2283,63 @@ void Network::processFrameSynchronizedNetCommand(NetCommandRef *msg) {
 	}
 }
 
+/// The next frame is due and commands are missing: whose? Only looks, asks nobody for anything.
+void Network::noteMissing()
+{
+	__int64 curTime, frequency;
+	QueryPerformanceCounter((LARGE_INTEGER *)&curTime);
+	QueryPerformanceFrequency((LARGE_INTEGER *)&frequency);
+	const Int waited = (Int)((curTime - m_nextFrameTime) * 1000 / frequency);
+	const UnsignedInt now = timeGetTime();
+	m_waitMissing = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (m_conMgr->isPlayerFrameReady(i, TheGameLogic->getFrame()))
+			continue;
+		m_waitMissing |= 1u << i;
+		m_slotWait[i] = max(m_slotWait[i], waited);
+		if (m_conMgr->isPlayerBusy(i))
+			m_waitBusy |= 1u << i;
+		const UnsignedInt last = m_conMgr->getLastPacketTime(i);
+		if (m_conMgr->hasDirectLink(i) && last != 0)
+			m_slotSilence[i] = max(m_slotSilence[i], (Int)(now - last));
+	}
+}
+
+/// One line for a wait that everybody sees. A slow computer: packets or busy notes come, its fps is low. A bad line: no packets.
+void Network::logLongWait(Int waited)
+{
+	const Int MAX_LINES = 30;	// in a minute
+	if (++m_longWaitLines > MAX_LINES)
+		return;
+	char text[400];
+	Int used = 0;
+	text[0] = 0;
+	for (Int i = 0; i < MAX_SLOTS && used < (Int)sizeof(text) - 1; ++i)
+	{
+		if (m_slotWait[i] < 10)
+			continue;
+		used += snprintf(text + used, sizeof(text) - used, "; slot %d: %d ms (", i, m_slotWait[i]);
+		used = min(used, (Int)sizeof(text) - 1);
+		if (m_conMgr->hasDirectLink(i))
+			used += snprintf(text + used, sizeof(text) - used, "direct, no packet for %d ms", m_slotSilence[i]);
+		else
+			used += snprintf(text + used, sizeof(text) - used, "through slot %d", (Int)m_conMgr->getPacketRouterSlot());
+		used = min(used, (Int)sizeof(text) - 1);
+		const Int fps = m_conMgr->getSlotAverageFPS(i);
+		const Int latency = (Int)(m_conMgr->getSlotLatency(i) * 1000.0f);
+		if (fps >= 0)
+			used += snprintf(text + used, sizeof(text) - used, ", fps %d, latency %d ms", fps, latency);
+		used = min(used, (Int)sizeof(text) - 1);
+		used += snprintf(text + used, sizeof(text) - used, "%s)", (m_waitBusy & (1u << i)) ? ", its game stood" : "");
+		used = min(used, (Int)sizeof(text) - 1);
+	}
+	char own[64] = "";
+	if (m_ownPauseTime != 0 && timeGetTime() - m_ownPauseTime < (UnsignedInt)waited + 3000)
+		snprintf(own, sizeof(own), "; this computer itself stood %d ms", m_ownPause);
+	MatchLog::event("wait of %d ms%s%s", waited, used > 0 ? text : "; no commands were missing, a lost player is looked after", own);
+}
+
 void Network::countWaits(Bool ready)
 {
 	if (m_localStatus != NETLOCALSTATUS_INGAME || m_nextFrameTime == 0)
@@ -2272,7 +2349,14 @@ void Network::countWaits(Bool ready)
 	}
 	if (!ready)
 	{
+		if (!m_isWaiting)
+		{
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+				m_slotWait[i] = m_slotSilence[i] = 0;
+			m_waitBusy = 0;
+		}
 		m_isWaiting = TRUE;
+		noteMissing();
 		return;
 	}
 	if (m_isWaiting)
@@ -2287,6 +2371,19 @@ void Network::countWaits(Bool ready)
 			++m_waitCount;
 			m_waitTotal += waited;
 			m_waitLongest = std::max(m_waitLongest, waited);
+			for (Int i = 0; i < MAX_SLOTS; ++i)
+			{
+				if (m_waitMissing & (1u << i))
+					m_slotWait[i] = waited;	// the last ones, the wait ended with them
+				if (m_slotWait[i] < 10)
+					continue;
+				++m_slotWaitCount[i];
+				m_slotWaitTotal[i] += m_slotWait[i];
+				m_slotWaitLongest[i] = max(m_slotWaitLongest[i], m_slotWait[i]);
+			}
+			const Int LONG_WAIT = 500;
+			if (waited >= LONG_WAIT)
+				logLongWait(waited);
 		}
 	}
 	const UnsignedInt now = timeGetTime();
@@ -2294,7 +2391,24 @@ void Network::countWaits(Bool ready)
 		m_waitReportTime = now;
 	if (now - m_waitReportTime >= 60 * 1000)
 	{
-		MatchLog::event("waits for the others in the last minute: %d, together %d ms, longest %d ms; run-ahead %d", m_waitCount, m_waitTotal, m_waitLongest, m_runAhead);
+		char slots[800];
+		Int used = 0;
+		slots[0] = 0;
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			if (m_slotWaitCount[i] != 0 && used < (Int)sizeof(slots) - 1)
+				used = min(used + snprintf(slots + used, sizeof(slots) - used, "; slot %d: %d, %d ms, longest %d", i, m_slotWaitCount[i], m_slotWaitTotal[i], m_slotWaitLongest[i]), (Int)sizeof(slots) - 1);
+			m_slotWaitCount[i] = m_slotWaitTotal[i] = m_slotWaitLongest[i] = 0;
+		}
+		// the packet router hears them of everybody, the other computers of nobody
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			const Int fps = m_conMgr->getSlotAverageFPS(i);
+			if (fps >= 0 && (i == (Int)getLocalPlayerID() || m_conMgr->isPlayerConnected(i)) && used < (Int)sizeof(slots) - 1)
+				used = min(used + snprintf(slots + used, sizeof(slots) - used, "; slot %d fps %d, latency %d ms", i, fps, (Int)(m_conMgr->getSlotLatency(i) * 1000.0f)), (Int)sizeof(slots) - 1);
+		}
+		m_longWaitLines = 0;
+		MatchLog::event("waits for the others in the last minute: %d, together %d ms, longest %d ms; run-ahead %d%s", m_waitCount, m_waitTotal, m_waitLongest, m_runAhead, slots);
 		m_waitReportTime = now;
 		m_waitCount = m_waitTotal = m_waitLongest = 0;
 	}
@@ -2396,6 +2510,16 @@ void Network::update()
 //
 	m_frameDataReady = FALSE;
 	m_isStalling = FALSE;
+
+	// for the wait log: a pause of this computer makes the others stop, and their commands are missing here right after it
+	const UnsignedInt updateTime = timeGetTime();
+	const Int OWN_PAUSE = 100;
+	if (m_updateTime != 0 && (Int)(updateTime - m_updateTime) >= OWN_PAUSE)
+	{
+		m_ownPause = (Int)(updateTime - m_updateTime);
+		m_ownPauseTime = updateTime;
+	}
+	m_updateTime = updateTime;
 
 #if defined(RTS_DEBUG)
 	if (m_networkOn == FALSE) {
