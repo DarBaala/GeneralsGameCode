@@ -1134,6 +1134,19 @@ Int populateMapListboxNoReset( GameWindow *listbox, Bool useSystemMaps, Bool isM
 	}
 	mapDir.toLower();
 
+	// TheSuperHackers @bugfix DarBaala 01/01/2027 The lists of the network end after 100 maps, those with many players were missing.
+	Int mapCount = GadgetListBoxGetNumEntries( listbox );
+	for (MapCache::const_iterator it = TheMapCache->begin(); it != TheMapCache->end(); ++it)
+	{
+		if (it->second.m_isMultiplayer == isMultiplayer && it->first.startsWithNoCase(mapDir.str()))
+			++mapCount;
+	}
+	if (mapCount >= lbData.numLength)
+	{
+		GadgetListBoxSetListLength( listbox, mapCount + 1 );
+		lbData.numLength = mapCount + 1;
+	}
+
 	MapNameList mapNames;
 	MapDisplayToFileNameList fileNames;
 	Int curNumPlayersInMap = 1;
