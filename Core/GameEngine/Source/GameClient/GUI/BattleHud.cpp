@@ -23,6 +23,7 @@
 #include "Common/GameUtility.h"
 #include "Common/SpecialPower.h"
 #include "GameClient/BattlePanel.h"
+#include "GameClient/BattlePoints.h"
 #include "GameClient/BattleSigns.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
@@ -199,7 +200,9 @@ void drawTimeAndSuperweapons(Int seconds, Int bottom, Int right, Int top)
 	Int shown = (Int)s_weapons.size();
 	if (shown > 0)
 	{
-		const Real room = (Real)bottom / (Real)TheDisplay->getHeight() * page.height() - listY;
+		// TheSuperHackers @bugfix DarBaala 01/01/2027 The list ends above the window of the points, its lines shone through that window.
+		const Int free = BattlePoints::getFreeBottom(page.pixelX(x), page.pixelX(x + BLOCK_WIDTH), bottom);
+		const Real room = (Real)free / (Real)TheDisplay->getHeight() * page.height() - listY - (free < bottom ? GAP : 0.0f);
 		std::stable_sort(s_weapons.begin(), s_weapons.end(), isEarlier);
 		if ((Real)shown * ROW_HEIGHT > room)
 			joinSame();
