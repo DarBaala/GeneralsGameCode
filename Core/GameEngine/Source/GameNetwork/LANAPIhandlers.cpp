@@ -481,7 +481,15 @@ void LANAPI::handleJoinAccept( LANMessage *msg, UnsignedInt senderIP )
 
 			if (!m_currentGame)
 			{
-				DEBUG_CRASH(("Could not find game to join!"));
+				// the last 8 characters of the name are the seed of the game
+				Int known = 0;
+				for (LANGameInfo *game = m_games; game != nullptr; game = game->getNext())
+				{
+					MatchLog::event("lan: known game %ls", game->getName().str() + min(8, game->getName().getLength()));
+					++known;
+				}
+				const UnicodeString name(msg->GameJoined.gameName);
+				MatchLog::event("lan: let into game %ls, which is not one of the %d known ones", name.str() + min(8, name.getLength()), known);
 				OnGameJoin(RET_UNKNOWN, nullptr);
 			}
 			else
