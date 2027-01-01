@@ -444,6 +444,50 @@ Bool ActionManager::canRepairObject( const Object *obj, const Object *objectToRe
 }
 
 // ------------------------------------------------------------------------------------------------
+/** TheSuperHackers @feature May 'builder' work on 'objectBeingConstructed' at all? On the buildings of its own player always. A
+	* human player may also finish the building of an ally; it stays the building of the ally, who has paid for it. Computer players
+	* do not help by themselves. A building that comes back from a GLA hole is left to the worker of the hole. */
+// ------------------------------------------------------------------------------------------------
+Bool ActionManager::canBuildForOwnerOf( const Object *builder, const Object *objectBeingConstructed )
+{
+	const Player *player = builder->getControllingPlayer();
+	const Player *owner = objectBeingConstructed->getControllingPlayer();
+	if( player == owner )
+		return TRUE;
+
+#if RETAIL_COMPATIBLE_CRC
+	return FALSE;
+#else
+	if( player == nullptr || owner == nullptr || player->getPlayerType() != PLAYER_HUMAN )
+		return FALSE;
+
+	if( objectBeingConstructed->isEffectivelyDead() ||
+			objectBeingConstructed->testStatus( OBJECT_STATUS_SOLD ) ||
+			objectBeingConstructed->testStatus( OBJECT_STATUS_RECONSTRUCTING ) )
+		return FALSE;
+
+	return player->getRelationship( objectBeingConstructed->getTeam() ) == ALLIES &&
+				 owner->getRelationship( builder->getTeam() ) == ALLIES;
+#endif
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Has the dozer or worker of an ally taken over the construction of 'objectBeingConstructed'? */
+// ------------------------------------------------------------------------------------------------
+Bool ActionManager::isAllyFinishing( const Object *builder, const Object *objectBeingConstructed )
+{
+	if( builder == nullptr || builder->isEffectivelyDead() ||
+			builder->getControllingPlayer() == objectBeingConstructed->getControllingPlayer() )
+		return FALSE;
+
+	AIUpdateInterface *ai = const_cast<Object *>( builder )->getAI();
+	DozerAIInterface *dozerAI = ai ? ai->getDozerAIInterface() : nullptr;
+	return dozerAI != nullptr &&
+				 dozerAI->getTaskTarget( DOZER_TASK_BUILD ) == objectBeingConstructed->getID() &&
+				 canBuildForOwnerOf( builder, objectBeingConstructed );
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Can 'obj' resume the construction of 'objectBeingConstructed' */
 // ------------------------------------------------------------------------------------------------
 Bool ActionManager::canResumeConstructionOf( const Object *obj,
@@ -460,6 +504,7 @@ Bool ActionManager::canResumeConstructionOf( const Object *obj,
 		return FALSE;
 
 	// TheSuperHackers @bugfix Stubbjax 06/01/2026 Ensure only the owner of the construction can resume it.
+	// TheSuperHackers @feature Or an ally, when a player orders it.
 #if RETAIL_COMPATIBLE_CRC
 	Relationship r = obj->getRelationship(objectBeingConstructed);
 
@@ -467,7 +512,9 @@ Bool ActionManager::canResumeConstructionOf( const Object *obj,
 	if( r != ALLIES )
 		return FALSE;
 #else
-	if (obj->getControllingPlayer() != objectBeingConstructed->getControllingPlayer())
+	if (obj->getControllingPlayer() != objectBeingConstructed->getControllingPlayer() && commandSource != CMD_FROM_PLAYER)
+		return FALSE;
+	if (!canBuildForOwnerOf(obj, objectBeingConstructed))
 		return FALSE;
 #endif
 

@@ -321,7 +321,12 @@ StateReturnType DozerActionMoveToActionPosState::update()
 	// First will register, and idle for a frame, second will see first as not active and say yes
 	// Next frame, first will start the build task, without reasking validity
 	// Infinite number of workers can be told to build something with just two in progress buildings
-	if( (m_task == DOZER_TASK_BUILD) && goalObject && (goalObject->getBuilderID() != dozer->getID()) )
+	// TheSuperHackers @feature Or the building of the ally may not be finished by us any more, for example because we belong to a computer player now.
+	if( (m_task == DOZER_TASK_BUILD) && goalObject && (goalObject->getBuilderID() != dozer->getID()
+#if !RETAIL_COMPATIBLE_CRC
+		|| !TheActionManager->canBuildForOwnerOf( dozer, goalObject )
+#endif
+		) )
 	{
 		// Geebus.  Returning failure is ignored, so you have to explicitly make the ai stop trying to restart the machine
 		if ( ai )
@@ -493,8 +498,17 @@ StateReturnType DozerActionDoActionState::update()
 		case DOZER_TASK_BUILD:
 		{
 			//GS Moved this inside Build, since you are allowed to Repair things that are not your player (canRepairObject handles it)
-			if (dozer->getControllingPlayer() != goalObject->getControllingPlayer())//Yipes, SOmehow I have changed sides in mid build!
+			// TheSuperHackers @feature The building of an ally can be finished too. This check alone made the dozer stand idle at it. The task
+			// must end here: a failure alone starts it again in the next frame, without end, and keeps the building reserved for this dozer.
+			if (!TheActionManager->canBuildForOwnerOf( dozer, goalObject ))//Yipes, SOmehow I have changed sides in mid build!
+			{
+#if !RETAIL_COMPATIBLE_CRC
+				dozerAI->finishBuildingSound();
+				dozerAI->internalTaskComplete( m_task );
+				getMachine()->setGoalObject( nullptr );
+#endif
 				return STATE_FAILURE;
+			}
 
 			// if we need to select the dock location and move there do so
 			if( dozerAI->getBuildSubTask() == DOZER_SELECT_BUILD_DOCK_LOCATION )
@@ -529,7 +543,8 @@ StateReturnType DozerActionDoActionState::update()
 
 
 				// increase the construction percent of the goal object
-				Int framesToBuild = goalObject->getTemplate()->calcTimeToBuild( dozer->getControllingPlayer() );
+				// TheSuperHackers @feature With the speed of the owner (power, general), also when an ally helps.
+				Int framesToBuild = goalObject->getTemplate()->calcTimeToBuild( goalObject->getControllingPlayer() );
 				Real percentProgressThisFrame = WWMath::Div_Safe(100.0f, (Real)framesToBuild, 1.0f);
 				goalObject->setConstructionPercent( goalObject->getConstructionPercent() +
 																						percentProgressThisFrame );
@@ -611,7 +626,9 @@ StateReturnType DozerActionDoActionState::update()
 					/// @todo need to write this
 
 					// do some UI stuff for the controlling player
-					if( dozer->isLocallyViewed() )
+					// TheSuperHackers @feature And for the ally who has finished it, without the mark on the radar.
+					const Bool isOwnerViewed = goalObject->isLocallyViewed();
+					if( isOwnerViewed || dozer->isLocallyViewed() )
 					{
 
 						// message the the building player
@@ -630,11 +647,13 @@ StateReturnType DozerActionDoActionState::update()
 						TheInGameUI->message( msg );
 
 						AudioEventRTS audio = *dozer->getTemplate()->getVoiceTaskComplete();
-						audio.setObjectID(dozer->getID());
+						// The voice is only heard by the player of this object.
+						audio.setObjectID(dozer->isLocallyViewed() ? dozer->getID() : goalObject->getID());
 						TheAudio->addAudioEvent(&audio);
 
 						/// make radar neat-o attention grabber event at build location
-						TheRadar->createEvent( goalObject->getPosition(), RADAR_EVENT_CONSTRUCTION );
+						if( isOwnerViewed )
+							TheRadar->createEvent( goalObject->getPosition(), RADAR_EVENT_CONSTRUCTION );
 
 					}
 
@@ -1471,6 +1490,7 @@ DozerAIUpdate::DozerAIUpdate( Thing *thing, const ModuleData* moduleData ) :
 		}
 
 	}
+	m_isRebuild = FALSE;
 	m_currentTask = DOZER_TASK_INVALID;
 	m_previousTask = DOZER_TASK_INVALID;
 
@@ -2100,7 +2120,10 @@ void DozerAIUpdate::resumePreviousTask()
 	if (m_previousTask == DOZER_TASK_BUILD)
 	{
 		Object* target = TheGameLogic->findObjectByID(m_previousTaskInfo.m_targetObjectID);
-		if (target && target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		// TheSuperHackers @feature The building of an ally only when nobody else has taken it over in the meantime.
+		if (target && target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+			(target->getControllingPlayer() == getObject()->getControllingPlayer() ||
+				TheActionManager->canResumeConstructionOf(getObject(), target, CMD_FROM_PLAYER)))
 			newTask(m_previousTask, target);
 	}
 	else if (m_previousTask == DOZER_TASK_REPAIR || m_previousTask == DOZER_TASK_FORTIFY)
