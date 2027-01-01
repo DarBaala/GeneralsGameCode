@@ -1405,22 +1405,20 @@ static void Validate_Reduction(const TextureBaseClass* texture, unsigned& reduct
 static constexpr const unsigned MinTextureDim = 4u;
 static constexpr const unsigned MinTextureDepth = 1u;
 
-// If the size doesn't match, try and see if texture reduction would help...
-// (mainly for cases where loaded texture is larger than hardware limit)
+// Largest texture size of feature level 11_0.
+static constexpr const unsigned MaxTextureDim = 16384u;
+
+// If the texture is larger than the hardware limit, use the first mip level that fits.
+// TheSuperHackers @bugfix The size does not need to be a power of two. Looking for a level with such a size
+// shrank a texture of 256 x 255 to its 4 x 4 level, which drew effects as plain squares.
 static void Apply_Dim_Reduction(unsigned& width, unsigned& height, unsigned& reduction, unsigned mip_count)
 {
-	unsigned dummy_depth = 1;
-
 	for (unsigned r = reduction; r < mip_count; ++r)
 	{
 		unsigned w = max(width >> r, MinTextureDim);
 		unsigned h = max(height >> r, MinTextureDim);
-		unsigned tmp_w = w;
-		unsigned tmp_h = h;
 
-		TextureLoader::Validate_Texture_Size(w, h, dummy_depth);
-
-		if (w == tmp_w && h == tmp_h)
+		if (w <= MaxTextureDim && h <= MaxTextureDim)
 		{
 			width = w;
 			height = h;
@@ -1453,7 +1451,8 @@ static void Apply_Mip_Reduction(unsigned& mip_level_count, unsigned reduction, u
 	unsigned int max_mip_level_count = 1;
 	unsigned int dim = MinTextureDim;
 
-	while (dim < width && dim < height)
+	// The smallest level must not get below the minimum, also when the size is no power of two.
+	while ((dim << 1) <= width && (dim << 1) <= height)
 	{
 		dim <<= 1;
 		max_mip_level_count++;

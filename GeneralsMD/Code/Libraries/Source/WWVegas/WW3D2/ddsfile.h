@@ -193,6 +193,7 @@ class DDSFileClass
 	char Name[256];
 
 	static unsigned Calculate_DXTC_Surface_Size(unsigned width, unsigned height, WW3DFormat format);
+	static unsigned Calculate_Mip_Level_Size(unsigned width, unsigned height, unsigned level, WW3DFormat format);
 
 public:
 	// You can pass the name in .tga or .dds format, the class will automatically try and load .dds file.
