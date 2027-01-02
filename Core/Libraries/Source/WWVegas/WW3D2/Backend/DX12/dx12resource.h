@@ -137,7 +137,6 @@ protected:
 	unsigned LevelCount;
 	unsigned MinLOD;
 	WW3DFormat Format;
-	char ShortName[20];
 	bool KeepCPUCopy;
 	bool CPUOnly;
 	std::vector<std::vector<unsigned char>> LevelData;
@@ -155,6 +154,7 @@ protected:
 	unsigned DXGIFormat;
 	unsigned SRVComponentMapping;
 	bool NeedsInitialClear;
+	char ShortName[20];							// last: only for the crash record
 };
 
 // A vertex or index buffer.

@@ -92,7 +92,7 @@ The game does not need to read anything from it.
   - `later=` (a second fatal after the first, one line);
   - `memory=` (free RAM, free commit, game private bytes; on fatal only);
   - `device=` (DX12 device removed reason, frame, video memory use/budget; on fatal only, when the device exists);
-  - `device_trail=` (only when the graphics card was lost: the page fault, if Windows knows one, and the draws and passes the card had begun and not finished, with the names of object and texture, see `dx12trail.h`);
+  - `device_trail=` (only when the graphics card was lost: the page fault, if Windows knows one, and the draws and passes the card had begun and not finished, with the names of object and texture, see `dx12trail.h`). The recording costs speed, so it is off: the first time it says `not recorded this time, the next start records it`. The game then leaves the note `CrashDumps\gpu_lost.txt` and records from the next start on, until 20 matches of at least 3 minutes went well or the game has another version;
   - `cards=` (when Direct3D 12 did not start: the graphics cards that DXGI lists with the answer of D3D12CreateDevice, then those that Windows knows with their state).
 - `mode=` also takes `start` (before the engine runs), `online` and `game` (other match kinds). There is no `challenge`; generals challenge shows as `campaign`.
 - `frame=` is up to 1 s old at the end; the record is updated at most once per second, also during a headless replay.

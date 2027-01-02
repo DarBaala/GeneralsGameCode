@@ -54,6 +54,11 @@ namespace
 	char s_device[300] = "";
 	char s_deviceTrail[2600] = "";
 	char s_cards[1200] = "";
+	WCHAR s_lostPath[MAX_PATH] = L"";		///< gpu_lost.txt, see isDeviceTrailWanted
+	bool s_deviceTrailWanted = false;
+	unsigned int s_cleanMatches = 0;
+	const unsigned int DEVICE_TRAIL_MATCHES = 20;
+	const unsigned int CLEAN_MATCH_FRAMES = 3 * 60 * 30;	///< a shorter one says nothing
 	char s_exitCode[32] = "";
 	char s_endReason[64] = "";	///< why a start ended before the game began
 	char s_smallDump[MAX_PATH] = "";
@@ -107,6 +112,53 @@ namespace
 	}
 
 	void fillMemory();
+
+	// Plain Windows calls: also used while the game ends with a fatal error.
+	void writeLostNote(unsigned int matches)
+	{
+		char text[100];
+		const int length = snprintf(text, sizeof(text), "version=%s\r\nclean_matches=%u\r\n", GitShortSHA1, matches);
+		HANDLE file = CreateFileW(s_lostPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return;
+		DWORD written = 0;
+		WriteFile(file, text, (DWORD)length, &written, nullptr);
+		FlushFileBuffers(file);
+		CloseHandle(file);
+	}
+
+	void readLostNote()
+	{
+		char text[100] = "";
+		HANDLE file = CreateFileW(s_lostPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (file == INVALID_HANDLE_VALUE)
+			return;
+		DWORD got = 0;
+		ReadFile(file, text, sizeof(text) - 1, &got, nullptr);
+		CloseHandle(file);
+		char version[41] = "";
+		unsigned int matches = 0;
+		if (sscanf(text, "version=%40s clean_matches=%u", version, &matches) == 2 && strcmp(version, GitShortSHA1) == 0
+			&& matches < DEVICE_TRAIL_MATCHES)
+		{
+			s_deviceTrailWanted = true;
+			s_cleanMatches = matches;
+		}
+		else
+			DeleteFileW(s_lostPath);	// another version may not have the fault any more
+	}
+
+	// The match before this record is over when the game is back in the menu or another match began.
+	void countCleanMatch(unsigned int frame, const char *mode)
+	{
+		const bool played = strcmp(s_mode, "shell") != 0 && strcmp(s_mode, "start") != 0 && strcmp(s_mode, "replay") != 0;
+		if (!s_deviceTrailWanted || !played || s_frame < CLEAN_MATCH_FRAMES || (frame >= s_frame && strcmp(mode, s_mode) == 0))
+			return;
+		if (++s_cleanMatches < DEVICE_TRAIL_MATCHES)
+			writeLostNote(s_cleanMatches);
+		else
+			DeleteFileW(s_lostPath);	// this run still records, the next one does not
+	}
 
 	// Writes the whole record: through the writer thread, or at once when it matters (start, fatal, end). Call with the lock held.
 	void writeRecord(bool flush)
@@ -624,6 +676,8 @@ void init(const char *userDataDir)
 	wcscat_s(path, L"CrashDumps");
 	CreateDirectoryW(path, nullptr);
 	keepUnfinishedRuns(path);
+	swprintf_s(s_lostPath, L"%s\\gpu_lost.txt", path);
+	readLostNote();
 	WCHAR name[40];
 	swprintf_s(name, L"\\lastrun_%lu.txt", GetCurrentProcessId());
 	wcscat_s(path, name);
@@ -648,6 +702,7 @@ void update(unsigned int frame, const char *mode, const char *map, const char *r
 		return;
 	s_nextUpdate = GetTickCount64() + 1000;
 	lockRecord();
+	countCleanMatch(frame, mode);
 	s_frame = frame;
 	copyLine(s_mode, sizeof(s_mode), mode);
 	copyLine(s_map, sizeof(s_map), map);
@@ -664,6 +719,12 @@ void setDeviceStatusFunction(DeviceStatusFunction function)
 void setDeviceTrailFunction(DeviceStatusFunction function)
 {
 	s_deviceTrailFunction = function;
+}
+
+bool isDeviceTrailWanted(unsigned int *cleanMatches)
+{
+	*cleanMatches = s_cleanMatches;
+	return s_deviceTrailWanted;
 }
 
 void setDisplayRestoreFunction(DisplayRestoreFunction function)
@@ -696,6 +757,8 @@ void fatal(const char *reason, const char *where)
 		// The record with the cause is on the disk before the driver is asked for more.
 		writeRecord(true);
 		copyLine(s_deviceTrail, sizeof(s_deviceTrail), callDeviceStatus(s_deviceTrailFunction));
+		if (s_deviceTrail[0] != '\0')
+			writeLostNote(0);
 	}
 	else if (s_later[0] == '\0')
 	{

@@ -365,7 +365,7 @@ DX12TextureClass::DX12TextureClass() :
 // The first name stays: the same texture can stand for many (the missing one).
 void DX12TextureClass::Set_Name(const char * name)
 {
-	if (name == nullptr || name[0] == '\0' || ShortName[0] != '\0')
+	if (!DX12Device_Trail_On || name == nullptr || name[0] == '\0' || ShortName[0] != '\0')
 	{
 		return;
 	}

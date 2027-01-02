@@ -1744,7 +1744,8 @@ void DX8TextureCategoryClass::Render()
 			continue;
 		}
 
-		DX12Device_Trail_Object = mesh->Get_Name();
+		if (DX12Device_Trail_On)
+			DX12Device_Trail_Object = mesh->Get_Name();
 		SNAPSHOT_SAY(("mesh = %s",mesh->Get_Name()));
 
 		#ifdef WWDEBUG

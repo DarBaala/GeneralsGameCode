@@ -77,6 +77,7 @@ bool DX12Device_DebugLayer = false;
 bool DX12Device_Stats = false;
 bool DX12Device_NoShaderCache = false;
 const char * DX12Device_Trail_Object = nullptr;
+bool DX12Device_Trail_On = false;
 
 bool DX12Device::Requested = false;
 ID3D12Device * DX12Device::Device = nullptr;
@@ -4301,13 +4302,17 @@ const char * DX12Device_Get_Crash_Status()
 }
 
 // For the record of a fatal error, like DX12Device_Get_Crash_Status: what the card was doing when it was lost, in one line, and the page
-// fault. Empty while the device works.
+// fault. Empty while the device works, never empty when it was lost.
 const char * DX12Device_Get_Crash_Trail()
 {
 	static char trail[2600];
 	trail[0] = '\0';
 	if (D3D && D3D->GetDeviceRemovedReason() != S_OK)
 	{
+		if (!DX12Device_Trail_On)
+		{
+			return "not recorded this time, the next start records it";
+		}
 		Describe_Page_Fault(trail, 500);
 		const size_t used = strlen(trail);
 		snprintf(trail + used, sizeof(trail) - used, "%s", used != 0 ? "; " : "");
@@ -5584,7 +5589,10 @@ void DX12Device::Draw(const DX12DrawDesc & desc)
 	}
 
 	++DX12Device_Counters.DrawsRecorded;
-	Trail_Draw(desc, indexed ? desc.IndexCount : desc.VertexCount, game_vs, game_ps);
+	if (TrailList)
+	{
+		Trail_Draw(desc, indexed ? desc.IndexCount : desc.VertexCount, game_vs, game_ps);
+	}
 	if (indexed)
 	{
 		CommandList->DrawIndexedInstanced(desc.IndexCount, 1, desc.StartIndex, desc.BaseVertex, 0);
