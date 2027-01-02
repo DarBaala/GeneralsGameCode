@@ -660,6 +660,81 @@ Real Page::textWidth(const UnicodeString &text, Real size, Weight weight) const
 	return font != nullptr ? (Real)getTextWidth(text, font) / m_scale : 0.0f;
 }
 
+FittedName Page::fitName(const UnicodeString &name, Real width, Real lineHeight, Real room, Real size, Real smallestLine, Real smallest, Weight weight) const
+{
+	FittedName fitted;
+	fitted.isWhole = TRUE;
+	for (Int i = 0; i < name.getLength(); ++i)	// some names have line breaks for a narrow place of the old panel
+		fitted.text.concat(name.getCharAt(i) == L'\n' ? L' ' : name.getCharAt(i));
+	fitted.text.trim();
+
+	fitted.isOneLine = TRUE;
+	fitted.height = lineHeight;
+	for (fitted.size = size; fitted.size >= smallestLine; fitted.size -= 1.0f)
+	{
+		if (textWidth(fitted.text, fitted.size, weight) <= width)
+			return fitted;
+	}
+
+	// a word alone may be wider than the place: letters that small are found here too
+	Real widest = 0.0f;
+	UnicodeString word;
+	for (Int i = 0; i <= fitted.text.getLength(); ++i)
+	{
+		if (i < fitted.text.getLength() && fitted.text.getCharAt(i) != L' ')
+		{
+			word.concat(fitted.text.getCharAt(i));
+			continue;
+		}
+		widest = max(widest, textWidth(word, smallest, weight) / smallest);
+		word.clear();
+	}
+	fitted.isOneLine = FALSE;
+	for (fitted.size = max(smallest, size - 1.0f); ; fitted.size -= 1.0f)
+	{
+		fitted.height = paragraphHeight(fitted.text, width, fitted.size, weight);
+		if (fitted.height <= room && widest * fitted.size <= width)
+			return fitted;
+		if (fitted.size - 1.0f < smallest)
+			break;
+	}
+
+	// not even so: word after word goes
+	fitted.isWhole = FALSE;
+	const UnicodeString whole = fitted.text;
+	for (Int length = whole.getLength() - 1; length > 0; --length)
+	{
+		if (whole.getCharAt(length) != L' ')
+			continue;
+		UnicodeString shorter = whole;
+		shorter.truncateTo(length);
+		while (!shorter.isEmpty() && wcschr(L" -,.:;(", shorter.getCharAt(shorter.getLength() - 1)) != nullptr)
+			shorter.truncateTo(shorter.getLength() - 1);
+		if (shorter.isEmpty())
+			break;
+		shorter.concat(L"...");
+		fitted.height = paragraphHeight(shorter, width, fitted.size, weight);
+		if (fitted.height <= room && widest * fitted.size <= width)
+		{
+			fitted.text = shorter;
+			return fitted;
+		}
+	}
+	// a single word that is too wide, or room for one line only: text() cuts it at a letter
+	fitted.isOneLine = TRUE;
+	fitted.size = smallestLine;
+	fitted.height = lineHeight;
+	return fitted;
+}
+
+void Page::drawName(const FittedName &name, Real x, Real y, Real width, Weight weight, Color color) const
+{
+	if (name.isOneLine)
+		text(name.text, x, y, width, name.height, name.size, weight, color);
+	else
+		paragraph(name.text, x, y, width, name.size, weight, color);
+}
+
 void Page::shade(Real opacity) const
 {
 	TheDisplay->drawFillRect(0, 0, TheDisplay->getWidth(), TheDisplay->getHeight(), fade(SHADE, opacity));

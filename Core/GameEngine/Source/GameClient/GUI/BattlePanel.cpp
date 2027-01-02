@@ -476,6 +476,15 @@ Real fitText(const Page &page, const UnicodeString &text, Real x, Real y, Real w
 	return page.text(text, x, y, width, height, fitting, weight, color);
 }
 
+/// The name of a unit or a building. TheSuperHackers @bugfix DarBaala 02/01/2027 Long names ended with three dots although there was room
+/// for a second line. Returns the height.
+Real drawFullName(const Page &page, const UnicodeString &name, Real x, Real y, Real width, Real room)
+{
+	const MenuStyle::FittedName fitted = page.fitName(name, width, 26.0f, room, 20.0f, 15.0f, 14.0f, MenuStyle::SEMIBOLD);
+	page.drawName(fitted, x, y, width, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	return fitted.height;
+}
+
 }	// namespace
 
 /// The label of a button without the mark of its key.
@@ -1142,7 +1151,11 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 	if (entry != nullptr || content == BUILDING || content == TIMER)
 	{
 		const Real barWidth = min(width, 240.0f);
-		fitText(page, name, x, top - 5.0f, width, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		// between the name and the percentage: what is made, and above it a word about it as long as there is room
+		const Real free = bottom - 41.0f - (top - 5.0f);
+		const Real wordHeight = content == TIMER && entry == nullptr ? 0.0f : 21.0f;
+		const Real nameHeight = drawFullName(page, name, x, top - 5.0f, width, entry != nullptr ? 46.0f : free - wordHeight);
+		const Real wordY = top + max(26.0f, nameHeight - 5.0f);
 		Real percent = 0.0f;
 		UnicodeString shown;
 		if (entry != nullptr)
@@ -1154,13 +1167,21 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 				what = entry->getProductionObject()->getDisplayName();
 			else if (!isUnit && entry->getProductionUpgrade() != nullptr)
 				what = TheGameText->fetch(entry->getProductionUpgrade()->getDisplayNameLabel());
-			page.text(MenuText::get(isUnit ? MenuText::PANEL_MAKING : MenuText::PANEL_RESEARCH), x, top + 26.0f, width, 21.0f, 16.0f, MenuStyle::REGULAR, SOFT);
-			fitText(page, what, x, top + 46.0f, width, 23.0f, 17.0f, MenuStyle::REGULAR, SIGN_COLOR);
+			Real whatY = wordY + 20.0f;
+			MenuStyle::FittedName fitted = page.fitName(what, width, 23.0f, bottom - 41.0f - whatY, 17.0f, 14.0f, 14.0f, MenuStyle::REGULAR);
+			if (fitted.isWhole && whatY + fitted.height <= bottom - 39.0f)
+				page.text(MenuText::get(isUnit ? MenuText::PANEL_MAKING : MenuText::PANEL_RESEARCH), x, wordY, width, 21.0f, 16.0f, MenuStyle::REGULAR, SOFT);
+			else
+			{
+				whatY = wordY;
+				fitted = page.fitName(what, width, 23.0f, bottom - 41.0f - whatY, 17.0f, 14.0f, 14.0f, MenuStyle::REGULAR);
+			}
+			page.drawName(fitted, x, whatY, width, MenuStyle::REGULAR, SIGN_COLOR);
 		}
 		else if (content == BUILDING)
 		{
 			percent = object->getConstructionPercent();
-			page.text(MenuText::get(MenuText::PANEL_BUILDING), x, top + 26.0f, width, 21.0f, 16.0f, MenuStyle::REGULAR, SOFT);
+			page.text(MenuText::get(MenuText::PANEL_BUILDING), x, wordY, width, 21.0f, 16.0f, MenuStyle::REGULAR, SOFT);
 		}
 		else
 		{
@@ -1182,6 +1203,17 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 	}
 
 	const Real ownWidth = width - 240.0f < 190.0f ? min(width, 240.0f) : 220.0f;
+	// what it can do stands on the right when there is room for it
+	const UnicodeString &text = getDescription(thing);
+	const Real textX = x + ownWidth + 36.0f;
+	const Real textWidth = x + width - textX;
+	Real size = 0.0f;
+	if (!selection.mixed && width - ownWidth > 150.0f && content != BEACON && !text.isEmpty())
+	{
+		size = page.paragraphHeight(text, textWidth, 16.0f, MenuStyle::REGULAR) <= CONTENT_HEIGHT + 10.0f ? 16.0f : 14.0f;
+		if (page.paragraphHeight(text, textWidth, size, MenuStyle::REGULAR) > CONTENT_HEIGHT + 10.0f)
+			size = 0.0f;
+	}
 	Real countWidth = 0.0f;
 	if (selection.count > 1)
 	{
@@ -1191,11 +1223,8 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 		page.text(count, x + ownWidth - countWidth, top - 4.0f, countWidth, 25.0f, 19.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA, MenuStyle::RIGHT);
 		countWidth += 8.0f;
 	}
-	const Real nameWidth = ownWidth - countWidth;
-	if (page.textWidth(name, 20.0f, MenuStyle::SEMIBOLD) > nameWidth && page.paragraphHeight(name, nameWidth, 19.0f, MenuStyle::SEMIBOLD) <= 56.0f)
-		page.paragraph(name, x, top - 5.0f, nameWidth, 19.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);	// two lines, there is room for them here
-	else
-		fitText(page, name, x, top - 5.0f, nameWidth, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	const Real nameWidth = selection.count > 1 || size > 0.0f ? ownWidth - countWidth : width;
+	drawFullName(page, name, x, top - 5.0f, nameWidth, bottom - 43.0f - (top - 5.0f));
 	if (selection.maxHealth > 0.0f && content != BEACON)
 	{
 		const Real part = clamp(0.0f, selection.health / selection.maxHealth, 1.0f);
@@ -1207,17 +1236,10 @@ void drawWords(const Page &page, const Selection &selection, Content content)
 		if (part > 0.0f)
 			page.fill(x, bottom - 6.0f, ownWidth * part, 6.0f, part > 0.5f ? GREEN : part > 0.25f ? MenuStyle::ACCENT : RED);
 	}
-	if (!selection.mixed && width - ownWidth > 150.0f && content != BEACON)
+	if (size > 0.0f)
 	{
-		const UnicodeString &text = getDescription(thing);
-		const Real textX = x + ownWidth + 36.0f;
-		const Real textWidth = x + width - textX;
-		const Real size = page.paragraphHeight(text, textWidth, 16.0f, MenuStyle::REGULAR) <= CONTENT_HEIGHT + 10.0f ? 16.0f : 14.0f;
-		if (!text.isEmpty() && page.paragraphHeight(text, textWidth, size, MenuStyle::REGULAR) <= CONTENT_HEIGHT + 10.0f)
-		{
-			page.fill(x + ownWidth + 18.0f, top, 1.0f, CONTENT_HEIGHT, THIN);
-			page.paragraph(text, textX, top - 4.0f, textWidth, size, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
-		}
+		page.fill(x + ownWidth + 18.0f, top, 1.0f, CONTENT_HEIGHT, THIN);
+		page.paragraph(text, textX, top - 4.0f, textWidth, size, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 	}
 }
 
@@ -1334,7 +1356,7 @@ void drawHelper(const Page &page, const Selection &selection)
 	if (s_arrangement.helper == SWITCH)
 	{
 		const SwitchWords &words = getSwitchWords(selection.object->getTemplate());
-		fitText(page, words.name, x, top - 5.0f, s_divider - PADDING - x, 26.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+		drawFullName(page, words.name, x, top - 5.0f, s_divider - PADDING - x, CONTENT_HEIGHT);
 		page.paragraph(words.text, textX, top - 4.0f, textWidth, 16.0f, MenuStyle::REGULAR, MenuStyle::TEXT_SOFT);
 		return;
 	}
@@ -1354,14 +1376,8 @@ void drawHelper(const Page &page, const Selection &selection)
 			continue;
 		const UnicodeString &name = getKey(command).name;
 		const Box box = getBox(s_commands[i]);
-		Real size = 16.0f;
-		Real height = page.paragraphHeight(name, s_powerNameWidth, size, MenuStyle::REGULAR);
-		while (height > COMMAND_HEIGHT && size > 13.0f)
-		{
-			size -= 1.0f;
-			height = page.paragraphHeight(name, s_powerNameWidth, size, MenuStyle::REGULAR);
-		}
-		page.paragraph(name, toUnits(page, box.x + box.width) + POWER_NAME_GAP, toUnits(page, box.y) + (COMMAND_HEIGHT - height) * 0.5f, s_powerNameWidth, size,
+		const MenuStyle::FittedName fitted = page.fitName(name, s_powerNameWidth, 23.0f, COMMAND_HEIGHT, 16.0f, 16.0f, 13.0f, MenuStyle::REGULAR);
+		page.drawName(fitted, toUnits(page, box.x + box.width) + POWER_NAME_GAP, toUnits(page, box.y) + (COMMAND_HEIGHT - fitted.height) * 0.5f, s_powerNameWidth,
 			MenuStyle::REGULAR, BitIsSet(s_commands[i]->winGetStatus(), WIN_STATUS_ENABLED) ? SIGN_COLOR : SOFT);
 	}
 }
@@ -1843,6 +1859,17 @@ GameWindow *s_descriptionCost = nullptr;
 UnicodeString s_descriptionText;
 UnicodeString s_requirement;	///< what is missing for it
 
+Real getDescriptionCostWidth(const Page &page)
+{
+	return isShown(s_descriptionCost) ? page.textWidth(GadgetStaticTextGetText(s_descriptionCost), 18.0f, MenuStyle::SEMIBOLD) + 14.0f : 0.0f;
+}
+
+MenuStyle::FittedName getDescriptionTitle(const Page &page)
+{
+	return page.fitName(withoutKey(GadgetStaticTextGetText(s_descriptionName)), DESCRIPTION_WIDTH - 36.0f - getDescriptionCostWidth(page), 28.0f, 84.0f, 20.0f, 16.0f, 16.0f,
+		MenuStyle::SEMIBOLD);
+}
+
 void drawDescription(GameWindow *window, WinInstanceData *)
 {
 	const Page page = getPage();
@@ -1852,16 +1879,13 @@ void drawDescription(GameWindow *window, WinInstanceData *)
 	const Real width = toUnits(page, box.width);
 	page.fill(x, y, width, toUnits(page, box.height), (Color)0xF0060C14);
 	page.frame(x, y, width, toUnits(page, box.height), 1.0f, EDGE);
-	Real costWidth = 0.0f;
-	if (isShown(s_descriptionCost))
-	{
-		const UnicodeString cost = GadgetStaticTextGetText(s_descriptionCost);
-		costWidth = page.textWidth(cost, 18.0f, MenuStyle::SEMIBOLD) + 2.0f;
-		page.text(cost, x + width - 18.0f - costWidth, y + 12.0f, costWidth, 28.0f, 18.0f, MenuStyle::SEMIBOLD, MenuStyle::ACCENT, MenuStyle::RIGHT);
-		costWidth += 12.0f;
-	}
-	fitText(page, withoutKey(GadgetStaticTextGetText(s_descriptionName)), x + 18.0f, y + 12.0f, width - 36.0f - costWidth, 28.0f, 20.0f, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
-	Real textY = y + 44.0f;
+	const Real costWidth = getDescriptionCostWidth(page);
+	if (costWidth > 0.0f)
+		page.text(GadgetStaticTextGetText(s_descriptionCost), x + width - 6.0f - costWidth, y + 12.0f, costWidth - 12.0f, 28.0f, 18.0f, MenuStyle::SEMIBOLD, MenuStyle::ACCENT,
+			MenuStyle::RIGHT);
+	const MenuStyle::FittedName title = getDescriptionTitle(page);
+	page.drawName(title, x + 18.0f, y + 12.0f, width - 36.0f - costWidth, MenuStyle::SEMIBOLD, MenuStyle::WHITE);
+	Real textY = y + 16.0f + max(28.0f, title.height);
 	if (!s_descriptionText.isEmpty())
 		textY += page.paragraph(s_descriptionText, x + 18.0f, textY, width - 36.0f, 17.0f, MenuStyle::REGULAR, (Color)0xFFC3CFDA) + REQUIREMENT_GAP;
 	if (!s_requirement.isEmpty())
@@ -2548,7 +2572,7 @@ void arrangeDescription(GameWindow *description, const UnicodeString &requiremen
 		s_descriptionText.truncateTo(s_descriptionText.getLength() - 1);
 
 	const Page page = getPage();
-	Real height = 60.0f;
+	Real height = 32.0f + max(28.0f, getDescriptionTitle(page).height);
 	if (!s_descriptionText.isEmpty())
 		height += page.paragraphHeight(s_descriptionText, DESCRIPTION_WIDTH - 36.0f, 17.0f, MenuStyle::REGULAR);
 	if (!s_requirement.isEmpty())

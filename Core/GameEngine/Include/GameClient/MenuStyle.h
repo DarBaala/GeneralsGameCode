@@ -93,6 +93,16 @@ namespace MenuStyle
 	static const Real PAGE_WIDTH = 1920.0f;
 	static const Real PAGE_HEIGHT = 1080.0f;
 
+	/// How a name fits into its place, see Page::fitName.
+	struct FittedName
+	{
+		UnicodeString text;
+		Real size;
+		Real height;			///< of all lines together
+		Bool isOneLine;
+		Bool isWhole;			///< nothing was cut off
+	};
+
 	class Page
 	{
 	public:
@@ -134,6 +144,10 @@ namespace MenuStyle
 		Real paragraph(const UnicodeString &text, Real x, Real y, Real width, Real size, Weight weight, Color color) const;
 		Real paragraphHeight(const UnicodeString &text, Real width, Real size, Weight weight) const;
 		Real textWidth(const UnicodeString &text, Real size, Weight weight) const;
+		/// A name that should be seen whole: first smaller letters (down to smallestLine), then more lines (down to smallest) as far as
+		/// room lets them, and only then it is cut, after a word. lineHeight: of the place of a single line.
+		FittedName fitName(const UnicodeString &name, Real width, Real lineHeight, Real room, Real size, Real smallestLine, Real smallest, Weight weight) const;
+		void drawName(const FittedName &name, Real x, Real y, Real width, Weight weight, Color color) const;
 		/// Darkens the whole screen.
 		void shade(Real opacity) const;
 		/// Darkens the left part of the screen, so that the scene behind the main menu stays visible on the right.
