@@ -1100,6 +1100,12 @@ void W3DDisplay::init()
 		DX12Device_Set_User_Data_Directory(TheGlobalData->getPath_UserData().str());
 		CrashRecord::setDeviceStatusFunction(&DX12Device_Get_Crash_Status);
 		CrashRecord::setDeviceTrailFunction(&DX12Device_Get_Crash_Trail);
+		unsigned int cleanMatches = 0;
+		if (CrashRecord::isDeviceTrailWanted(&cleanMatches))
+		{
+			DX12Device_Trail_On = true;
+			MatchLog::event("the graphics card was lost on this computer before: every drawing step is recorded for the crash report (%u clean matches since)", cleanMatches);
+		}
 		FrameShots::setRemoveDeviceFunction(&DX12Device::Test_Remove_Device);
 		CrashRecord::setDisplayRestoreFunction(&DX8Wrapper::Restore_Display_Mode_After_Crash);
 		if (const char *test = FrameShots::getStartTest())

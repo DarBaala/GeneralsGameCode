@@ -24,6 +24,10 @@
 // The operations between the two numbers are the ones that hang or fail. This is how the breadcrumbs of Windows (DRED) work,
 // but those cost more and know no names. From DRED only the page fault is used: the address and what lies or lay there.
 //
+// It costs speed where the card draws many hundred pictures per second, so it is off. It is on only on a computer whose card was lost
+// before (CrashRecord::isDeviceTrailWanted): then DX12Device_Trail_On is set before the device starts. Off means no memory for the card,
+// no DRED, no names, and one branch per draw.
+//
 // Included by dx12device.cpp only. Main thread, but for the two functions that describe it for the crash record.
 
 #pragma once
@@ -74,6 +78,10 @@ ComPtr<ID3D12GraphicsCommandList2> TrailUploadList;
 // Before the device is created. The list of the memory blocks costs the card nothing.
 void Enable_Page_Fault_Report()
 {
+	if (!DX12Device_Trail_On)
+	{
+		return;
+	}
 	ComPtr<ID3D12DeviceRemovedExtendedDataSettings> settings;
 	if (D3D12GetDebugInterfaceFunc && SUCCEEDED(D3D12GetDebugInterfaceFunc(IID_PPV_ARGS(&settings))))
 	{
@@ -93,6 +101,10 @@ void Release_Trail()
 // Without the trail (an old Windows, a driver without it) the game draws as before.
 void Create_Trail()
 {
+	if (!DX12Device_Trail_On)
+	{
+		return;
+	}
 	D3D12_FEATURE_DATA_D3D12_OPTIONS3 options3;
 	memset(&options3, 0, sizeof(options3));
 	D3D12_FEATURE_DATA_EXISTING_HEAPS existing;
@@ -140,7 +152,7 @@ void Write_Trail_Mark(ID3D12GraphicsCommandList2 * list, unsigned begun, unsigne
 }
 
 // Before an operation is recorded. what: a literal.
-void Trail_Operation(const char * what, ID3D12GraphicsCommandList2 * list = TrailList.Get())
+__declspec(noinline) void Trail_Operation(const char * what, ID3D12GraphicsCommandList2 * list = TrailList.Get())
 {
 	if (!list)
 	{
@@ -153,12 +165,9 @@ void Trail_Operation(const char * what, ID3D12GraphicsCommandList2 * list = Trai
 	Write_Trail_Mark(list, TrailNumber, TrailNumber - 1);
 }
 
-void Trail_Draw(const DX12DrawDesc & desc, unsigned count, int game_vs, int game_ps)
+// Kept out of the draw function, which runs without it on nearly every computer.
+__declspec(noinline) void Trail_Draw(const DX12DrawDesc & desc, unsigned count, int game_vs, int game_ps)
 {
-	if (!TrailList)
-	{
-		return;
-	}
 	TrailEntry & entry = TrailEntries[++TrailNumber % TRAIL_ENTRIES];
 	entry.Pass = TrailPass;
 	entry.What = nullptr;

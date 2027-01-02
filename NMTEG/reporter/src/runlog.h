@@ -58,6 +58,7 @@ static const wchar_t *const LOG_LINES[] = {
     L"cursor: {n} files could not be loaded, the arrow of Windows is shown instead, first {cursor}, error {n}",
     L"settings: {settings} could not be written",
     L"vertical sync: on, the screen has {n} Hz",
+    L"the graphics card was lost on this computer before: every drawing step is recorded for the crash report ({n} clean matches since)",
     L"vertical sync: off (screen {n} Hz, the game needs {n} updates per second)",
     L"vertical sync: no waiting for the screen for now, only {n} updates per second",
     L"vertical sync: the pictures wait for the screen again, {n} updates per second",

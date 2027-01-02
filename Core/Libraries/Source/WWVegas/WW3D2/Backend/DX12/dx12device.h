@@ -48,6 +48,8 @@ extern bool DX12Device_NoShaderCache;
 void DX12Device_Set_User_Data_Directory(const char * directory);
 const char * DX12Device_Get_Crash_Status();
 const char * DX12Device_Get_Crash_Trail();
+// The trail for that line (dx12trail.h), off at first. Set it before the device starts.
+extern bool DX12Device_Trail_On;
 // The object whose draws follow, or null; only for the trail. Has to live until the draw is recorded.
 extern const char * DX12Device_Trail_Object;
 // -perfLog: local video memory in use by this process and its budget, in bytes (0 when unknown).
