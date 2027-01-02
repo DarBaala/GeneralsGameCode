@@ -100,6 +100,7 @@ public:
 
 	// Convenience functions that interface with the LANPlayer held in the slot list
 	virtual void resetAccepted() override;														///< Reset the accepted flag on all players
+	void closeOpenSlotsForStart();											///< The countdown begins: nobody new comes in. resetAccepted ends the countdown and opens them again
 	virtual Bool amIHost() const override;																///< Convenience function - is the local player the game host?
 
 	/// Get the IP of selected player or return 0
@@ -168,6 +169,7 @@ private:
 	UnsignedInt m_lastHeard;														///< The last time we heard from this game (for timeout purposes)
 	UnicodeString m_gameName;														///< Game name.  @todo: are game names based off of host player names?
 	Bool m_isDirectConnect;															///< Is this game a direct connect game, or a LAN game?
+	UnsignedInt m_slotsClosedForStart;									///< A bit for each slot that only the countdown has closed
 };
 
 void LANDisplayGameList( GameWindow *gameListbox, LANGameInfo *gameList );	///< Displays the list of games in a listbox, preserving selections

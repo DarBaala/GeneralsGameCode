@@ -161,8 +161,10 @@ namespace
 			name.concat(count);
 		}
 		const Bool own = weapon.side == OWN;
-		page.text(name, x + 107.0f, y, right - timeWidth - 12.0f - (x + 107.0f), ROW_HEIGHT, TEXT_SIZE, own ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR,
-			own ? MenuStyle::WHITE : (Color)0xFFC3CFDA);
+		const Real nameWidth = right - timeWidth - 12.0f - (x + 107.0f);
+		const MenuStyle::Weight weight = own ? MenuStyle::SEMIBOLD : MenuStyle::REGULAR;
+		const MenuStyle::FittedName fitted = page.fitName(name, nameWidth, ROW_HEIGHT, ROW_HEIGHT, TEXT_SIZE, 14.0f, 14.0f, weight);
+		page.drawName(fitted, x + 107.0f, y + (ROW_HEIGHT - fitted.height) * 0.5f, nameWidth, weight, own ? MenuStyle::WHITE : (Color)0xFFC3CFDA);
 	}
 }
 

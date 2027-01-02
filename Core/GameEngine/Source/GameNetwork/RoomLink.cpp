@@ -79,6 +79,7 @@ namespace
 	Int s_myNumber = 0;
 	Int s_ownerNumber = 0;
 	PeerState s_peers[MAX_NUMBER + 1];
+	UnsignedInt s_joins[MAX_NUMBER + 1];
 	Bool s_meshKnown = FALSE;				///< the helper sends mesh lines
 	Bool s_meshOk = FALSE;
 	enum { MAX_PAIRS = MAX_NUMBER * (MAX_NUMBER - 1) / 2 };
@@ -540,7 +541,10 @@ namespace
 				return;
 			PeerState state = s_peers[n];
 			if (strcmp(words[2], "joined") == 0)
+			{
 				state = PEER_JOINED;
+				++s_joins[n];
+			}
 			else if (strcmp(words[2], "connected") == 0)
 				state = (count >= 4 && strncmp(words[3], "relay", 5) == 0) ? PEER_RELAY : PEER_DIRECT;
 			else if (strcmp(words[2], "interrupted") == 0 && state != PEER_LEFT)	// in a match the link of a player who left ends later
@@ -1171,6 +1175,11 @@ Int getOwnerNumber()
 PeerState getPeerState(Int number)
 {
 	return (number >= 1 && number <= MAX_NUMBER) ? s_peers[number] : PEER_NONE;
+}
+
+UnsignedInt getJoinCount(Int number)
+{
+	return (number >= 1 && number <= MAX_NUMBER) ? s_joins[number] : 0;
 }
 
 UnsignedInt getMeshMissing(UnsignedInt members)

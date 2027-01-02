@@ -301,6 +301,11 @@ static UnsignedInt s_roomsUnknownSince = 0;	///< since when the host lets this p
 static UnsignedInt s_roomsUnknownLast = 0;
 static Int s_roomsGuestOf = 0;						///< the number of the owner whose game this player is in as a guest
 static Bool s_roomsBackPressed = FALSE;		///< the player pressed Back in the game options screen
+static UnsignedInt s_roomsOutsideSince[RoomLink::MAX_NUMBER + 1];	///< since when this player is in the room but not in the game of this host, 0: it is
+static UnsignedInt s_roomsJoinCount[RoomLink::MAX_NUMBER + 1];
+static UnicodeString s_roomsNames[RoomLink::MAX_NUMBER + 1];	///< as it was called in the game
+static UnsignedInt s_roomsToldOutside = 0;	///< a bit for each player the host was told about
+static UnsignedInt s_roomsLoggedPlaces = 0;
 static UnsignedInt s_roomsHostGoneTime = 0;	///< since when the room has another owner than the game this player is in, 0: it has not
 
 // TheSuperHackers @feature DarBaala 29/12/2026 Open rooms: everybody sees them in the list on the right and joins with one click.
@@ -489,6 +494,9 @@ static void roomsDeleteLan()
 	s_roomsGameFull = FALSE;
 	s_roomsRefusal = -1;
 	s_roomsUnknownSince = 0;
+	for (Int n = 0; n <= RoomLink::MAX_NUMBER; ++n)
+		s_roomsOutsideSince[n] = 0;
+	s_roomsToldOutside = s_roomsLoggedPlaces = 0;
 	delete TheLAN;
 	TheLAN = nullptr;
 	s_roomsLanStarted = FALSE;
@@ -553,19 +561,109 @@ static void tellOpenRoom()
 	// after a match the old game stays until the owner leaves the results
 	if (!RoomLink::isOpen() || game == nullptr || game->isGameInProgress() || TheNetwork != nullptr)
 		return;
-	Int players = 0, places = 0;
+	Int players = 0, places = 0, observers = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		const GameSlot *slot = game->getConstSlot(i);
+		observers += slot->isOccupied() && slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER ? 1 : 0;
 		players += slot->isOccupied() ? 1 : 0;
 		places += slot->isOccupied() || slot->isOpen() ? 1 : 0;
 	}
-	// more lines can be open than the map has places
+	// more lines can be open than the map has places; who only watches takes none of them
 	const MapMetaData *map = TheMapCache->findMap(game->getMap());
 	if (map != nullptr)
-		places = max(players, min(places, map->m_numPlayers));
+		places = max(players, min(places, map->m_numPlayers + observers));
 	RoomLink::setInfo(players, places, map != nullptr ? map->m_CRC : 0, map != nullptr ? map->m_displayName : UnicodeString::TheEmptyString,
 		TheLAN->GetMyName(), s_openRoomTitle);
+}
+
+/// As host in the setup screen: the members of the room and the lines of the game should be the same players. A room holds
+/// eight, so a member without a line keeps a new player out although a line is open.
+static void watchPlaces(LANGameInfo *game)
+{
+	const UnsignedInt TELL_TIME = 8 * 1000;	// most come into the game at once
+	const UnsignedInt now = max(timeGetTime(), 1u);
+
+	UnsignedInt inGame = 1u << RoomLink::getMyNumber();
+	Int open = 0, closed = 0, computers = 0;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const GameSlot *slot = game->getConstSlot(i);
+		open += slot->isOpen() ? 1 : 0;
+		closed += slot->getState() == SLOT_CLOSED ? 1 : 0;
+		computers += slot->isAI() ? 1 : 0;
+		const Int number = slot->isHuman() ? RoomLink::numberOf(slot->getIP()) : 0;
+		if (number != 0)
+		{
+			inGame |= 1u << number;
+			s_roomsNames[number] = slot->getName();
+		}
+	}
+	UnsignedInt members = 1u << RoomLink::getMyNumber(), noLink = 0;
+	for (Int n = 1; n <= RoomLink::MAX_NUMBER; ++n)
+	{
+		const RoomLink::PeerState state = RoomLink::getPeerState(n);
+		const Bool isMember = n != RoomLink::getMyNumber() && state != RoomLink::PEER_NONE && state != RoomLink::PEER_LEFT;
+		if (isMember)
+			members |= 1u << n;
+		if (!isMember || s_roomsJoinCount[n] != RoomLink::getJoinCount(n))
+		{
+			// somebody else has the number from now on
+			s_roomsJoinCount[n] = RoomLink::getJoinCount(n);
+			s_roomsOutsideSince[n] = 0;
+			s_roomsNames[n].clear();
+		}
+		const Bool isOutside = isMember && (inGame & (1u << n)) == 0;
+		if (!isOutside)
+			s_roomsOutsideSince[n] = 0;
+		else if (s_roomsOutsideSince[n] == 0)
+			s_roomsOutsideSince[n] = now;
+		if (isOutside && state != RoomLink::PEER_DIRECT && state != RoomLink::PEER_RELAY)
+			noLink |= 1u << n;
+	}
+	Int memberCount = 0;
+	UnsignedInt outside = 0;
+	for (Int n = 1; n <= RoomLink::MAX_NUMBER; ++n)
+	{
+		memberCount += (members & (1u << n)) != 0 ? 1 : 0;
+		if (s_roomsOutsideSince[n] != 0 && now - s_roomsOutsideSince[n] >= TELL_TIME)
+			outside |= 1u << n;
+	}
+	// for the log: whenever the two counts do not agree for a while
+	const UnsignedInt places = outside == 0 ? 0 : outside << 16 | memberCount << 12 | open << 8 | closed << 4 | computers;
+	if (places != s_roomsLoggedPlaces)
+	{
+		s_roomsLoggedPlaces = places;
+		MatchLog::event("rooms: %d in the room, not in the game 0x%X, of these without a link 0x%X; lines: %d open, %d closed, %d computers", memberCount, outside, outside & noLink, open, closed, computers);
+	}
+
+	if (memberCount < RoomLink::MAX_NUMBER || open == 0)
+	{
+		s_roomsToldOutside = 0;
+		return;
+	}
+	UnicodeString names;
+	UnsignedInt waiting = 0;
+	Bool isNamelessTold = FALSE;
+	for (Int n = 1; n <= RoomLink::MAX_NUMBER; ++n)
+	{
+		if ((outside & (1u << n)) == 0)
+			continue;
+		waiting |= 1u << n;
+		if (s_roomsNames[n].isEmpty() && isNamelessTold)
+			continue;
+		isNamelessTold = isNamelessTold || s_roomsNames[n].isEmpty();
+		if (!names.isEmpty())
+			names.concat(L", ");
+		names.concat(s_roomsNames[n].isEmpty() ? UnicodeString(MenuText::get(MenuText::ROOM_NEW_PLAYER)) : s_roomsNames[n]);
+	}
+	if ((waiting & ~s_roomsToldOutside) != 0 && listboxChatWindowLanGame != nullptr)
+	{
+		UnicodeString text;
+		text.format(MenuText::get(MenuText::ROOM_PLACES_TAKEN), names.str());
+		GadgetListBoxAddEntryText(listboxChatWindowLanGame, text, chatSystemColor, -1, -1);
+	}
+	s_roomsToldOutside = waiting;
 }
 
 /// In a room: the owner creates the LAN game, the others ask the owner for it until they are in.
@@ -740,6 +838,8 @@ static void roomsUpdate()
 			if (RoomLink::isOpen())
 				GadgetListBoxAddEntryText(listboxChatWindowLanGame, UnicodeString(MenuText::get(MenuText::OPEN_ROOM_IN_CHAT)), chatSystemColor, -1, -1);
 		}
+		if (game != nullptr && !game->isGameInProgress())
+			watchPlaces(game);
 		tellOpenRoom();
 		return;
 	}
