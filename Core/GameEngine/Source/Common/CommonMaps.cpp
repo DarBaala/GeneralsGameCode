@@ -146,7 +146,6 @@ namespace
 		std::wstring name;	///< without the extension
 		std::string realName;
 		ULARGE_INTEGER size = {};
-		FILETIME time = {};
 	};
 
 	struct Folder
@@ -166,20 +165,39 @@ namespace
 		Bool isInPlace = FALSE;	///< <name>\<name>.map: the game opens it by this name
 	};
 
-	UnsignedInt getFileSize(const std::string &path)
+	/// Both files have the same bytes, or both are missing. "" is a missing file.
+	Bool isSameFile(const std::string &a, const std::string &b)
 	{
-		WIN32_FILE_ATTRIBUTE_DATA data;
-		return GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data) ? data.nFileSizeLow : 0;
+		FILE *const files[2] = { a.empty() ? nullptr : fopen(a.c_str(), "rb"), b.empty() ? nullptr : fopen(b.c_str(), "rb") };
+		Bool isSame = (files[0] != nullptr) == (files[1] != nullptr);
+		if (isSame && files[0] != nullptr)
+		{
+			std::vector<char> buffers[2] = { std::vector<char>(64 * 1024), std::vector<char>(64 * 1024) };
+			size_t size;
+			do
+			{
+				size = fread(&buffers[0][0], 1, buffers[0].size(), files[0]);
+				isSame = fread(&buffers[1][0], 1, buffers[1].size(), files[1]) == size && memcmp(&buffers[0][0], &buffers[1][0], size) == 0;
+			}
+			while (isSame && size != 0);
+		}
+		for (Int i = 0; i < 2; ++i)
+		{
+			if (files[i] != nullptr)
+				fclose(files[i]);
+		}
+		return isSame;
 	}
 
-	/// A copy. Packs of maps also have the same .map in several folders, each with other rules in its map.ini.
+	/// A copy. Packs of maps also have the same .map in several folders, each with other rules in its map.ini. The time of the file
+	/// says nothing: a map that came from another player has the time of its arrival.
 	Bool isSameMap(const FoundMap &a, const FoundMap &b)
 	{
-		if (a.file.size.QuadPart != b.file.size.QuadPart || CompareFileTime(&a.file.time, &b.file.time) != 0)
+		if (a.file.size.QuadPart != b.file.size.QuadPart)
 			return FALSE;
 		const std::string iniA = a.place.dir.empty() ? a.place.dir : a.place.dir + "map.ini";
 		const std::string iniB = b.place.dir.empty() ? b.place.dir : b.place.dir + "map.ini";
-		return getFileSize(iniA) == getFileSize(iniB);
+		return isSameFile(iniA, iniB) && isSameFile(a.place.map, b.place.map);
 	}
 
 	typedef std::pair<DWORD, ULONGLONG> FolderId;	///< disk and number of a folder, the same by every path
@@ -275,7 +293,6 @@ namespace
 				file.realName = getRealName(data);
 				file.size.LowPart = data.nFileSizeLow;
 				file.size.HighPart = data.nFileSizeHigh;
-				file.time = data.ftLastWriteTime;
 				(isMap ? mapFiles : previews).push_back(file);
 			}
 			while (FindNextFileW(handle, &data));
