@@ -33,6 +33,7 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/BuildAssistant.h"
 #include "Common/CommonMaps.h"
+#include "Common/GameChoice.h"
 #include "Common/CRC.h"
 #include "Common/CRCDebug.h"
 #include "Common/CrashRecord.h"
@@ -1167,8 +1168,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 {
 	// TheSuperHackers @feature A map or a save loads: the watchdog of the main thread waits longer meanwhile.
 	CrashRecord::setLoading(true);
-	MatchLog::event("map loads: %s%s", TheGlobalData->m_mapName.str(), loadingSaveGame ? " (from a save)"
-		: CommonMaps::isInCommonFolder(TheGlobalData->m_mapName.str()) ? " (from the common folder of maps)" : "");
+	MatchLog::event("map loads: %s%s", TheGlobalData->m_mapName.str(), loadingSaveGame ? " (from a save)" : "");
 	FrameProfile::loadBegin();
 	try
 	{
@@ -2660,7 +2660,7 @@ void GameLogic::loadMapINI( AsciiString mapName )
 
 
 	// Maps of the players can be made for Zero Hour, and Contra does not have all objects of it.
-	const Bool isForeignPossible = CommonMaps::isUserMap(pristineMapName);
+	const Bool isForeignPossible = GameChoice::isContra() && CommonMaps::isUserMap(pristineMapName);
 
 	char fullFledgeFilename[_MAX_PATH];
 	// TheSuperHackers @bugfix DarBaala 01/01/2027 A file that was put beside the map or taken away while the game runs: what is sent to

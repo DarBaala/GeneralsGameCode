@@ -717,7 +717,7 @@ void setStarted()
 void apply()
 {
 	strlcpy(s_commonDir, TheGlobalData->getPath_UserData().str(), ARRAY_SIZE(s_commonDir));
-	CommonMaps::init(s_commonDir, "");
+	CommonMaps::init(s_commonDir);
 	if (!isContra())
 		return;
 
@@ -734,7 +734,7 @@ void apply()
 	CopyFileA(from.str(), to.str(), TRUE);
 
 	TheWritableGlobalData->setPath_UserData(dir);
-	CommonMaps::init(dir.str(), s_commonDir);
+	CommonMaps::init(dir.str());
 }
 
 const char *getCommonUserDataDir()

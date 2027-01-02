@@ -40,7 +40,6 @@ namespace
 	const size_t MAX_LOGGED = 50;			///< the log is for more than maps
 
 	char s_ownDir[_MAX_PATH] = "";	///< with a closing backslash, "" while the folders are not known
-	char s_commonDir[_MAX_PATH] = "";
 
 	/// Where the files of a map really are. All names are complete and in the code page of Windows.
 	struct Place
@@ -233,7 +232,7 @@ namespace
 		return std::string(buffer, max(0, size));
 	}
 
-	/// All maps of one of the two folders, those nearer to the top first.
+	/// All maps of the folder, those nearer to the top first.
 	void search(const char *dir, std::vector<FoundMap> &maps)
 	{
 		const std::wstring wideDir = toWide(dir, strlen(dir));
@@ -357,18 +356,11 @@ namespace
 	}
 }
 
-void init(const char *ownUserDataDir, const char *commonUserDataDir)
+void init(const char *userDataDir)
 {
-	const int ownSize = snprintf(s_ownDir, sizeof(s_ownDir), "%sMaps\\", ownUserDataDir);
+	const int ownSize = snprintf(s_ownDir, sizeof(s_ownDir), "%sMaps\\", userDataDir);
 	if (ownSize < 0 || ownSize >= (int)sizeof(s_ownDir))
 		s_ownDir[0] = '\0';
-	s_commonDir[0] = '\0';
-	if (commonUserDataDir[0] != '\0')
-	{
-		const int commonSize = snprintf(s_commonDir, sizeof(s_commonDir), "%sMaps\\", commonUserDataDir);
-		if (commonSize < 0 || commonSize >= (int)sizeof(s_commonDir))
-			s_commonDir[0] = '\0';
-	}
 }
 
 Bool isActive()
@@ -378,7 +370,7 @@ Bool isActive()
 
 Bool isUserMap(const char *path)
 {
-	return s_commonDir[0] != '\0' && getNameInDir(path, s_ownDir) != nullptr;
+	return getNameInDir(path, s_ownDir) != nullptr;
 }
 
 const char *findFile(const char *path, char (&buffer)[_MAX_PATH])
@@ -412,19 +404,7 @@ const char *findFile(const char *path, char (&buffer)[_MAX_PATH])
 			return buffer;
 		}
 	}
-
-	// A map that came into the common folder since the last search.
-	if (s_commonDir[0] == '\0' || !hasMap(s_commonDir, name, length))
-		return path;
-	const int size = snprintf(buffer, sizeof(buffer), "%s%s", s_commonDir, name);
-	return size > 0 && size < (int)sizeof(buffer) ? buffer : path;
-}
-
-Bool isInCommonFolder(const char *path)
-{
-	char buffer[_MAX_PATH];
-	const char *real = findFile(path, buffer);
-	return real != path && getNameInDir(real, s_commonDir) != nullptr;
+	return path;
 }
 
 void findMaps(FilenameList &files)
@@ -436,57 +416,50 @@ void findMaps(FilenameList &files)
 	Places places;
 	std::map<std::string, std::wstring> shownNames;
 	std::map<std::string, const FoundMap *> taken;
-	std::vector<FoundMap> maps[2];
-	const char *const dirs[2] = { s_ownDir, s_commonDir };
-	for (Int i = 0; i < 2; ++i)
-	{
-		if (dirs[i][0] == '\0')
-			continue;
-		search(dirs[i], maps[i]);
+	std::vector<FoundMap> maps;
+	search(s_ownDir, maps);
 
-		// First the maps in the place where the game always looked: nothing may take their names.
-		for (Int pass = 0; pass < 2; ++pass)
+	// First the maps in the place where the game always looked: nothing may take their names.
+	for (Int pass = 0; pass < 2; ++pass)
+	{
+		for (size_t m = 0; m < maps.size(); ++m)
 		{
-			for (size_t m = 0; m < maps[i].size(); ++m)
+			const FoundMap &map = maps[m];
+			if (map.isInPlace != (pass == 0))
+				continue;
+			std::string name = getNetworkName(map.file);
+			std::string key = getKey(name.c_str(), name.size());
+			std::map<std::string, const FoundMap *>::const_iterator it = taken.find(key);
+			Bool hasFolderName = FALSE;
+			if (it != taken.end() && !map.isInPlace && !map.folder.empty() && !isSameMap(*it->second, map))
 			{
-				const FoundMap &map = maps[i][m];
-				if (map.isInPlace != (pass == 0))
-					continue;
-				std::string name = getNetworkName(map.file);
-				std::string key = getKey(name.c_str(), name.size());
-				std::map<std::string, const FoundMap *>::const_iterator it = taken.find(key);
-				Bool hasFolderName = FALSE;
-				if (it != taken.end() && !map.isInPlace && !map.folder.empty() && !isSameMap(*it->second, map))
+				// Two different maps whose files have the same name.
+				const std::string folder = toAnsi(map.folder, CP_ACP);
+				if (!folder.empty() && folder.find(';') == std::string::npos)
 				{
-					// Two different maps whose files have the same name.
-					const std::string folder = toAnsi(map.folder, CP_ACP);
-					if (!folder.empty() && folder.find(';') == std::string::npos)
-					{
-						name += " (" + folder + ")";
-						key = getKey(name.c_str(), name.size());
-						it = taken.find(key);
-						hasFolderName = TRUE;
-					}
+					name += " (" + folder + ")";
+					key = getKey(name.c_str(), name.size());
+					it = taken.find(key);
+					hasFolderName = TRUE;
 				}
-				if (it != taken.end())
-				{
-					// The own folder comes before the common one, that is no mistake of the player.
-					if (!map.isInPlace)
-						logOnce(map.logName, "a map with this file name is there already");
-					continue;
-				}
-				const std::string path = s_ownDir + name + "\\" + name + ".map";
-				if (path.size() + 8 >= _MAX_PATH)
-				{
-					logOnce(map.logName, "the path is too long");
-					continue;
-				}
-				taken[key] = &map;
-				shownNames[key] = hasFolderName ? map.file.name + L" (" + map.folder + L")" : map.file.name;
-				if (i != 0 || !map.isInPlace)
-					places[key] = map.place;
-				files.insert(path.c_str());
 			}
+			if (it != taken.end())
+			{
+				if (!map.isInPlace)
+					logOnce(map.logName, "a map with this file name is there already");
+				continue;
+			}
+			const std::string path = s_ownDir + name + "\\" + name + ".map";
+			if (path.size() + 8 >= _MAX_PATH)
+			{
+				logOnce(map.logName, "the path is too long");
+				continue;
+			}
+			taken[key] = &map;
+			shownNames[key] = hasFolderName ? map.file.name + L" (" + map.folder + L")" : map.file.name;
+			if (!map.isInPlace)
+				places[key] = map.place;
+			files.insert(path.c_str());
 		}
 	}
 	s_places.swap(places);

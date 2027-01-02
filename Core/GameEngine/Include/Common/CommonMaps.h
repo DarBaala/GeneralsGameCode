@@ -21,11 +21,9 @@
 #include "Lib/BaseType.h"
 #include "Common/FileSystem.h"
 
-// TheSuperHackers @feature DarBaala 01/01/2027 Contra keeps its own maps in Contra\Maps of the documents folder, but players put maps
-// into the Maps folder beside it, the one of Zero Hour. Contra finds them there as well.
-//
-// The game only knew the map Maps\<name>\<name>.map. Archives are often unpacked in another way: the folder has another name, lies one
-// folder deeper or is missing, several maps lie in one folder. All of them are found now, in both games.
+// TheSuperHackers @feature DarBaala 01/01/2027 The game only knew the map Maps\<name>\<name>.map. Archives are often unpacked in another
+// way: the folder has another name, lies one folder deeper or is missing, several maps lie in one folder. All of them are found now, in
+// both games. Zero Hour and Contra keep their maps apart: the rules of a map (map.ini) are made for one of them.
 //
 // Every such map has the name it would have as Maps\<name>\<name>.map in the own folder, <name> is the one of the .map file. So the name in
 // the network, in recordings, in saves and in the settings is the same on every computer, wherever the map lies. Only where a file is opened
@@ -34,20 +32,17 @@
 // renamed or moved.
 namespace CommonMaps
 {
-	/// The own folder of the user and the common one with a closing backslash. "" when there is only one.
-	void init(const char *ownUserDataDir, const char *commonUserDataDir);
+	/// The folder of the user for this game with a closing backslash.
+	void init(const char *userDataDir);
 
 	/// The folders are known. Tools have no such folders.
 	Bool isActive();
 
-	/// There are two folders, and the map with this name is in one of them.
+	/// A map of the user, not one of the game.
 	Bool isUserMap(const char *path);
 
 	/// The file to read for this name: in its real place, written into the buffer, or the name itself.
 	const char *findFile(const char *path, char (&buffer)[_MAX_PATH]);
-
-	/// The map with this name is read from the common folder.
-	Bool isInCommonFolder(const char *path);
 
 	/// Looks for all maps of the user and adds their names. What cannot be used is named in the log, once in every run.
 	void findMaps(FilenameList &files);

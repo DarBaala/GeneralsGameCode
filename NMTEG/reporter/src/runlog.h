@@ -107,7 +107,7 @@ static const wchar_t *const LOG_LINES[] = {
     L"update: not let in, this is {ver}, the host has {=an older one}",
     L"update: not let in, this is {ver}, the host has {ver}",
     // maps and replays
-    L"map loads: {map}[ (from a save)][ (from the common folder of maps)]",
+    L"map loads: {map}[ (from a save)]",
     L"map rules: {n} blocks of {=map.ini|solo.ini} left out, this game does not know them",
     L"match start: map {map}, {=network|skirmish|online|other}[*; slot {n}: {=human|computer}[ (this computer)], side {n}, team {n}, color {n}[, start {n}]]",
     L"map files: map {n} bytes {crc}, map.ini {=none|{n} bytes {crc}}, solo.ini {=none|{n} bytes {crc}}, map.str {=none|{n} bytes {crc}}",

@@ -71,7 +71,7 @@ SAMPLES = {
     'replay closed: %s': [['00000000.rep']],
     'ui: main menu return button %s at %d,%d size %d,%d': [['on'], ['off']],
     'settings: %s could not be written': [['C:\\Users\\me\\Documents\\Data\\Options.ini'], ['C:\\Users\\me\\Documents\\Data\\Network.ini']],
-    'map loads: %s%s': [[m, s] for m in MAPS for s in ('', ' (from a save)', ' (from the common folder of maps)')],
+    'map loads: %s%s': [[m, s] for m in MAPS for s in ('', ' (from a save)')],
     "maps: '%s' is not in the list: %s": [[m, r] for m in ('Tri bogatyrya\\x.map', 'map.ini', 'Folder') for r in ('Windows has no name for this folder that the game can use', 'this link leads to no other folder',
         'this folder lies too deep', 'there are too many folders', 'several maps lie beside it without a folder, it is not used', 'Windows has no name for this file that the game can use', 'the path is too long',
         'a map with this file name is there already', 'the file cannot be opened', 'the file is damaged or cannot be opened', 'it has no start places for two players')],

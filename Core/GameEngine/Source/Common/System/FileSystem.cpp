@@ -210,7 +210,7 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 	USE_PERF_TIMER(FileSystem)
 	File *file = nullptr;
 
-	// A map of the common folder has its name in the folder of Contra. Only reading goes there.
+	// A map in a folder with another name. Only reading goes there.
 	Char commonName[_MAX_PATH];
 	if ((access & File::WRITE) == 0)
 		filename = CommonMaps::findFile(filename, commonName);
