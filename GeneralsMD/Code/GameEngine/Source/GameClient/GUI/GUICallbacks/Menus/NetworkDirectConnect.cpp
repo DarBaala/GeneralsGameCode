@@ -561,17 +561,18 @@ static void tellOpenRoom()
 	// after a match the old game stays until the owner leaves the results
 	if (!RoomLink::isOpen() || game == nullptr || game->isGameInProgress() || TheNetwork != nullptr)
 		return;
-	Int players = 0, places = 0;
+	Int players = 0, places = 0, observers = 0;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		const GameSlot *slot = game->getConstSlot(i);
+		observers += slot->isOccupied() && slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER ? 1 : 0;
 		players += slot->isOccupied() ? 1 : 0;
 		places += slot->isOccupied() || slot->isOpen() ? 1 : 0;
 	}
-	// more lines can be open than the map has places
+	// more lines can be open than the map has places; who only watches takes none of them
 	const MapMetaData *map = TheMapCache->findMap(game->getMap());
 	if (map != nullptr)
-		places = max(players, min(places, map->m_numPlayers));
+		places = max(players, min(places, map->m_numPlayers + observers));
 	RoomLink::setInfo(players, places, map != nullptr ? map->m_CRC : 0, map != nullptr ? map->m_displayName : UnicodeString::TheEmptyString,
 		TheLAN->GetMyName(), s_openRoomTitle);
 }
