@@ -162,6 +162,8 @@ static const wchar_t *const LOG_LINES[] = {
     L"lan: a player with another version was not let in ({ver})",
     L"lan: the player of slot {n} asks again, its old place is given back",
     L"lan: player {address} is not let in, reason {n}",
+    L"lan: no free place: {n} players, {n} computers, {n} closed[, the countdown runs]",
+    L"lan: the start was cancelled, {n} places are open again",
     L"lan: known game {game}",
     L"lan: let into game {game}, which is not one of the {n} known ones",
     L"return: the room of the match is not entered (number {n})",
@@ -232,6 +234,7 @@ static const wchar_t *const LOG_LINES[] = {
     L"rooms: the host of the setup screen is gone, the owner is now {n}",
     L"rooms: the owner left, the room goes on with this player as the owner",
     L"rooms: player {n} is out of the room, its place in the game is free",
+    L"rooms: {n} in the room, not in the game 0x{hex}, of these without a link 0x{hex}; lines: {n} open, {n} closed, {n} computers",
     L"rooms: joining an open room from the list",
     L"rooms: the host left the setup screen, the guest is told",
     // the notes of the helper, NMTEG\rooms\rooms.cpp
@@ -349,7 +352,7 @@ static bool logValue(const ws &kind, const ws &v, bool cut, ws &out) {
     }
     if (kind == L"game") { out = L"<game>"; return true; }    // a room in the network has the name of its host
     if (kind == L"address") { out = L"<address>"; return !v.empty() && v.find_first_not_of(L"0123456789.") == ws::npos; }    // the end of an address
-    if (kind == L"hex") { out = v; return v.size() == 2 && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // one bit for each player
+    if (kind == L"hex") { out = v; return (v.size() == 1 || v.size() == 2) && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // one bit for each player
     if (kind == L"crc") { out = v; return v.size() == 8 && v.find_first_not_of(L"0123456789ABCDEF") == ws::npos; }    // a checksum
     if (kind == L"lang") {
         static const wchar_t *const KNOWN = L"|english|russian|german|germanzh|german2|french|spanish|italian|korean|chinese|brazilian|polish|ukrainian|";

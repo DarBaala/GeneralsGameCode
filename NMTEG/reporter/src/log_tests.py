@@ -81,6 +81,7 @@ SAMPLES = {
     'map transfer: this player %s': [['closes the game'], ['pressed Cancel']],
     "map transfer: '%s' %s%s after %u ms: %s": [['tbig.map', '', 'done', 'player 2 100%']] + [['tbig.map', 'GIVEN UP, ', x, 'player 2 45%, player 3 cancelled'] for x in
         ('the host cancelled', 'a player cancelled', 'no progress', 'a player refused the file', 'the host is silent')],
+    'lan: no free place: %d players, %d computers, %d closed%s': [[''], [', the countdown runs']],
     'lan: known game %ls': [['Sosed']],
     'lan: let into game %ls, which is not one of the %d known ones': [['Sosed']],
     'language: game %s; texts %s, voices %s': [['English, its files are there, registry: English', 'Russian', 'Russian'], ['German2, found in the archives, registry: English', 'of the game', 'German2'],
