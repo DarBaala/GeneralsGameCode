@@ -131,6 +131,8 @@ namespace RoomLink
 	Int getMyNumber();				///< 0 outside of a room
 	Int getOwnerNumber();
 	PeerState getPeerState(Int number);
+	/// Grows when a player comes in with this number: it may be another one than before.
+	UnsignedInt getJoinCount(Int number);
 	/// Bit n set: player n is in a pair that is not linked both ways yet, counting only pairs of players whose bits are set
 	/// in members (ALL_MEMBERS: everybody in the room). From the helper's lines "mesh ok" / "mesh wait A-B C-D ..."; a helper
 	/// without mesh lines: the players not connected to this one.
