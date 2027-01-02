@@ -406,14 +406,11 @@ void StartPressed()
 
 	if(isReady)
 	{
+		myGame->closeOpenSlotsForStart();
 		for( i = 0; i < MAX_SLOTS; i++ )
 		{
-			LANGameSlot *slot = myGame->getLANSlot(i);
-			if (slot && slot->isOpen())
-			{
-				slot->setState( SLOT_CLOSED );
+			if (myGame->getLANSlot(i)->getState() == SLOT_CLOSED)
 				GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], SLOT_CLOSED);
-			}
 		}
 		Int seconds = TheMultiplayerSettings->getStartCountdownTimerSeconds();
 		if (seconds)

@@ -463,7 +463,20 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 		// a guest in a room asks every two seconds
 		static UnsignedInt toldIP = 0, toldReason = 0;
 		if (senderIP != toldIP || (UnsignedInt)reply.GameNotJoined.reason != toldReason)
+		{
 			MatchLog::event("lan: player %u.%u is not let in, reason %d", (senderIP >> 8) & 0xFF, senderIP & 0xFF, (Int)reply.GameNotJoined.reason);
+			if (reply.GameNotJoined.reason == LANAPIInterface::RET_GAME_FULL)
+			{
+				Int humans = 0, computers = 0, closed = 0;
+				for (Int i = 0; i < MAX_SLOTS; ++i)
+				{
+					humans += m_currentGame->getLANSlot(i)->isHuman() ? 1 : 0;
+					computers += m_currentGame->getLANSlot(i)->isAI() ? 1 : 0;
+					closed += m_currentGame->getLANSlot(i)->getState() == SLOT_CLOSED ? 1 : 0;
+				}
+				MatchLog::event("lan: no free place: %d players, %d computers, %d closed%s", humans, computers, closed, m_gameStartTime != 0 ? ", the countdown runs" : "");
+			}
+		}
 		toldIP = senderIP;
 		toldReason = reply.GameNotJoined.reason;
 	}
